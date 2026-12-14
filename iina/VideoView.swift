@@ -375,6 +375,8 @@ extension VideoView {
     return true
   }
 
+  /// Return the peak luminance of the display the window is on, in nits.
+  ///
   /// macOS reports the headroom of a display over its reference white but neither end of that
   /// scale in nits, and it reports it only for displays that can show extended dynamic range
   /// content at all. The reference white an extended dynamic range value of 1.0 stands for is
