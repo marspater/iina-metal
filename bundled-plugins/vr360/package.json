@@ -1,0 +1,12 @@
+{
+  "name": "iina-vr360",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IINA plugin that flattens 3D VR video into a pannable 2D view on the GPU",
+  "scripts": {
+    "test": "node test/run.js"
+  },
+  "devDependencies": {
+    "iina-plugin-definition": "^0.99.4"
+  }
+}

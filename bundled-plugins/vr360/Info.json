@@ -1,0 +1,30 @@
+{
+  "name": "VR360",
+  "identifier": "io.github.marspater.vr360",
+  "version": "1.0.0",
+  "description": "Watch 3D VR videos (180\u00b0/360\u00b0, side-by-side or over-under, equirectangular, fisheye or equi-angular cubemap) as a flat 2D image you can pan and zoom. Reprojection runs on the GPU as an mpv shader.",
+  "author": {
+    "name": "Mars Pater"
+  },
+  "entry": "src/index.js",
+  "permissions": [
+    "show-osd",
+    "video-overlay",
+    "file-system"
+  ],
+  "preferencesPage": "ui/preferences.html",
+  "preferenceDefaults": {
+    "autoEnable": true,
+    "aggressiveDetection": false,
+    "dragToPan": true,
+    "showHud": true,
+    "invertDrag": false,
+    "fieldOfView": 105,
+    "sampling": "lanczos",
+    "dragSensitivity": 1,
+    "keyStep": 35,
+    "eye": "left",
+    "bottomSafeArea": 120,
+    "topSafeArea": 56
+  }
+}
