@@ -1,0 +1,70 @@
+# Contracts
+
+Interface contracts between the app, the driver bundle and the dependency build. A change to one needs the maintainer's agreement.
+
+### C1: embedding
+
+| Item | Value |
+|---|---|
+| Context name | `maclayer`, type `vulkan` |
+| `wid` | `Int64` holding an unretained `CAMetalLayer*`. The app keeps the layer alive until `mpv_terminate_destroy` returns |
+| Options the app sets | `vo=gpu-next`, `gpu-api=vulkan`, `gpu-context=maclayer` before `mpv_initialize`; `wid=<ptr>` any time before the first file loads |
+| Never used | The render API (`mpv_render_context_*`) |
+| Size | The app sets the layer's `bounds` and `contentsScale`, nothing else. The driver writes `drawableSize` itself on every swapchain configure (verified in Mesa), so the app never writes it |
+| Size hand-over | mpv's VO thread never reads layer geometry. Bounds and scale are observed on the main thread and handed to the VO thread as one atomic (width, height, scale) value, together with a wakeup that raises mpv's resize event. This is also what makes resize work while paused |
+| HiDPI | The context answers the HiDPI-scale query from the handed-over scale, not from the layer |
+| Display rate | The app sets `display-fps-override` whenever the window's screen or its refresh rate changes |
+| ICC | **Not frozen.** Default: the app sets no ICC profile, because the driver tags the layer's colour space and macOS colour-manages from there; passing the display profile as well would convert twice. It is settled by measurement |
+| Proof it is in use | mpv property `current-gpu-context` reads `maclayer`; the mpv log names KosmicKrisp as the Vulkan driver |
+
+Left open: where the main-thread observer lives (inside the context, or a block the context installs on the layer for `ViewLayer` to call). Either way the rule holds: no AppKit or Core Animation geometry is touched from the VO thread.
+
+### C2: HDR
+
+| Item | Owner | Value |
+|---|---|---|
+| Is this video HDR | App | Existing `isHDRVideo()`: transfer `pq` or `hlg` with `bt.2020` or `display-p3` primaries |
+| Can this display do HDR | App | `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1` for the window's screen |
+| Is there headroom right now | App | Live `maximumExtendedDynamicRangeColorComponentValue`. On a non-XDR panel the potential value stays above 1 while the live value falls to 1.0 at the top brightness steps. At 1.0 the app switches to the SDR target and lets mpv tone-map; it switches back when headroom returns, with a small hysteresis so it does not flap |
+| Telling mpv | App | For HDR video with HDR enabled and live headroom: `target-colorspace-hint=yes`, `target-trc=pq`, `target-prim=bt.2020`, `target-peak=<nits>`. Otherwise: `target-colorspace-hint=no` and the three `target-*` options back to default. `auto` is not used: mpv does not implement it on macOS |
+| Why `bt.2020` and not the video's primaries | App | The driver tags the layer from the swapchain, and a PQ swapchain is BT.2020. Asking mpv for Display P3 output into a BT.2020-tagged layer would make macOS shift the colours. `target-prim` follows the swapchain, never the file. `target-colorspace-hint-strict` stays at its default (on), which makes mpv honour the negotiated swapchain. Check: `video-target-params/primaries` reads `bt.2020` whenever the layer's colour space is a BT.2020 one |
+| Peak value | App | From public `NSScreen` values: live and potential EDR headroom times the SDR reference white, or the user's override preference. IINA's current source, a private CoreDisplay call, is removed; it is kept only if no public value gives the right peak, and then `docs/HDR.md` says so |
+| When to recompute | App | File loaded, video parameters changed, window moved to another screen, screen parameters changed (this includes brightness), HDR toggled |
+| Layer colour space, EDR metadata | Driver | Set by KosmicKrisp's window layer from the swapchain. The app never writes them |
+| EDR flag | Layer class | The flag must be on whenever the layer's colour space is PQ or HLG, because the driver sets it only for floating-point surface formats (verified in Mesa). `ViewLayer` re-derives it in both property setters, `colorspace` and `wantsExtendedDynamicRangeContent`, so the result does not depend on the order the driver writes them. Mesa today writes the colour space first; that is not a promise. If the override proves fragile, the one-line Mesa patch in `patches/mesa/` replaces it |
+| Layer state log | Layer class | `ViewLayer` logs pixel format, colour space name, EDR flag and EDR metadata on every change, in one greppable line prefixed `layer-state:`. This is what makes HDR machine-checkable |
+| Per-scene tone mapping | mpv | `hdr-compute-peak` left at its default (`auto`), which turns it on when compute shaders exist. They do on this path |
+
+### C3: driver bundling
+
+| Item | Value |
+|---|---|
+| Loader | `Contents/Frameworks/libvulkan.1.dylib` |
+| Driver | `Contents/Frameworks/libvulkan_kosmickrisp.dylib` |
+| Manifest | `Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json`, with `library_path` relative to the manifest |
+| Selection | The app sets the environment variable `VK_DRIVER_FILES` to the manifest's absolute path before the first `mpv_create`, and unsets `VK_ICD_FILENAMES` |
+| Signing | Every dylib, the driver included, is ad-hoc signed like the app. Hardened runtime stays on |
+| Dev override | If `IINA_VK_DRIVER_FILES` is set in the environment, the app uses it instead. This is the MoltenVK comparison switch |
+
+### C4: deps drop
+
+`package.sh` in the deps repo writes one directory, and the app repo consumes exactly this:
+
+```
+drop/lib/*.dylib            install names fixed to @rpath, arm64, signed ad hoc
+drop/include/mpv/*.h
+drop/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json
+drop/MANIFEST.txt           component, version or commit, patch hashes, sha256 per file
+```
+
+The app repo copies `drop/lib` to `deps/lib`, `drop/include` to `deps/include`, and `drop/vulkan` to `deps/vulkan`.
+
+### C5: shaders and plugins
+
+| Item | Value |
+|---|---|
+| VR shader | mpv360's `mpv360.glsl`, unmodified, with its licence. Parameter names as upstream |
+| Shader list etiquette | Each plugin adds and removes only its own entries in `glsl-shaders`, with `change-list ... append` and `remove`. Neither ever uses `set` or `clr` |
+| How the upscaler knows VR is on | It checks whether `glsl-shaders` contains `mpv360.glsl`. No other channel |
+| Shader location | Inside the plugin that uses it. Resolved with the plugin API's own path handling, never a hard-coded user path, never a download |
+| Plugin identifiers | `io.github.marspater.upscaler`, `io.github.marspater.vr360`. New identifiers, so they never collide with the installed originals |
