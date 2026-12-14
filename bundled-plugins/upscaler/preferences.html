@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video Upscaler Settings</title>
+    <style>
+      body {
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        padding: 4px 2px 24px;
+      }
+      h3 {
+        font-size: 13px;
+        font-weight: 700;
+        margin: 18px 0 8px;
+      }
+      h3:first-of-type {
+        margin-top: 4px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .row label.name {
+        flex: 0 0 175px;
+      }
+      .hint {
+        opacity: 0.65;
+        margin: 2px 0 10px 0;
+        font-size: 11px;
+      }
+      select {
+        min-width: 245px;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>Default Mode</h3>
+
+    <div class="row">
+      <label class="name" for="mode">Active mode</label>
+      <select id="mode">
+        <option value="live-action">Live Action (Auto HD / Low-Res) — Recommended</option>
+        <option value="animation">Animation (ArtCNN C4F16 + CfL)</option>
+        <option value="text">Text / Screen Recording (CAS + CfL)</option>
+        <option value="downscale">Downscale (SSimDownscaler + CfL)</option>
+        <option value="off">Off (mpv Built-In Scalers)</option>
+      </select>
+    </div>
+    <p class="hint">
+      Live Action automatically chooses your Low-Res prescaler for ≤576p videos and HD prescaler for
+      720p–1080p, pairs with CfL Chroma for natural skin tones, never adds sharpening passes, and
+      enables deband only on 8-bit SDR sources.
+    </p>
+
+    <h3>Live-Action Prescalers</h3>
+
+    <div class="row">
+      <label class="name" for="lowResScaler">Low-res (≤576p: 240p–576p)</label>
+      <select id="lowResScaler">
+        <option value="nnedi3-nns64">NNEDI3-64 (Recommended — edge-directed, avoids block sharpen)</option>
+        <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Photographic direct-to-window)</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <label class="name" for="hdScaler">HD (720p–1080p)</label>
+      <select id="hdScaler">
+        <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Recommended — photographic, scales to window)</option>
+        <option value="FSRCNNX_x2_16">FSRCNNX x2 16-0-4-1 (Clean 720p–1080p CNN)</option>
+        <option value="ravu-lite-ar-r4">RAVU-Lite-AR r4 (2× photographic prescaler)</option>
+      </select>
+    </div>
+
+    <h3>Power</h3>
+
+    <div class="row">
+      <input type="checkbox" id="autoOnlyWhenNeeded" />
+      <label for="autoOnlyWhenNeeded">Only run upscaler when source is smaller than window</label>
+    </div>
+    <p class="hint">
+      Enters standby automatically on 4K or native-resolution playback so your MacBook Air stays cool.
+    </p>
+
+    <script>
+      (function () {
+        var preferences = window.iina.preferences;
+        var FIELDS = {
+          mode: "string",
+          lowResScaler: "string",
+          hdScaler: "string",
+          autoOnlyWhenNeeded: "bool",
+        };
+        var DEFAULTS = {
+          mode: "live-action",
+          lowResScaler: "nnedi3-nns64",
+          hdScaler: "ravu-zoom-ar-r3",
+          autoOnlyWhenNeeded: true,
+        };
+
+        Object.keys(FIELDS).forEach(function (key) {
+          var el = document.getElementById(key);
+          if (!el) return;
+          var type = FIELDS[key];
+
+          preferences.get(key, function (value) {
+            if (value === undefined || value === null || value === "") {
+              value = DEFAULTS[key];
+            }
+            if (type === "bool") {
+              el.checked = value === true || value === "true" || value === 1 || value === "1";
+            } else {
+              el.value = String(value);
+            }
+          });
+
+          el.addEventListener("change", function () {
+            var value = type === "bool" ? el.checked : el.value;
+            preferences.set(key, value);
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

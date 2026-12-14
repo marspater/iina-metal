@@ -81,7 +81,7 @@ class JavascriptAPI: NSObject {
     return context.objectForKeyedSubscript("Promise")!.construct(withArguments: [JSValue(object: block, in: context)!])
   }
 
-  /// Expand the magic strings such as `@tmp` and `@data` in the path.
+  /// Expand the magic strings such as `@tmp`, `@data` and `@plugin` in the path.
   /// - Parameters:
   ///   - path: the path to be expanded
   ///   - forceLocalPath: whether the path must be a file system path
@@ -91,6 +91,8 @@ class JavascriptAPI: NSObject {
       return (expandPath(path, byReplacing: "tmp", with: pluginInstance.plugin.tmpURL), true)
     } else if path.hasPrefix("@data/") {
       return (expandPath(path, byReplacing: "data", with: pluginInstance.plugin.dataURL), true)
+    } else if path.hasPrefix("@plugin/") {
+      return (expandPath(path, byReplacing: "plugin", with: pluginInstance.plugin.root), true)
     }
 
     let trackType: MPVTrack.TrackType? =

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Video Upscaler</title>
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --text-color: #e0e0e0;
+            --btn-bg: #2d2d2d;
+            --btn-border: #444;
+            --btn-hover: #3a3a3a;
+            --btn-active: #007aff;
+            --btn-lowres: #30b0c7;
+            --btn-warn: #ff9f0a;
+            --btn-standby: #3d5a80;
+            --desc-color: #999;
+            --pill-bg: rgba(255, 255, 255, 0.08);
+        }
+
+        @media (prefers-color-scheme: light) {
+            :root {
+                --bg-color: #f5f5f5;
+                --text-color: #333;
+                --btn-bg: #ffffff;
+                --btn-border: #d1d1d1;
+                --btn-hover: #e8e8e8;
+                --btn-active: #007aff;
+                --btn-lowres: #0b849e;
+                --btn-warn: #c96a00;
+                --btn-standby: #5c7ea8;
+                --desc-color: #666;
+                --pill-bg: rgba(0, 0, 0, 0.06);
+            }
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 14px;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            box-sizing: border-box;
+        }
+
+        h2 {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            margin: 14px 0 8px;
+            font-weight: 600;
+            color: var(--desc-color);
+        }
+
+        h2:first-of-type {
+            margin-top: 0;
+        }
+
+        #scaler-status {
+            font-size: 11px;
+            color: var(--text-color);
+            background: var(--pill-bg);
+            border: 1px solid var(--btn-border);
+            border-radius: 8px;
+            padding: 8px 10px;
+            line-height: 1.45;
+            margin-bottom: 10px;
+        }
+
+        #scaler-status .sub {
+            color: var(--desc-color);
+            display: block;
+            margin-top: 2px;
+            word-break: break-word;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            margin-bottom: 0.4em;
+            gap: 8px;
+        }
+
+        .seg2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px;
+        }
+
+        .seg3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+
+        .seg2 button, .seg3 button {
+            text-align: center;
+            align-items: center;
+            padding: 8px 6px;
+        }
+
+        button {
+            background-color: var(--btn-bg);
+            border: 1px solid var(--btn-border);
+            color: var(--text-color);
+            padding: 10px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.15s ease-in-out;
+            outline: none;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        button:hover {
+            background-color: var(--btn-hover);
+        }
+
+        button.active {
+            background-color: var(--btn-active);
+            border-color: var(--btn-active);
+            color: #fff;
+        }
+
+        button.lowres {
+            background-color: var(--btn-lowres);
+            border-color: var(--btn-lowres);
+            color: #fff;
+        }
+
+        button.warn {
+            background-color: var(--btn-warn);
+            border-color: var(--btn-warn);
+            color: #fff;
+        }
+
+        button.standby {
+            background-color: var(--btn-standby);
+            border-color: var(--btn-standby);
+            color: #fff;
+        }
+
+        button.active .desc,
+        button.lowres .desc,
+        button.warn .desc,
+        button.standby .desc {
+            color: rgba(255, 255, 255, 0.88);
+        }
+
+        .label {
+            font-weight: 600;
+            font-size: 12px;
+        }
+
+        .desc {
+            font-size: 10.5px;
+            color: var(--desc-color);
+            line-height: 1.35;
+        }
+
+        hr {
+            border: 0;
+            border-top: 1px solid var(--btn-border);
+            margin: 3px 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="error-log" style="color: #ff4444; font-family: monospace; font-size: 10px; margin-bottom: 6px;"></div>
+    <h2>Video Upscaler</h2>
+    <div id="scaler-status" role="status">Waiting for video...</div>
+
+    <div class="container">
+        <button id="btn-compare">
+            <div class="label">A/B Compare: Original vs Upscaled (⌥⇧B)</div>
+            <div class="desc">Bypass shaders &amp; deband temporarily to check faces &amp; skin tones.</div>
+        </button>
+    </div>
+
+    <h2>Mode</h2>
+    <div class="container" id="mode-container"></div>
+
+    <h2>Live-Action Low-Res (≤576p)</h2>
+    <div class="seg2" id="lowres-seg">
+        <button data-scaler="nnedi3-nns64">
+            <div class="label">NNEDI3-64</div>
+            <div class="desc">Soft, no block sharpen</div>
+        </button>
+        <button data-scaler="ravu-zoom-ar-r3">
+            <div class="label">RAVU-Zoom r3</div>
+            <div class="desc">Direct to window</div>
+        </button>
+    </div>
+
+    <h2>Live-Action HD (720p–1080p)</h2>
+    <div class="seg3" id="hd-seg">
+        <button data-scaler="ravu-zoom-ar-r3">
+            <div class="label">RAVU-Zoom</div>
+            <div class="desc">Direct AR</div>
+        </button>
+        <button data-scaler="FSRCNNX_x2_16">
+            <div class="label">FSRCNNX-16</div>
+            <div class="desc">2× CNN</div>
+        </button>
+        <button data-scaler="ravu-lite-ar-r4">
+            <div class="label">RAVU-Lite</div>
+            <div class="desc">2× AR</div>
+        </button>
+    </div>
+
+    <h2>Power</h2>
+    <div class="container">
+        <button id="btn-auto-only">
+            <div class="label">Only Upscale When Needed</div>
+            <div class="desc">Auto-standby on 4K/native playback to save battery on MacBook Air.</div>
+        </button>
+    </div>
+
+    <script>
+      try {
+        const modes = [
+            { id: "live-action", label: "Live Action (Auto HD / Low-Res)", desc: "Photographic prescalers + CfL Chroma, zero sharpening, 8-bit SDR deband." },
+            { id: "animation", label: "Animation", desc: "ArtCNN C4F16 + CfL Chroma for drawings and anime." },
+            { id: "text", label: "Text / Screen Recording", desc: "CAS-scaled + CfL Chroma for sharp UI and code." },
+            { id: "downscale", label: "Downscale (4K)", desc: "SSimDownscaler + CfL Chroma with Mitchell downscaling." },
+            null,
+            { id: "off", label: "Off (mpv Built-In Scalers)", desc: "Removes plugin shaders and restores deband=no." }
+        ];
+
+        const modeContainer = document.getElementById("mode-container");
+        const statusEl = document.getElementById("scaler-status");
+        const modeButtons = {};
+
+        modes.forEach(m => {
+            if (m === null) {
+                modeContainer.appendChild(document.createElement("hr"));
+                return;
+            }
+            const btn = document.createElement("button");
+            const l = document.createElement("div");
+            l.className = "label";
+            l.textContent = m.label;
+            const d = document.createElement("div");
+            d.className = "desc";
+            d.textContent = m.desc;
+            btn.appendChild(l);
+            btn.appendChild(d);
+            btn.onclick = () => iina.postMessage("setMode", { mode: m.id });
+            modeButtons[m.id] = btn;
+            modeContainer.appendChild(btn);
+        });
+
+        const lowResButtons = {};
+        document.querySelectorAll("#lowres-seg button").forEach(btn => {
+            const key = btn.getAttribute("data-scaler");
+            lowResButtons[key] = btn;
+            btn.onclick = () => iina.postMessage("setLowResScaler", { scaler: key });
+        });
+
+        const hdButtons = {};
+        document.querySelectorAll("#hd-seg button").forEach(btn => {
+            const key = btn.getAttribute("data-scaler");
+            hdButtons[key] = btn;
+            btn.onclick = () => iina.postMessage("setHdScaler", { scaler: key });
+        });
+
+        const compareBtn = document.getElementById("btn-compare");
+        compareBtn.onclick = () => iina.postMessage("toggleCompare", {});
+
+        const autoOnlyBtn = document.getElementById("btn-auto-only");
+        autoOnlyBtn.onclick = () => iina.postMessage("toggleAutoOnly", {});
+
+        function renderStatus(msg) {
+            const v = msg.video;
+            const meta = msg.meta || {};
+            if (!v) {
+                statusEl.textContent = "Waiting for video...";
+                return;
+            }
+            const tierLabel =
+                msg.tier === "compare" ? "A/B ORIGINAL" :
+                msg.tier === "vr-bypass" ? "VR Bypass (mpv360)" :
+                msg.tier === "live-lowres" ? "Live Action Low-Res" :
+                msg.tier === "live-hd" ? "Live Action HD" :
+                msg.tier === "animation" ? "Animation" :
+                msg.tier === "text" ? "Text / Screencast" :
+                msg.tier === "downscale" ? "Downscale" :
+                msg.tier === "standby" ? "Standby" : "Off";
+
+            const colorBadge = `${meta.bitDepth || 8}-bit ${meta.isHdr ? "HDR" : "SDR"}`;
+            const scaleTxt = meta.scale ? ` (${meta.scale}×)` : "";
+            const line1 = `${v.width}×${v.height} → ${v.viewportWidth}×${v.viewportHeight}${scaleTxt} · ${colorBadge}`;
+
+            let line2 = `${tierLabel}`;
+            if (msg.tier === "compare") {
+                line2 = "Showing untouched original — press ⌥⇧B to restore";
+            } else if (Array.isArray(msg.activeNames) && msg.activeNames.length > 0) {
+                const deband = msg.deband === "yes" ? " + Deband" : "";
+                line2 = `${tierLabel}: ${msg.activeNames.join(" + ")}${deband}`;
+            } else if (msg.tier === "standby") {
+                line2 = "Standby — source already fills or exceeds window";
+            }
+
+            statusEl.innerHTML = "";
+            const d1 = document.createElement("div");
+            d1.textContent = line1;
+            const d2 = document.createElement("span");
+            d2.className = "sub";
+            d2.textContent = line2;
+            statusEl.appendChild(d1);
+            statusEl.appendChild(d2);
+        }
+
+        iina.onMessage("update", (msg) => {
+            if (!msg) return;
+            Object.entries(modeButtons).forEach(([id, btn]) => {
+                btn.classList.remove("active", "lowres", "standby");
+                if (id === msg.mode && !msg.bypassCompare) {
+                    if (msg.tier === "standby") btn.classList.add("standby");
+                    else if (msg.tier === "live-lowres") btn.classList.add("lowres");
+                    else btn.classList.add("active");
+                }
+            });
+            Object.entries(lowResButtons).forEach(([k, btn]) => {
+                btn.classList.toggle("active", k === msg.lowResScaler);
+            });
+            Object.entries(hdButtons).forEach(([k, btn]) => {
+                btn.classList.toggle("active", k === msg.hdScaler);
+            });
+            compareBtn.classList.toggle("warn", !!msg.bypassCompare);
+            compareBtn.querySelector(".label").textContent = msg.bypassCompare
+                ? "Showing ORIGINAL — Click to Restore (⌥⇧B)"
+                : "A/B Compare: Original vs Upscaled (⌥⇧B)";
+            autoOnlyBtn.classList.toggle("active", !!msg.autoOnlyWhenNeeded);
+            renderStatus(msg);
+        });
+
+        iina.postMessage("ready", {});
+      } catch (e) {
+          document.getElementById("error-log").innerText = "UI ERROR: " + (e.message || e);
+      }
+    </script>
+</body>
+</html>

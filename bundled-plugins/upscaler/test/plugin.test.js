@@ -1,0 +1,337 @@
+"use strict";
+
+// Drives main.js against a stand-in for IINA's plugin API so the commands the plugin sends to mpv
+// are checked without launching the app: which shaders it appends, which properties it writes, that
+// it never clears the whole shader list, and that it hands the player's own values back on unload.
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const PLUGIN_ROOT = path.resolve(__dirname, "..");
+const HOME = "/Users/example";
+const SHADER_DIR = path.join(PLUGIN_ROOT, "shaders");
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`PASS: ${name}`);
+}
+
+function createHost(options = {}) {
+  const events = {};
+  const commands = [];
+  const sets = [];
+  const osd = [];
+  const sidebarMessages = [];
+  const store = Object.assign({ mode: "live-action", autoOnlyWhenNeeded: true }, options.preferences || {});
+  const timers = [];
+
+  const properties = Object.assign(
+    {
+      "glsl-shaders": options.shaders ? options.shaders.slice() : [],
+      scale: "bilinear",
+      cscale: "bilinear",
+      "scale-antiring": 0.0,
+      "cscale-antiring": 0.0,
+      dscale: "mitchell",
+      "dscale-antiring": 0.0,
+      "correct-downscaling": "yes",
+      "linear-downscaling": "yes",
+      "sigmoid-upscaling": "no",
+      dither: "ordered",
+      "dither-depth": "auto",
+      "temporal-dither": "no",
+      sharpen: 0.5,
+      deband: "no",
+    },
+    options.properties || {}
+  );
+
+  const video = Object.assign(
+    {
+      width: 1920,
+      height: 1080,
+      "video-out-params/w": 1920,
+      "video-out-params/h": 1080,
+      "osd-width": 2560,
+      "osd-height": 1440,
+      "video-params/pixelformat": "yuv420p",
+      "video-params/hw-pixelformat": "",
+      "video-params/gamma": "bt.1886",
+      "video-params/sig-peak": 1.0,
+    },
+    options.video || {}
+  );
+
+  const mpv = {
+    getNumber(prop) {
+      const value = video[prop];
+      if (typeof value === "number") return value;
+      throw new Error(`not a number: ${prop}`);
+    },
+    getString(prop) {
+      const value = video[prop];
+      return typeof value === "string" ? value : "";
+    },
+    getNative(prop) {
+      if (prop in properties) {
+        const value = properties[prop];
+        if (typeof value !== "object") return value;
+      }
+      if (prop === "glsl-shaders") return properties["glsl-shaders"].slice();
+      throw new Error(`not available: ${prop}`);
+    },
+    set(prop, value) {
+      if (prop === "glsl-shaders") throw new Error("the plugin must not set glsl-shaders directly");
+      sets.push([prop, value]);
+      properties[prop] = value;
+      return true;
+    },
+    command(name, args) {
+      commands.push([name].concat(args));
+      if (name === "change-list" && args[0] === "glsl-shaders") {
+        const [, action, value] = args;
+        if (action === "append") properties["glsl-shaders"].push(value);
+        else if (action === "remove") {
+          properties["glsl-shaders"] = properties["glsl-shaders"].filter((entry) => entry !== value);
+        } else throw new Error(`unexpected glsl-shaders action: ${action}`);
+      }
+      return true;
+    },
+  };
+
+  const iina = {
+    core: {
+      osd(message) {
+        osd.push(message);
+      },
+      status: { videoWidth: video.width, videoHeight: video.height },
+    },
+    console: { log() {}, warn() {}, error() {} },
+    mpv,
+    file: { exists: () => true },
+    utils: {
+      resolvePath: (p) => {
+        if (p.startsWith("@plugin/")) return path.join(PLUGIN_ROOT, p.slice("@plugin/".length));
+        if (p.startsWith("~/")) return p.replace("~", HOME);
+        return p;
+      },
+    },
+    sidebar: {
+      loadFile() {},
+      onMessage(name, cb) {
+        events[`sidebar:${name}`] = cb;
+      },
+      postMessage(name, msg) {
+        sidebarMessages.push([name, msg]);
+      },
+      show() {},
+    },
+    menu: {
+      addItem() {},
+      item(label, action, extra) {
+        return { label, action, extra };
+      },
+    },
+    input: { getAllKeyBindings: () => ({}), normalizeKeyCode: (code) => code },
+    preferences: {
+      get: (key) => store[key],
+      set: (key, value) => {
+        store[key] = value;
+      },
+      sync() {},
+    },
+    event: {
+      on(name, cb) {
+        events[name] = cb;
+      },
+    },
+  };
+
+  const context = {
+    iina,
+    require: (file) => require(path.join(PLUGIN_ROOT, file)),
+    setTimeout: (fn) => timers.push(fn),
+    setInterval: () => 0,
+    clearTimeout: () => {},
+    clearInterval: () => {},
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(PLUGIN_ROOT, "main.js"), "utf8"), context);
+
+  return {
+    events,
+    commands,
+    sets,
+    osd,
+    sidebarMessages,
+    properties,
+    video,
+    store,
+    start() {
+      events["iina.window-loaded"]();
+      events["sidebar:ready"]();
+      this.flush();
+    },
+    flush() {
+      while (timers.length > 0) timers.shift()();
+    },
+    emit(name) {
+      events[name]();
+      this.flush();
+    },
+    setVideo(patch) {
+      Object.assign(video, patch);
+    },
+    appended() {
+      return commands
+        .filter((c) => c[0] === "change-list" && c[2] === "append")
+        .map((c) => c[3]);
+    },
+    removed() {
+      return commands
+        .filter((c) => c[0] === "change-list" && c[2] === "remove")
+        .map((c) => c[3]);
+    },
+  };
+}
+
+function shaderNames(paths) {
+  return paths.map((p) => p.slice(p.lastIndexOf("/") + 1));
+}
+
+test("live action on an 8-bit SDR clip appends the prescaler and CfL from the plugin folder", () => {
+  const host = createHost();
+  host.start();
+  assert.deepEqual(shaderNames(host.appended()), ["ravu-zoom-ar-r3.hook", "CfL_Prediction.glsl"]);
+  assert.equal(host.appended()[0].startsWith(SHADER_DIR), true, "shaders resolve inside the plugin");
+  assert.equal(host.properties.sharpen, 0);
+  assert.equal(host.properties.deband, "yes");
+});
+
+test("playlist moves to a 10-bit HDR clip and deband is switched back off", () => {
+  const host = createHost();
+  host.start();
+  assert.equal(host.properties.deband, "yes");
+  host.setVideo({ "video-params/hw-pixelformat": "p010", "video-params/gamma": "pq", "video-params/sig-peak": 10 });
+  host.emit("mpv.video-params.changed");
+  assert.equal(host.properties.deband, "no");
+});
+
+test("shaders are only ever appended and removed one by one", () => {
+  const host = createHost();
+  host.start();
+  host.emit("iina.window-resized");
+  for (const command of host.commands) {
+    if (command[0] === "change-list") {
+      assert.equal(command[1], "glsl-shaders");
+      assert.ok(["append", "remove"].includes(command[2]), `unexpected action ${command[2]}`);
+    }
+  }
+  assert.equal(host.sets.some(([prop]) => prop === "glsl-shaders"), false);
+});
+
+test("an mpv360 shader in the list suppresses every prescaler", () => {
+  const host = createHost({ shaders: [`${HOME}/shaders/mpv360.glsl`] });
+  host.start();
+  assert.deepEqual(host.appended(), []);
+  assert.equal(host.properties.deband, "no");
+});
+
+test("unload removes only the plugin's own shaders and restores the player's own values", () => {
+  const host = createHost({ shaders: [] });
+  host.start();
+  const ours = host.appended();
+  assert.equal(ours.length, 2);
+  host.emit("iina.window-will-close");
+  assert.deepEqual(host.removed(), ours);
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+  assert.equal(host.properties.sharpen, 0.5);
+  assert.equal(host.properties.deband, "no");
+  assert.equal(host.properties.dscale, "mitchell");
+});
+
+test("a source that fills the window writes no mpv properties at all", () => {
+  const host = createHost({
+    video: { width: 3840, height: 2160, "video-out-params/w": 3840, "video-out-params/h": 2160 },
+  });
+  host.start();
+  assert.deepEqual(host.appended(), []);
+  assert.deepEqual(host.sets, []);
+});
+
+test("A/B bypass drops the plugin's shaders and restores the original scaler settings", () => {
+  const host = createHost();
+  host.start();
+  const before = host.appended().length;
+  host.events["sidebar:toggleCompare"]();
+  host.flush();
+  assert.equal(host.removed().length, before);
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+  assert.equal(host.properties.dscale, "mitchell");
+  assert.equal(host.properties.sharpen, 0.5);
+});
+
+test("VR switching on mid-playback removes the upscaler entries", () => {
+  const host = createHost();
+  host.start();
+  const ours = host.appended();
+  assert.deepEqual(shaderNames(ours), ["ravu-zoom-ar-r3.hook", "CfL_Prediction.glsl"]);
+
+  const vrShader = `${HOME}/shaders/mpv360.glsl`;
+  host.properties["glsl-shaders"].push(vrShader);
+  host.emit("mpv.glsl-shaders.changed");
+
+  assert.deepEqual(host.properties["glsl-shaders"], [vrShader]);
+  assert.deepEqual(host.removed(), ours);
+  assert.equal(host.properties.sharpen, 0.5, "the player's own values come back for VR");
+});
+
+test("VR switching off mid-playback restores exactly the same shader list", () => {
+  const host = createHost();
+  host.start();
+  const ours = host.appended();
+  const vrShader = `${HOME}/shaders/mpv360.glsl`;
+
+  host.properties["glsl-shaders"].push(vrShader);
+  host.emit("mpv.glsl-shaders.changed");
+  assert.deepEqual(host.properties["glsl-shaders"], [vrShader]);
+
+  host.properties["glsl-shaders"] = host.properties["glsl-shaders"].filter((p) => p !== vrShader);
+  host.emit("mpv.glsl-shaders.changed");
+
+  assert.deepEqual(host.properties["glsl-shaders"], ours);
+  assert.deepEqual(host.appended().slice(-2), ours);
+});
+
+test("a shader notification that changes nothing issues no further commands", () => {
+  const host = createHost();
+  host.start();
+  const settled = host.commands.length;
+  host.emit("mpv.glsl-shaders.changed");
+  host.emit("mpv.glsl-shaders.changed");
+  assert.equal(host.commands.length, settled);
+});
+
+test("switching to a manual mode applies that mode's chain", () => {
+  const host = createHost();
+  host.start();
+  host.events["sidebar:setMode"]({ mode: "text" });
+  host.flush();
+  assert.deepEqual(shaderNames(host.appended()).slice(-2), ["CAS-scaled.glsl", "CfL_Prediction.glsl"]);
+  host.events["sidebar:setMode"]({ mode: "animation" });
+  host.flush();
+  assert.deepEqual(shaderNames(host.appended()).slice(-3), [
+    "ArtCNN_C4F16.glsl",
+    "CfL_Prediction.glsl",
+    "SSimDownscaler.glsl",
+  ]);
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.flush();
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+});
+
+console.log(`\nALL ${passed} PLUGIN TESTS PASSED!`);

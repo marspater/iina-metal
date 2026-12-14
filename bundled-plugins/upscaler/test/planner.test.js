@@ -1,0 +1,231 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const planner = require("../planner.js");
+
+const PLUGIN_ROOT = path.resolve(__dirname, "..");
+const SHADERS_DIR = path.join(PLUGIN_ROOT, "shaders");
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`PASS: ${name}`);
+}
+
+// 1. Every shader named in planner.SHADER_FILES exists on disk inside shaders/
+test("all vendored shaders exist inside plugin bundle", () => {
+  for (const [key, entry] of Object.entries(planner.SHADER_FILES)) {
+    const full = path.join(SHADERS_DIR, entry.file);
+    assert.ok(fs.existsSync(full), `Missing vendored shader for ${key}: ${full}`);
+  }
+});
+
+// 2. Zero network URLs in main.js or planner.js, and no network-request in Info.json
+test("offline bundle: zero URLs in main.js/planner.js and no network-request permission", () => {
+  const mainSrc = fs.readFileSync(path.join(PLUGIN_ROOT, "main.js"), "utf8");
+  const plannerSrc = fs.readFileSync(path.join(PLUGIN_ROOT, "planner.js"), "utf8");
+  assert.equal(/https?:\/\//.test(mainSrc), false, "main.js must contain zero http(s) URLs");
+  assert.equal(/https?:\/\//.test(plannerSrc), false, "planner.js must contain zero http(s) URLs");
+  assert.equal(/\["glsl-shaders",\s*"(clr|set)"/.test(mainSrc), false, "main.js must never clr or set glsl-shaders");
+
+  const info = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, "Info.json"), "utf8"));
+  assert.ok(!info.permissions.includes("network-request"), "Info.json must not request network-request");
+  assert.equal(info.allowedDomains, undefined, "Info.json must omit allowedDomains");
+});
+
+// 3. Live-action low-res (240p, 360p, 480p, 576p) uses NNEDI3-64 + CfL, 8-bit SDR deband, zero sharpening
+test("live-action low-res (240p-576p, 8-bit SDR)", () => {
+  for (const [w, h] of [[426, 240], [640, 360], [854, 480], [1024, 576]]) {
+    const plan = planner.planUpscaling({
+      mode: "live-action",
+      video: { width: w, height: h, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "videotoolbox", hwPixelFormat: "nv12", gamma: "bt.1886" },
+    });
+    assert.equal(plan.tier, "live-lowres");
+    assert.deepEqual(plan.shaders, ["nnedi3-nns64", "CfL_Prediction"]);
+    assert.equal(plan.mpv.sharpen, 0);
+    assert.equal(plan.mpv.deband, "yes");
+  }
+});
+
+// 4. Live-action low-res with 2x overshoot appends SSimDownscaler
+test("live-action low-res 576p overshooting 720p window appends SSimDownscaler", () => {
+  const plan = planner.planUpscaling({
+    mode: "live-action",
+    video: { width: 1024, height: 576, viewportWidth: 1280, viewportHeight: 720, pixelFormat: "yuv420p" },
+  });
+  assert.equal(plan.tier, "live-lowres");
+  assert.deepEqual(plan.shaders, ["nnedi3-nns64", "CfL_Prediction", "SSimDownscaler"]);
+  assert.equal(plan.mpv.dscale, "mitchell");
+  assert.equal(plan.mpv["linear-downscaling"], "no");
+  assert.equal(plan.mpv.sharpen, 0);
+});
+
+// 5. Live-action HD (720p-1080p) uses ravu-zoom-ar-r3 + CfL (scales straight to window, no overshoot)
+test("live-action HD (1080p 8-bit SDR) uses ravu-zoom-ar-r3 + CfL, no overshoot", () => {
+  const plan = planner.planUpscaling({
+    mode: "live-action",
+    video: { width: 1920, height: 1080, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.equal(plan.tier, "live-hd");
+  assert.deepEqual(plan.shaders, ["ravu-zoom-ar-r3", "CfL_Prediction"]);
+  assert.equal(plan.mpv.deband, "yes");
+  assert.equal(plan.mpv.sharpen, 0);
+});
+
+// 6. Live-action HD with FSRCNNX_x2_16 overshooting 2560x1440 appends SSimDownscaler
+test("live-action HD with 2x FSRCNNX_x2_16 overshooting appends SSimDownscaler", () => {
+  const plan = planner.planUpscaling({
+    mode: "live-action",
+    hdScaler: "FSRCNNX_x2_16",
+    video: { width: 1920, height: 1080, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(plan.shaders, ["FSRCNNX_x2_16", "CfL_Prediction", "SSimDownscaler"]);
+  assert.equal(plan.mpv.dscale, "mitchell");
+  assert.equal(plan.mpv.sharpen, 0);
+});
+
+// 7. Strict Step 3 invariant: live-action NEVER appends forbidden sharpening/anime shaders & always sets sharpen=0
+test("live-action never appends AdaptiveSharpen, FSR, CAS, SSimSuperRes, or Anime4K and keeps sharpen=0", () => {
+  const cases = [
+    { w: 426, h: 240, lowResScaler: "nnedi3-nns64" },
+    { w: 640, h: 360, lowResScaler: "ravu-zoom-ar-r3" },
+    { w: 854, h: 480, lowResScaler: "nnedi3-nns64" },
+    { w: 1280, h: 720, hdScaler: "ravu-zoom-ar-r3" },
+    { w: 1920, h: 1080, hdScaler: "FSRCNNX_x2_16" },
+    { w: 1920, h: 1080, hdScaler: "ravu-lite-ar-r4" },
+  ];
+  for (const c of cases) {
+    const plan = planner.planUpscaling({
+      mode: "live-action",
+      hdScaler: c.hdScaler,
+      lowResScaler: c.lowResScaler,
+      video: { width: c.w, height: c.h, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+    });
+    assert.equal(plan.mpv.sharpen, 0, `sharpen must be 0 for ${c.w}x${c.h}`);
+    for (const forbidden of planner.FORBIDDEN_LIVE_ACTION_SHADERS) {
+      assert.ok(!plan.shaders.includes(forbidden), `Live-action must never append ${forbidden}`);
+    }
+  }
+});
+
+// 8. Step 4 playlist transition: 8-bit SDR clip followed by 10-bit HDR clip ends with deband=no
+test("playlist transition: 8-bit SDR -> 10-bit HDR turns deband off", () => {
+  const clip1 = planner.planUpscaling({
+    mode: "live-action",
+    video: {
+      width: 1280,
+      height: 720,
+      viewportWidth: 2560,
+      viewportHeight: 1440,
+      pixelFormat: "videotoolbox",
+      hwPixelFormat: "nv12",
+      gamma: "bt.1886",
+      sigPeak: 1.0,
+    },
+  });
+  assert.equal(clip1.mpv.deband, "yes");
+
+  const clip2 = planner.planUpscaling({
+    mode: "live-action",
+    video: {
+      width: 1920,
+      height: 1080,
+      viewportWidth: 2560,
+      viewportHeight: 1440,
+      pixelFormat: "videotoolbox",
+      hwPixelFormat: "p010",
+      gamma: "pq",
+      sigPeak: 10.0,
+    },
+  });
+  assert.equal(clip2.meta.bitDepth, 10);
+  assert.equal(clip2.meta.isHdr, true);
+  assert.equal(clip2.mpv.deband, "no", "10-bit HDR clip must NOT carry deband=yes across");
+
+  // Also check 10-bit SDR (not HDR, just 10-bit) -> deband=no
+  const clip3 = planner.planUpscaling({
+    mode: "live-action",
+    video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p10le", gamma: "bt.1886" },
+  });
+  assert.equal(clip3.meta.bitDepth, 10);
+  assert.equal(clip3.mpv.deband, "no");
+});
+
+// 9. VR tier guard: when mpv360.glsl is present in glsl-shaders, no prescaler and nothing else
+test("VR bypass: mpv360.glsl in glsl-shaders suppresses all prescalers", () => {
+  const plan = planner.planUpscaling({
+    mode: "live-action",
+    existingShaders: ["/Users/test/.config/mpv/shaders/mpv360.glsl"],
+    video: { width: 640, height: 360, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.equal(plan.tier, "vr-bypass");
+  assert.deepEqual(plan.shaders, []);
+  assert.equal(plan.mpv, null, "VR bypass leaves every mpv option to the player");
+});
+
+// 10. Animation, Text, Downscale, Off modes
+test("manual modes: animation, text, downscale, off", () => {
+  const anim = planner.planUpscaling({
+    mode: "animation",
+    video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(anim.shaders, ["ArtCNN_C4F16", "CfL_Prediction"]);
+
+  const animLow = planner.planUpscaling({
+    mode: "animation",
+    video: { width: 640, height: 360, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(animLow.shaders, ["Anime4K_Restore_VL", "ArtCNN_C4F16", "CfL_Prediction"]);
+
+  const text = planner.planUpscaling({
+    mode: "text",
+    video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(text.shaders, ["CAS-scaled", "CfL_Prediction"]);
+
+  const down = planner.planUpscaling({
+    mode: "downscale",
+    video: { width: 3840, height: 2160, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(down.shaders, ["CfL_Prediction", "SSimDownscaler"]);
+  assert.equal(down.mpv.dscale, "mitchell");
+
+  const off = planner.planUpscaling({
+    mode: "off",
+    video: { width: 640, height: 360, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.deepEqual(off.shaders, []);
+  assert.equal(off.mpv, null, "off hands every mpv option back to the player");
+});
+
+// 11. Step 5 groundwork: nothing listed as failing the HDR check is applied to HDR sources
+test("no shader excluded for HDR reaches an HDR plan", () => {
+  for (const mode of planner.VALID_MODES) {
+    const plan = planner.planUpscaling({
+      mode,
+      video: { width: 1920, height: 1080, viewportWidth: 2560, viewportHeight: 1440, hwPixelFormat: "p010", gamma: "pq", sigPeak: 10 },
+    });
+    assert.equal(plan.meta.isHdr, true);
+    assert.equal(plan.meta.is8BitSdr, false);
+    for (const excluded of planner.HDR_EXCLUDED_SHADERS) {
+      assert.ok(!plan.shaders.includes(excluded), `${excluded} must not be applied to HDR in ${mode}`);
+    }
+    if (plan.mpv) assert.equal(plan.mpv.deband, "no", `HDR must not deband in ${mode}`);
+  }
+});
+
+// 12. Nothing runs, and the player's own settings stay untouched, when the source already fills the window
+test("standby on a source that fills the window leaves mpv options alone", () => {
+  const plan = planner.planUpscaling({
+    mode: "live-action",
+    video: { width: 3840, height: 2160, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
+  });
+  assert.equal(plan.tier, "standby");
+  assert.deepEqual(plan.shaders, []);
+  assert.equal(plan.mpv, null);
+});
+
+console.log(`\nALL ${passed} PLANNER TESTS PASSED!`);

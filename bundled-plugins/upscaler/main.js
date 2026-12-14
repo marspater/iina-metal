@@ -1,0 +1,492 @@
+"use strict";
+(() => {
+  const planner = require("./planner.js");
+
+  const {
+    core,
+    console,
+    mpv,
+    file,
+    utils,
+    sidebar,
+    menu,
+    input,
+    preferences,
+    event: iinaEvent,
+  } = iina;
+
+  const PLUGIN_SHADERS_DIR = "@plugin/shaders";
+
+  function readPref(key, fallback) {
+    try {
+      const v = preferences.get(key);
+      return v === undefined || v === null || v === "" ? fallback : v;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function readBoolPref(key, fallback) {
+    const v = readPref(key, fallback);
+    if (typeof v === "boolean") return v;
+    return v === true || v === "true" || v === 1 || v === "1";
+  }
+
+  function savePref(key, value) {
+    try {
+      preferences.set(key, value);
+      preferences.sync();
+    } catch (e) {
+      console.warn(`Video Upscaler: failed to save ${key}: ${e}`);
+    }
+  }
+
+  function loadMode() {
+    const raw = String(readPref("mode", "live-action"));
+    return planner.VALID_MODES.includes(raw) ? raw : "live-action";
+  }
+
+  function loadHdScaler() {
+    const raw = String(readPref("hdScaler", planner.MODE_SCALERS.liveActionHd));
+    return planner.VALID_HD_SCALERS.includes(raw) ? raw : planner.MODE_SCALERS.liveActionHd;
+  }
+
+  function loadLowResScaler() {
+    const raw = String(readPref("lowResScaler", planner.MODE_SCALERS.liveActionLowRes));
+    return planner.VALID_LOWRES_SCALERS.includes(raw)
+      ? raw
+      : planner.MODE_SCALERS.liveActionLowRes;
+  }
+
+  function resolveBundledShaderPath(fileName) {
+    const raw = `${PLUGIN_SHADERS_DIR}/${fileName}`;
+    try {
+      const resolved = utils && typeof utils.resolvePath === "function" ? utils.resolvePath(raw) : null;
+      if (typeof resolved === "string" && resolved.length > 0) return resolved;
+    } catch (e) {
+      // Fall back to the tilde path.
+    }
+    return raw;
+  }
+
+  function safeSetMpv(prop, value) {
+    try {
+      mpv.set(prop, value);
+      return true;
+    } catch (e) {
+      console.warn(`Video Upscaler: mpv.set(${prop}, ${value}) skipped: ${e}`);
+      return false;
+    }
+  }
+
+  function safeMpvCommand(name, args) {
+    try {
+      mpv.command(name, args);
+      return true;
+    } catch (e) {
+      console.warn(`Video Upscaler: mpv.command(${name}) skipped: ${e}`);
+      return false;
+    }
+  }
+
+  function safeGetMpvNumber(prop) {
+    try {
+      const n = mpv.getNumber(prop);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function safeGetMpvString(prop) {
+    try {
+      return mpv.getString(prop) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function safeGetExistingShaders() {
+    try {
+      const list = mpv.getNative("glsl-shaders");
+      if (Array.isArray(list)) return list.map(String);
+    } catch (e) {
+      // Fall back to string representation.
+    }
+    const raw = safeGetMpvString("glsl-shaders");
+    return raw ? raw.split(":").filter(Boolean) : [];
+  }
+
+  function safeOsd(msg) {
+    try {
+      core.osd(msg);
+    } catch (e) {
+      // Window not ready.
+    }
+  }
+
+  const state = {
+    mode: loadMode(),
+    hdScaler: loadHdScaler(),
+    lowResScaler: loadLowResScaler(),
+    autoOnlyWhenNeeded: readBoolPref("autoOnlyWhenNeeded", true),
+    bypassCompare: false,
+    lastPlan: null,
+    video: null,
+  };
+
+  // Track ONLY the shader paths appended by this plugin so we never call `clr` or `set`
+  // on glsl-shaders and never disturb other plugins' or user shaders (e.g. mpv360.glsl).
+  let ownedShaderPaths = [];
+  let updateTimer = null;
+  let prefTimer = null;
+  let windowClosed = false;
+  let lastPrefSig = "";
+  let lastPlanSig = "";
+
+  function prefSignature() {
+    return [
+      loadMode(),
+      loadHdScaler(),
+      loadLowResScaler(),
+      readBoolPref("autoOnlyWhenNeeded", true),
+    ].join("|");
+  }
+
+  function readVideoInfo() {
+    // Prefer post-filter video-out-params so VR2D-flattened output is measured accurately.
+    let width = safeGetMpvNumber("video-out-params/w") || safeGetMpvNumber("width");
+    let height = safeGetMpvNumber("video-out-params/h") || safeGetMpvNumber("height");
+    if (!(width > 0) || !(height > 0)) {
+      width = Number(core.status.videoWidth) || 0;
+      height = Number(core.status.videoHeight) || 0;
+    }
+
+    const viewportWidth = safeGetMpvNumber("osd-width");
+    const viewportHeight = safeGetMpvNumber("osd-height");
+    if (width <= 0 || height <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+      return null;
+    }
+
+    return {
+      width: Math.round(width),
+      height: Math.round(height),
+      viewportWidth: Math.round(viewportWidth),
+      viewportHeight: Math.round(viewportHeight),
+      pixelFormat: safeGetMpvString("video-params/pixelformat"),
+      hwPixelFormat: safeGetMpvString("video-params/hw-pixelformat"),
+      gamma: safeGetMpvString("video-params/gamma"),
+      sigPeak: safeGetMpvNumber("video-params/sig-peak"),
+    };
+  }
+
+  function removeOwnedShaders() {
+    for (const shaderPath of ownedShaderPaths) {
+      safeMpvCommand("change-list", ["glsl-shaders", "remove", shaderPath]);
+    }
+    ownedShaderPaths = [];
+  }
+
+  // The player's own values for every property the plugin touches, captured before the first write
+  // so the plugin can put back exactly what it found when it stops handling the file.
+  let originalMpv = null;
+
+  function captureOriginalMpv(opts) {
+    if (originalMpv !== null) return;
+    originalMpv = {};
+    for (const key of Object.keys(opts)) {
+      try {
+        originalMpv[key] = mpv.getNative(key);
+      } catch (e) {
+        // Property not readable; it stays out of the restore set.
+      }
+    }
+  }
+
+  function restoreOriginalMpv() {
+    if (originalMpv === null) return;
+    for (const key of Object.keys(originalMpv)) {
+      safeSetMpv(key, originalMpv[key]);
+    }
+  }
+
+  function applyMpvOptions(opts) {
+    if (!opts) {
+      restoreOriginalMpv();
+      return;
+    }
+    captureOriginalMpv(opts);
+    for (const key of Object.keys(opts)) {
+      safeSetMpv(key, opts[key]);
+    }
+  }
+
+  function applyPlan(showOSD = false) {
+    if (windowClosed) return;
+    try {
+      const video = readVideoInfo();
+      state.video = video;
+
+      // Inspect shaders excluding our own so we can detect external shaders like mpv360.glsl.
+      const ownedSet = new Set(ownedShaderPaths);
+      const externalShaders = safeGetExistingShaders().filter((p) => !ownedSet.has(p));
+
+      const plan = planner.planUpscaling({
+        mode: state.mode,
+        bypassCompare: state.bypassCompare,
+        autoOnlyWhenNeeded: state.autoOnlyWhenNeeded,
+        hdScaler: state.hdScaler,
+        lowResScaler: state.lowResScaler,
+        existingShaders: externalShaders,
+        video,
+      });
+
+      const resolvedPaths = [];
+      const activeNames = [];
+      for (let i = 0; i < plan.shaderFiles.length; i++) {
+        const shaderPath = resolveBundledShaderPath(plan.shaderFiles[i]);
+        if (file && typeof file.exists === "function" && !file.exists(shaderPath)) {
+          console.warn(`Video Upscaler: missing vendored shader ${shaderPath}`);
+          continue;
+        }
+        resolvedPaths.push(shaderPath);
+        activeNames.push(plan.shortNames[i]);
+      }
+
+      const planSig = JSON.stringify({
+        tier: plan.tier,
+        paths: resolvedPaths,
+        mpv: plan.mpv,
+      });
+
+      state.lastPlan = Object.assign({}, plan, { activeNames });
+
+      if (!showOSD && planSig === lastPlanSig) {
+        updateSidebar();
+        return;
+      }
+
+      // List etiquette: remove ONLY our own previously appended shaders, then append ours.
+      removeOwnedShaders();
+      applyMpvOptions(plan.mpv);
+
+      const newlyOwned = [];
+      for (const shaderPath of resolvedPaths) {
+        if (safeMpvCommand("change-list", ["glsl-shaders", "append", shaderPath])) {
+          newlyOwned.push(shaderPath);
+        }
+      }
+      ownedShaderPaths = newlyOwned;
+      lastPlanSig = planSig;
+
+      if (showOSD) {
+        if (plan.tier === "compare") {
+          safeOsd("A/B Compare: ORIGINAL (Shaders Off)");
+        } else if (plan.tier === "vr-bypass") {
+          safeOsd("Upscaler: VR bypass (mpv360 active)");
+        } else if (activeNames.length > 0) {
+          const debandTag = plan.mpv && plan.mpv.deband === "yes" ? " + Deband" : "";
+          safeOsd(`Upscaler: ${activeNames.join(" + ")}${debandTag}`);
+        } else if (plan.tier === "standby") {
+          safeOsd("Upscaler: Standby (native / 4K)");
+        } else {
+          safeOsd("Upscaler: Off (Default mpv Scalers)");
+        }
+      }
+
+      updateSidebar();
+    } catch (error) {
+      console.error("Video Upscaler: failed to apply plan:", error);
+      if (showOSD) safeOsd("Video Upscaler: error applying shaders");
+    }
+  }
+
+  function scheduleUpdate(force = false) {
+    if (windowClosed) return;
+    if (force) lastPlanSig = "";
+    if (updateTimer !== null) clearTimeout(updateTimer);
+    updateTimer = setTimeout(() => {
+      updateTimer = null;
+      if (windowClosed) return;
+      applyPlan(false);
+    }, 100);
+  }
+
+  function teardown() {
+    if (updateTimer !== null) {
+      clearTimeout(updateTimer);
+      updateTimer = null;
+    }
+    if (prefTimer !== null) {
+      clearInterval(prefTimer);
+      prefTimer = null;
+    }
+    removeOwnedShaders();
+    restoreOriginalMpv();
+  }
+
+  function toggleCompare() {
+    state.bypassCompare = !state.bypassCompare;
+    lastPlanSig = "";
+    applyPlan(true);
+  }
+
+  function updateSidebar() {
+    if (windowClosed) return;
+    try {
+      const plan = state.lastPlan;
+      sidebar.postMessage("update", {
+        mode: state.mode,
+        hdScaler: state.hdScaler,
+        lowResScaler: state.lowResScaler,
+        autoOnlyWhenNeeded: state.autoOnlyWhenNeeded,
+        bypassCompare: state.bypassCompare,
+        video: state.video,
+        tier: plan ? plan.tier : "standby",
+        activeNames: plan ? plan.activeNames : [],
+        deband: plan && plan.mpv ? plan.mpv.deband : "no",
+        meta: plan ? plan.meta : null,
+      });
+    } catch (e) {
+      // Sidebar not open yet.
+    }
+  }
+
+  function pickFreeShortcut(candidates) {
+    try {
+      const taken = input.getAllKeyBindings() || {};
+      for (const code of candidates) {
+        if (!taken[input.normalizeKeyCode(code)]) return code;
+      }
+    } catch (e) {
+      return null;
+    }
+    return null;
+  }
+
+  function syncPreferencesFromSettings() {
+    if (windowClosed) return;
+    const sig = prefSignature();
+    if (sig === lastPrefSig) return;
+    lastPrefSig = sig;
+    state.mode = loadMode();
+    state.hdScaler = loadHdScaler();
+    state.lowResScaler = loadLowResScaler();
+    state.autoOnlyWhenNeeded = readBoolPref("autoOnlyWhenNeeded", true);
+    lastPlanSig = "";
+    applyPlan(false);
+  }
+
+  function initializePlugin() {
+    lastPrefSig = prefSignature();
+
+    iinaEvent.on("iina.window-loaded", () => {
+      sidebar.loadFile("sidebar.html");
+
+      sidebar.onMessage("ready", () => {
+        applyPlan(false);
+      });
+
+      sidebar.onMessage("setMode", (msg) => {
+        if (!msg || !planner.VALID_MODES.includes(msg.mode)) return;
+        state.bypassCompare = false;
+        state.mode = msg.mode;
+        savePref("mode", state.mode);
+        lastPrefSig = prefSignature();
+        lastPlanSig = "";
+        applyPlan(true);
+      });
+
+      sidebar.onMessage("setHdScaler", (msg) => {
+        if (!msg || !planner.VALID_HD_SCALERS.includes(msg.scaler)) return;
+        state.bypassCompare = false;
+        state.hdScaler = msg.scaler;
+        savePref("hdScaler", state.hdScaler);
+        lastPrefSig = prefSignature();
+        lastPlanSig = "";
+        applyPlan(true);
+      });
+
+      sidebar.onMessage("setLowResScaler", (msg) => {
+        if (!msg || !planner.VALID_LOWRES_SCALERS.includes(msg.scaler)) return;
+        state.bypassCompare = false;
+        state.lowResScaler = msg.scaler;
+        savePref("lowResScaler", state.lowResScaler);
+        lastPrefSig = prefSignature();
+        lastPlanSig = "";
+        applyPlan(true);
+      });
+
+      sidebar.onMessage("toggleAutoOnly", () => {
+        state.bypassCompare = false;
+        state.autoOnlyWhenNeeded = !state.autoOnlyWhenNeeded;
+        savePref("autoOnlyWhenNeeded", state.autoOnlyWhenNeeded);
+        lastPrefSig = prefSignature();
+        lastPlanSig = "";
+        applyPlan(true);
+      });
+
+      sidebar.onMessage("toggleCompare", () => {
+        toggleCompare();
+      });
+
+      // Re-evaluate on every file load and video parameter change (e.g. 8-bit SDR -> 10-bit HDR in a playlist).
+      iinaEvent.on("iina.file-loaded", () => {
+        state.bypassCompare = false;
+        scheduleUpdate(true);
+      });
+      iinaEvent.on("iina.file-started", () => {
+        state.bypassCompare = false;
+        scheduleUpdate(true);
+      });
+      iinaEvent.on("mpv.video-params.changed", () => scheduleUpdate(true));
+      // Another plugin or the user adding or removing a shader changes the plan: VR switching on
+      // mid-playback must drop the prescalers, and switching off must bring them back. Our own
+      // append and remove fire this too, and the plan signature in applyPlan stops the rebuild when
+      // the list already matches, so it settles after one pass.
+      iinaEvent.on("mpv.glsl-shaders.changed", () => scheduleUpdate(false));
+      iinaEvent.on("iina.window-resized", () => scheduleUpdate(false));
+      iinaEvent.on("iina.window-size-adjusted", () => scheduleUpdate(false));
+      iinaEvent.on("iina.window-fs.changed", () => scheduleUpdate(false));
+      iinaEvent.on("iina.window-screen.changed", () => scheduleUpdate(false));
+      iinaEvent.on("mpv.osd-width.changed", () => scheduleUpdate(false));
+      iinaEvent.on("mpv.osd-height.changed", () => scheduleUpdate(false));
+
+      scheduleUpdate(true);
+      prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+    });
+
+    iinaEvent.on("iina.window-will-close", () => {
+      windowClosed = true;
+      teardown();
+    });
+
+    const sidebarKey = pickFreeShortcut(["Alt+Shift+u", "Meta+Alt+u"]);
+    menu.addItem(
+      menu.item(
+        "Open Upscaler Sidebar",
+        () => {
+          sidebar.show();
+        },
+        sidebarKey ? { keyBinding: sidebarKey } : {}
+      )
+    );
+
+    const compareKey = pickFreeShortcut(["Alt+Shift+b", "Meta+Alt+b"]);
+    menu.addItem(
+      menu.item(
+        "A/B Compare Original vs Upscaled",
+        () => {
+          toggleCompare();
+        },
+        compareKey ? { keyBinding: compareKey } : {}
+      )
+    );
+  }
+
+  try {
+    initializePlugin();
+  } catch (error) {
+    console.error("Video Upscaler: failed to initialize:", error);
+  }
+})();

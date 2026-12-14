@@ -1,0 +1,367 @@
+"use strict";
+
+/**
+ * Pure shader-chain planner for Video Upscaler.
+ *
+ * Zero `iina` API usage so every mode, resolution tier, bit-depth / HDR rule,
+ * overshoot check, VR guard, and playlist transition is unit-tested in plain Node.
+ */
+
+const SHADER_FILES = {
+  "ravu-zoom-ar-r3": {
+    file: "ravu-zoom-ar-r3.hook",
+    shortName: "RAVU-Zoom-AR r3",
+    scaleFactor: "window", // scales straight to OUTPUT.w x OUTPUT.h
+  },
+  "ravu-lite-ar-r4": {
+    file: "ravu-lite-ar-r4.hook",
+    shortName: "RAVU-Lite-AR r4",
+    scaleFactor: 2,
+  },
+  "nnedi3-nns64": {
+    file: "nnedi3-nns64-win8x4.hook",
+    shortName: "NNEDI3-64",
+    scaleFactor: 2,
+  },
+  "FSRCNNX_x2_16": {
+    file: "FSRCNNX_x2_16-0-4-1.glsl",
+    shortName: "FSRCNNX-16",
+    scaleFactor: 2,
+  },
+  "CfL_Prediction": {
+    file: "CfL_Prediction.glsl",
+    shortName: "CfL Chroma",
+    scaleFactor: 1,
+  },
+  "SSimDownscaler": {
+    file: "SSimDownscaler.glsl",
+    shortName: "SSimDownscaler",
+    scaleFactor: 1,
+  },
+  "ArtCNN_C4F16": {
+    file: "ArtCNN_C4F16.glsl",
+    shortName: "ArtCNN C4F16",
+    scaleFactor: 2,
+  },
+  "Anime4K_Upscale_VL": {
+    file: "Anime4K_Upscale_VL.glsl",
+    shortName: "Anime4K-VL",
+    scaleFactor: 2,
+  },
+  "Anime4K_Restore_VL": {
+    file: "Anime4K_Restore_VL.glsl",
+    shortName: "Anime4K-Restore",
+    scaleFactor: 1,
+  },
+  "CAS-scaled": {
+    file: "CAS-scaled.glsl",
+    shortName: "CAS",
+    scaleFactor: 2,
+  },
+  "KrigBilateral": {
+    file: "KrigBilateral.glsl",
+    shortName: "KrigBilateral",
+    scaleFactor: 1,
+  },
+  "SSimSuperRes": {
+    file: "SSimSuperRes.glsl",
+    shortName: "SSimSuperRes",
+    scaleFactor: 1,
+  },
+  "AdaptiveSharpen": {
+    file: "AdaptiveSharpen.glsl",
+    shortName: "AdaptiveSharpen",
+    scaleFactor: 1,
+  },
+  "FSR": {
+    file: "FSR.glsl",
+    shortName: "FSR",
+    scaleFactor: 2,
+  },
+};
+
+// Single constant table of scaler choices per mode.
+const MODE_SCALERS = {
+  liveActionHd: "ravu-zoom-ar-r3",
+  liveActionLowRes: "nnedi3-nns64",
+  animation: ["ArtCNN_C4F16"],
+  animationLowRes: ["Anime4K_Restore_VL", "ArtCNN_C4F16"],
+  text: ["CAS-scaled"],
+  downscale: ["SSimDownscaler"],
+};
+
+// Which table entries are provisional. The live-action picks are the two candidates the gate
+// measurements compare; the winner replaces the default here and in the sidebar, and nothing else
+// in the planner changes.
+const MODE_SCALERS_AWAITING_GATE = {
+  liveActionHd: "gate measurement: ravu-zoom-ar-r3 vs FSRCNNX_x2_16",
+  liveActionLowRes: "gate measurement: nnedi3-nns64 vs ravu-zoom-ar-r3",
+};
+
+// Shaders that failed the HDR luminance check are listed here and dropped for HDR sources only.
+// Every mode is still to be checked against the 2% luminance target; until then nothing is excluded.
+const HDR_EXCLUDED_SHADERS = [];
+
+const VALID_MODES = ["live-action", "animation", "text", "downscale", "off"];
+const VALID_HD_SCALERS = ["ravu-zoom-ar-r3", "FSRCNNX_x2_16", "ravu-lite-ar-r4"];
+const VALID_LOWRES_SCALERS = ["nnedi3-nns64", "ravu-zoom-ar-r3"];
+
+// Live-action modes must never append any sharpening or anime shader.
+const FORBIDDEN_LIVE_ACTION_SHADERS = [
+  "AdaptiveSharpen",
+  "FSR",
+  "CAS-scaled",
+  "SSimSuperRes",
+  "Anime4K_Upscale_VL",
+  "Anime4K_Restore_VL",
+  "ArtCNN_C4F16",
+];
+
+function isHdrSource(video) {
+  if (!video) return false;
+  if (video.isHdr === true) return true;
+  const gamma = String(video.gamma || "").toLowerCase();
+  if (gamma === "pq" || gamma === "hlg" || gamma === "st2084" || gamma === "arib-std-b67") {
+    return true;
+  }
+  const sigPeak = Number(video.sigPeak);
+  if (Number.isFinite(sigPeak) && sigPeak > 1.2) return true;
+  return false;
+}
+
+function detectBitDepth(video) {
+  if (!video) return 8;
+  if (Number.isFinite(video.bitDepth) && video.bitDepth > 0) {
+    return Math.round(video.bitDepth);
+  }
+  // Under macOS VideoToolbox, pixelFormat is "videotoolbox" while hwPixelFormat holds "nv12" (8-bit) or "p010" (10-bit).
+  const fmt = String(video.hwPixelFormat || video.pixelFormat || "").toLowerCase();
+  if (!fmt || fmt === "videotoolbox" || /^(nv12|nv21|yuvj?4[24][024]p|uyvy422|bgra|rgba|rgb24|bgr24|gray)$/.test(fmt)) {
+    return 8;
+  }
+  if (/(p016|p216|p416|16le|16be|f16|float)/.test(fmt)) return 16;
+  if (/(p012|p212|p412|12le|12be|12bit)/.test(fmt)) return 12;
+  if (/(p010|p210|p410|10le|10be|10bit|x2rgb10|rgb10|gbrp10)/.test(fmt)) return 10;
+  return 8;
+}
+
+function is8BitSdr(video) {
+  if (!video) return false;
+  return detectBitDepth(video) <= 8 && !isHdrSource(video);
+}
+
+function hasMpv360(existingShaders) {
+  if (!Array.isArray(existingShaders)) return false;
+  return existingShaders.some((entry) => /(^|[\\/])mpv360\.glsl$/i.test(String(entry || "").trim()));
+}
+
+function overshootsWindow(videoWidth, videoHeight, viewportWidth, viewportHeight, scaleFactor) {
+  if (scaleFactor !== 2) return false;
+  return videoWidth * 2 > viewportWidth + 1 || videoHeight * 2 > viewportHeight + 1;
+}
+
+/**
+ * Compute the exact shader list and mpv properties for the current frame & mode.
+ *
+ * @param {object} input
+ * @param {string} input.mode               "live-action" | "animation" | "text" | "downscale" | "off"
+ * @param {boolean} [input.bypassCompare]   Instant A/B original comparison
+ * @param {boolean} [input.autoOnlyWhenNeeded=true]
+ * @param {string} [input.hdScaler]         Override for 720p-1080p live-action luma scaler
+ * @param {string} [input.lowResScaler]     Override for <=576p live-action luma scaler
+ * @param {string[]} [input.existingShaders] Current mpv glsl-shaders list
+ * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, sigPeak, isHdr }
+ */
+function planUpscaling(input) {
+  const mode = VALID_MODES.includes(input.mode) ? input.mode : "live-action";
+  const autoOnlyWhenNeeded = input.autoOnlyWhenNeeded !== false;
+  const video = input.video || null;
+
+  const baseMpv = {
+    scale: "spline36",
+    cscale: "spline36",
+    "scale-antiring": 0.0,
+    "cscale-antiring": 0.0,
+    dscale: "hermite",
+    "dscale-antiring": 0.0,
+    "correct-downscaling": "yes",
+    "linear-downscaling": "yes",
+    "sigmoid-upscaling": "yes",
+    dither: "fruit",
+    "dither-depth": "auto",
+    "temporal-dither": "yes",
+    sharpen: 0,
+    deband: "no",
+  };
+
+  if (input.bypassCompare) {
+    return {
+      tier: "compare",
+      mode,
+      shaders: [],
+      shaderFiles: [],
+      shortNames: [],
+      mpv: null,
+      meta: { isHdr: isHdrSource(video), bitDepth: detectBitDepth(video), is8BitSdr: is8BitSdr(video), scale: null },
+    };
+  }
+
+  // VR guard: when mpv360.glsl is present in glsl-shaders, append no prescaler and nothing else.
+  if (hasMpv360(input.existingShaders)) {
+    return {
+      tier: "vr-bypass",
+      mode,
+      shaders: [],
+      shaderFiles: [],
+      shortNames: [],
+      mpv: null,
+      meta: { isHdr: isHdrSource(video), bitDepth: detectBitDepth(video), is8BitSdr: is8BitSdr(video), scale: null },
+    };
+  }
+
+  if (mode === "off") {
+    return {
+      tier: "off",
+      mode,
+      shaders: [],
+      shaderFiles: [],
+      shortNames: [],
+      mpv: null,
+      meta: { isHdr: isHdrSource(video), bitDepth: detectBitDepth(video), is8BitSdr: is8BitSdr(video), scale: null },
+    };
+  }
+
+  const vw = video ? Number(video.width) || 0 : 0;
+  const vh = video ? Number(video.height) || 0 : 0;
+  const ow = video ? Number(video.viewportWidth) || 0 : 0;
+  const oh = video ? Number(video.viewportHeight) || 0 : 0;
+  const hasDims = vw > 0 && vh > 0 && ow > 0 && oh > 0;
+  const scale = hasDims ? Math.round(Math.min(ow / vw, oh / vh) * 100) / 100 : null;
+  const needsUpscale = hasDims ? Math.min(ow / vw, oh / vh) > 1.03 : !autoOnlyWhenNeeded;
+  const isLowRes = hasDims ? Math.min(vw, vh) <= 576 : false;
+  const isHdr = isHdrSource(video);
+  const bitDepth = detectBitDepth(video);
+  const allowDeband = is8BitSdr(video);
+
+  const shaders = [];
+  const mpvOpts = Object.assign({}, baseMpv);
+  let tier = "standby";
+
+  if (mode === "downscale") {
+    tier = "downscale";
+    shaders.push("CfL_Prediction", ...MODE_SCALERS.downscale);
+    mpvOpts.dscale = "mitchell";
+    mpvOpts["dscale-antiring"] = 0.6;
+    mpvOpts["linear-downscaling"] = "no";
+  } else if (mode === "live-action") {
+    if (!hasDims || (autoOnlyWhenNeeded && !needsUpscale)) {
+      tier = "standby";
+    } else {
+      tier = isLowRes ? "live-lowres" : "live-hd";
+      const hdKey = VALID_HD_SCALERS.includes(input.hdScaler)
+        ? input.hdScaler
+        : MODE_SCALERS.liveActionHd;
+      const lowKey = VALID_LOWRES_SCALERS.includes(input.lowResScaler)
+        ? input.lowResScaler
+        : MODE_SCALERS.liveActionLowRes;
+      const lumaKey = isLowRes ? lowKey : hdKey;
+      const lumaInfo = SHADER_FILES[lumaKey];
+
+      shaders.push(lumaKey);
+      shaders.push("CfL_Prediction");
+
+      // If a 2x prescaler overshoots the window (e.g. 1080p -> 2160p on a 2560x1440 Retina screen),
+      // append SSimDownscaler with mitchell dscale to cleanly bring it back down to exact window pixels.
+      if (hasDims && overshootsWindow(vw, vh, ow, oh, lumaInfo.scaleFactor)) {
+        shaders.push("SSimDownscaler");
+        mpvOpts.dscale = "mitchell";
+        mpvOpts["dscale-antiring"] = 0.6;
+        mpvOpts["linear-downscaling"] = "no";
+      }
+
+      mpvOpts.scale = "ewa_lanczossharp";
+      mpvOpts.cscale = "ewa_lanczossharp";
+      mpvOpts["scale-antiring"] = 0.65;
+      mpvOpts["cscale-antiring"] = 0.7;
+      mpvOpts.sharpen = 0;
+
+      if (allowDeband) {
+        mpvOpts.deband = "yes";
+        mpvOpts["deband-iterations"] = 1;
+        mpvOpts["deband-threshold"] = isLowRes ? 32 : 24;
+        mpvOpts["deband-range"] = 16;
+        mpvOpts["deband-grain"] = isLowRes ? 12 : 8;
+      }
+    }
+  } else if (mode === "animation") {
+    if (autoOnlyWhenNeeded && hasDims && !needsUpscale) {
+      tier = "standby";
+    } else {
+      tier = "animation";
+      const animList = isLowRes ? MODE_SCALERS.animationLowRes : MODE_SCALERS.animation;
+      shaders.push(...animList, "CfL_Prediction");
+      if (hasDims && overshootsWindow(vw, vh, ow, oh, 2)) {
+        shaders.push("SSimDownscaler");
+        mpvOpts.dscale = "mitchell";
+        mpvOpts["linear-downscaling"] = "no";
+      }
+      mpvOpts.scale = "ewa_lanczossharp";
+      mpvOpts.cscale = "ewa_lanczossharp";
+      if (allowDeband) {
+        mpvOpts.deband = "yes";
+        mpvOpts["deband-iterations"] = 1;
+        mpvOpts["deband-threshold"] = 32;
+        mpvOpts["deband-range"] = 16;
+        mpvOpts["deband-grain"] = 8;
+      }
+    }
+  } else if (mode === "text") {
+    if (autoOnlyWhenNeeded && hasDims && !needsUpscale) {
+      tier = "standby";
+    } else {
+      tier = "text";
+      shaders.push(...MODE_SCALERS.text, "CfL_Prediction");
+      mpvOpts.scale = "ewa_lanczossharp";
+      mpvOpts.cscale = "ewa_lanczossharp";
+    }
+  }
+
+  if (isHdr) {
+    for (let i = shaders.length - 1; i >= 0; i--) {
+      if (HDR_EXCLUDED_SHADERS.includes(shaders[i])) shaders.splice(i, 1);
+    }
+  }
+
+  return {
+    tier,
+    mode,
+    shaders,
+    shaderFiles: shaders.map((k) => SHADER_FILES[k].file),
+    shortNames: shaders.map((k) => SHADER_FILES[k].shortName),
+    mpv: tier === "standby" ? null : mpvOpts,
+    meta: {
+      isHdr,
+      bitDepth,
+      is8BitSdr: allowDeband,
+      isLowRes,
+      needsUpscale,
+      scale,
+    },
+  };
+}
+
+module.exports = {
+  SHADER_FILES,
+  MODE_SCALERS,
+  MODE_SCALERS_AWAITING_GATE,
+  HDR_EXCLUDED_SHADERS,
+  VALID_MODES,
+  VALID_HD_SCALERS,
+  VALID_LOWRES_SCALERS,
+  FORBIDDEN_LIVE_ACTION_SHADERS,
+  isHdrSource,
+  detectBitDepth,
+  is8BitSdr,
+  hasMpv360,
+  planUpscaling,
+};
