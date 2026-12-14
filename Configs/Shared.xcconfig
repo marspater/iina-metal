@@ -55,3 +55,5 @@ GCC_WARN_UNUSED_VARIABLE = YES
 MTL_FAST_MATH = YES
 SDKROOT = macosx
 SWIFT_VERSION = 5.0
+
+#include "Fork.xcconfig"
