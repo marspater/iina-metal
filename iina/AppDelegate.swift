@@ -433,7 +433,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
-    NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    NSRunningApplication.current.activate(options: [.activateAllWindows])
 
     NSApplication.shared.servicesProvider = self
 
