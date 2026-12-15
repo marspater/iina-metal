@@ -477,7 +477,11 @@ def main():
                 """Emulate what the app does per file: set or reset the target options."""
                 if not policy:
                     return
-                params = read_params(os.path.basename(player.get("filename") or ""))
+                try:
+                    current = player.get("filename") or ""
+                except RuntimeError:
+                    current = ""
+                params = read_params(os.path.basename(current))
                 hdr = params.get("gamma") in ("pq", "hlg") and params.get("primaries") in (
                     "bt.2020", "display-p3")
                 if hdr:
