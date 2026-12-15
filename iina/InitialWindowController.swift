@@ -276,6 +276,10 @@ class InitialWindowController: NSWindowController {
 
   @objc func deleteAction(_ sender: NSButton) {
     guard let entry = entry(for: sender) else { return }
+    delete(entry)
+  }
+
+  private func delete(_ entry: PlaybackHistory) {
     Utility.quickAskPanel("delete_history", sheetWindow: window) { respond in
       guard respond == .alertFirstButtonReturn else { return }
       HistoryController.shared.remove([entry])
@@ -334,6 +338,10 @@ extension InitialWindowController: NSTableViewDelegate, NSTableViewDataSource {
         openHistoryItemFromTable(playbackHistoryTableView.selectedRow)
       case "DOWN", "UP":  // DOWN or UP arrow: the table moves the selection and scrolls
         playbackHistoryTableView.keyDown(with: event)
+      case "DEL", "BS":  // DELETE or BACKSPACE removes the selected entry
+        if let entry = playbackHistory[at: playbackHistoryTableView.selectedRow] {
+          delete(entry)
+        }
       default:
         super.keyDown(with: event)
     }
