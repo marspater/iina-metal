@@ -545,22 +545,24 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   @objc func playAction(_ sender: Any?) {
     guard !selectedPlayableEntries.isEmpty else { return }
     let urls = selectedPlayableEntries
-    Utility.whenVolumesRespond(to: urls.map(\.path)) {
-      PlayerCore.active.openURLs(urls, shouldAutoLoad: false)
+    // Another player may be active by the time the volume answers.
+    let player = PlayerCore.active
+    Utility.whenVolumesRespond(to: urls) {
+      player.openURLs(urls, shouldAutoLoad: false)
     }
   }
 
   @objc func playInNewWindowAction(_ sender: Any?) {
     guard !selectedPlayableEntries.isEmpty else { return }
     let urls = selectedPlayableEntries
-    Utility.whenVolumesRespond(to: urls.map(\.path)) {
+    Utility.whenVolumesRespond(to: urls) {
       PlayerCore.newPlayerCore.openURLs(urls, shouldAutoLoad: false)
     }
   }
 
   @objc func showInFinderAction(_ sender: Any?) {
     guard !selectedFiles.isEmpty else { return }
-    NSWorkspace.shared.activateFileViewerSelecting(selectedFiles)
+    Utility.revealInFinder(selectedFiles)
   }
 
   @objc func deleteAction(_ sender: Any?) {

@@ -106,9 +106,12 @@ class WebSocketServer {
           } else {
             // normal data
             Logger.log("Data (\(connID))", subsystem: subsystem)
+            // The next message is requested once this one is handled, so a fast client cannot fill the memory.
             DispatchQueue.main.async {
               self?.delegate?.connection(connID, receivedData: data, context: context)
+              receive()
             }
+            return
           }
           receive()
         }

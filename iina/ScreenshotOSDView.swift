@@ -66,7 +66,7 @@ class ScreenshotOSDView: NSViewController {
 
   @objc func revealBtnAction(_ sender: Any) {
     guard let fileURL else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+    Utility.revealInFinder([fileURL])
     PlayerCore.active.hideOSD()
   }
 

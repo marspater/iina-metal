@@ -269,12 +269,14 @@ class SidebarPlaylistPane: NSView, SidebarPane {
 
   @objc func addFileAction(_ sender: AnyObject) {
     Utility.quickMultipleOpenPanel(title: ui.localized("panel.add_to_playlist"), canChooseDir: true) { urls in
-      let playableFiles = self.player.getPlayableFiles(in: urls)
-      if playableFiles.count != 0 {
-        self.player.addToPlaylist(paths: playableFiles.map { $0.path },
-                                  at: self.player.info.$playlist.withLock { $0.count })
-        self.updateTable()
-        self.player.sendOSD(.addToPlaylist(playableFiles.count))
+      Utility.whenVolumesRespond(to: urls) {
+        let playableFiles = self.player.getPlayableFiles(in: urls)
+        if playableFiles.count != 0 {
+          self.player.addToPlaylist(paths: playableFiles.map { $0.path },
+                                    at: self.player.info.$playlist.withLock { $0.count })
+          self.updateTable()
+          self.player.sendOSD(.addToPlaylist(playableFiles.count))
+        }
       }
     }
   }
@@ -469,13 +471,19 @@ extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
   @discardableResult
   func pasteFromPasteboard(row: Int, from pboard: NSPasteboard) -> Bool {
     if let paths = pboard.propertyList(forType: .nsFilenames) as? [String] {
-      let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.map {
-        $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)!
-      }))
-      if playableFiles.count == 0 {
-        return false
+      // Files on a remote volume are accepted before the volume has answered.
+      var accepted = true
+      Utility.whenVolumesRespond(to: paths) { [self] in
+        let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.map {
+          $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)!
+        }))
+        accepted = playableFiles.count != 0
+        guard accepted else { return }
+        player.addToPlaylist(paths: playableFiles.map { $0.isFileURL ? $0.path : $0.absoluteString },
+                             at: min(row, player.info.$playlist.withLock { $0.count }))
+        player.postNotification(.iinaPlaylistChanged)
       }
-      player.addToPlaylist(paths: playableFiles.map { $0.isFileURL ? $0.path : $0.absoluteString }, at: row)
+      return accepted
     } else if let urls = pboard.propertyList(forType: .nsURL) as? [String] {
       player.addToPlaylist(paths: urls, at: row)
     } else if let droppedString = pboard.string(forType: .string), Regex.url.matches(droppedString) {
@@ -550,7 +558,7 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
         }}
     }()
     Utility.whenVolumesRespond(to: files) {
-      PlayerCore.newPlayerCore.openURLs(files.map { URL(fileURLWithPath: $0) }, shouldAutoLoad: false)
+      PlayerCore.newPlayerCore.openURLs(files.map(Utility.fileURL), shouldAutoLoad: false)
     }
   }
 
@@ -591,12 +599,12 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
     player.info.$playlist.withLock { playlist in
       for index in selectedRows {
         if !playlist[index].isNetworkResource {
-          urls.append(URL(fileURLWithPath: playlist[index].filename))
+          urls.append(Utility.fileURL(playlist[index].filename))
         }
       }
     }
     tableView.deselectAll(nil)
-    NSWorkspace.shared.activateFileViewerSelecting(urls)
+    Utility.revealInFinder(urls)
   }
 
   @IBAction func contextMenuAddSubtitle(_ sender: NSMenuItem) {

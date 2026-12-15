@@ -284,7 +284,7 @@ class InitialWindowController: NSWindowController {
 
   @objc func showInFinderAction(_ sender: NSButton) {
     guard let entry = entry(for: sender), entry.url.isFileURL, isAvailable(entry) else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+    Utility.revealInFinder([entry.url])
   }
 
   @objc func deleteAction(_ sender: NSButton) {

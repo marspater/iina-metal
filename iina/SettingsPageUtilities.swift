@@ -82,11 +82,17 @@ class SettingsPageUtilities: SettingsPage {
     return NSButton(title: "", image: .sf(symbolName + ["arrow.right"])!, target: self, action: action)
   }
 
+  private var cacheStatRequest = 0
+
   private func updateThumbnailCacheStat() {
+    cacheStatRequest += 1
+    let request = cacheStatRequest
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let size = CacheManager.shared.getCacheSize()
       DispatchQueue.main.async {
-        self?.thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: size, countStyle: .binary))B"
+        // The size from before the cache was cleared may arrive last.
+        guard let self, request == self.cacheStatRequest else { return }
+        self.thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: size, countStyle: .binary))B"
       }
     }
   }

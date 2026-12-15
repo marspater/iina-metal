@@ -498,7 +498,7 @@ class PlayerCore: NSObject {
   }
 
   func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
-    Utility.whenVolumesRespond(to: [url.path]) { [self] in
+    Utility.whenVolumesRespond(to: [url]) { [self] in
       openURLs([url], shouldAutoLoad: shouldAutoLoad)
     }
   }
@@ -2937,7 +2937,8 @@ class PlayerCore: NSObject {
         ThumbnailCache.read(forName: cacheName) : nil
       DispatchQueue.main.async { [self] in
         // The file may have changed while the cache was being read.
-        guard info.mpvMd5 == cacheName, info.state.active else { return }
+        // Its URL is compared too, because mpv can be set to ignore the folder in the name.
+        guard info.currentURL == url, info.mpvMd5 == cacheName, info.state.active else { return }
         if let cached {
           log("Found thumbnail cache")
           thumbnailsCompleted(cached)

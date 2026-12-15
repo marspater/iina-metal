@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import Synchronization
 import UniformTypeIdentifiers
 
 typealias PK = Preference.Key
@@ -509,23 +510,28 @@ class Utility {
   ///
   /// This reads the kernel's mount table and never touches the file, so it returns at once even if the volume
   /// has stopped responding. Asking the file itself would block for as long as the volume does.
-  static func isOnRemoteVolume(_ path: String) -> Bool {
-    if path.contains("/Library/CloudStorage/") { return true }
+  static func isOnRemoteVolume(_ path: String) -> Bool { remoteVolume(of: path) != nil }
+
+  /// The folder where the remote volume that holds the path is mounted, or `nil` if the path is on a local one.
+  private static func remoteVolume(of path: String) -> String? {
+    if let cloud = path.range(of: "/Library/CloudStorage/") {
+      return String(path[..<cloud.upperBound] + path[cloud.upperBound...].prefix(while: { $0 != "/" }))
+    }
     var mounts: UnsafeMutablePointer<statfs>?
     let count = getmntinfo_r_np(&mounts, MNT_NOWAIT)
-    guard count > 0, let mounts else { return false }
+    guard count > 0, let mounts else { return nil }
     defer { free(mounts) }
     var longest = 0
-    var isRemote = false
+    var remote: String?
     for index in 0..<Int(count) {
       var mount = mounts[index]
       let folder = withUnsafeBytes(of: &mount.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
       guard folder.utf8.count >= longest, folder == "/" || path == folder || path.hasPrefix(folder + "/") else { continue }
       let type = withUnsafeBytes(of: &mount.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
       longest = folder.utf8.count
-      isRemote = mount.f_flags & UInt32(MNT_LOCAL) == 0 || type.contains("fuse")
+      remote = mount.f_flags & UInt32(MNT_LOCAL) == 0 || type.contains("fuse") ? folder : nil
     }
-    return isRemote
+    return remote
   }
 
   /// Whether the file can be offered to the user. A file on a remote volume is assumed to be there, because
@@ -540,24 +546,40 @@ class Utility {
   /// does, AppKit's included and even `URL(fileURLWithPath:)`. So this must come before any of them. Without a remote
   /// file `body` runs at once.
   static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) {
-    let remotePaths = paths.filter(isOnRemoteVolume)
-    guard let first = remotePaths.first else { return body() }
-    DispatchQueue.global(qos: .userInitiated).async {
-      let answered = DispatchSemaphore(value: 0)
-      // A thread of its own, because it stays blocked until the volume comes back.
-      Thread.detachNewThread {
-        remotePaths.forEach { access($0, F_OK) }
-        answered.signal()
+    let remote = paths.compactMap { path in remoteVolume(of: path).map { (path: path, volume: $0) } }
+    guard let first = remote.first else { return body() }
+    let answers = DispatchGroup()
+    for (path, volume) in remote {
+      let queue = volumeQueues.withLock { queues in
+        let queue = queues[volume] ?? DispatchQueue(label: "IINAVolume \(volume)", qos: .userInitiated)
+        queues[volume] = queue
+        return queue
       }
-      let responds = answered.wait(timeout: .now() + 10) == .success
+      queue.async(group: answers) { access(path, F_OK) }
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let responds = answers.wait(timeout: .now() + 10) == .success
       DispatchQueue.main.async {
         if responds {
           body()
         } else {
-          showAlert("volume_not_responding", arguments: [(first as NSString).lastPathComponent])
+          showAlert("volume_not_responding", arguments: [(first.path as NSString).lastPathComponent])
         }
       }
     }
+  }
+
+  /// Does not mistake the path of a network address for a local one.
+  static func whenVolumesRespond(to urls: [URL], then body: @escaping () -> Void) {
+    whenVolumesRespond(to: urls.filter(\.isFileURL).map(\.path), then: body)
+  }
+
+  /// One queue for each remote volume. A volume that has stopped responding blocks its queue's thread until it comes
+  /// back, and further attempts wait behind it instead of blocking a thread each.
+  private static let volumeQueues = Mutex<[String: DispatchQueue]>([:])
+
+  static func revealInFinder(_ urls: [URL]) {
+    whenVolumesRespond(to: urls) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
   }
 
   /// A file URL made without asking a remote volume whether the path is a folder, which could block.

@@ -1034,7 +1034,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     if panel.runModal() == .OK {
       let isAlternative = (sender as? NSMenuItem)?.tag == AlternativeMenuItemTag
       let urls = panel.urls
-      Utility.whenVolumesRespond(to: urls.map(\.path)) { [self] in
+      Utility.whenVolumesRespond(to: urls) { [self] in
         if Preference.bool(for: .recordRecentFiles) {
           urls.forEach(noteNewRecentDocumentURL)
         }
