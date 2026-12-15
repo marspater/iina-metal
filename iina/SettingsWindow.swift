@@ -78,7 +78,6 @@ class SettingsWindow: CommonWindow {
 
   private let searchBox: NSSearchField
   private lazy var completionPopover: NSPopover = createSearchPopover()
-  private var currentCompletionResults: [SettingsSearch.Entry] = []
 
   private var pendingHighlightItem: (id: Int, parentId: Int?)?
 

@@ -318,59 +318,6 @@ class Utility {
   }
 
   /**
-   Pop up a username and password panel.
-   - parameters:
-     - key: A localization key. "alert.`key`.title" will be used as alert title, and "alert.`key`.message" will be the informative text.
-     - titleComment: (Optional) Comment for title key.
-     - messageComment: (Optional) Comment for message key.
-   - Returns: Whether user dismissed the panel by clicking OK.
-   */
-  static func quickUsernamePasswordPanel(_ key: String, titleComment: String? = nil, messageComment: String? = nil, sheetWindow: NSWindow? = nil, callback: @escaping (String, String) -> Void) {
-    let quickLabel: (String, Int) -> NSTextField = { title, yPos in
-      let label = NSTextField(frame: NSRect(x: 0, y: yPos, width: 240, height: 14))
-      label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-      label.stringValue = title
-      label.drawsBackground = false
-      label.isBezeled = false
-      label.isSelectable = false
-      label.isEditable = false
-      return label
-    }
-    let panel = NSAlert()
-    let titleKey = "alert." + key + ".title"
-    let messageKey = "alert." + key + ".message"
-    panel.messageText = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
-    panel.informativeText = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 82))
-    view.addSubview(quickLabel(UIHelper.string("general.username", comment: "Username") + ":", 68))
-    let input = NSTextField(frame: NSRect(x: 0, y: 42, width: 240, height: 24))
-    input.lineBreakMode = .byClipping
-    input.usesSingleLineMode = true
-    input.cell?.isScrollable = true
-    view.addSubview(input)
-    view.addSubview(quickLabel(UIHelper.string("general.password", comment: "Password") + ":", 26))
-    let pwField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-    view.addSubview(pwField)
-    input.nextKeyView = pwField
-    panel.accessoryView = view
-    panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
-    panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
-    panel.window.initialFirstResponder = input
-    if let sheetWindow {
-      panel.beginSheetModal(for: sheetWindow) { response in
-        if response == .alertFirstButtonReturn {
-          callback(input.stringValue, pwField.stringValue)
-        }
-      }
-    } else {
-      let response = panel.runModal()
-      if response == .alertFirstButtonReturn {
-        callback(input.stringValue, pwField.stringValue)
-      }
-    }
-  }
-
-  /**
    Pop up a font picker panel.
    - parameters:
      - sheetWindow: The window to attach as a sheet
@@ -497,11 +444,6 @@ class Utility {
 
 
   // MARK: - Util functions
-
-  static func setBoldTitle(for button: NSButton, _ active: Bool) {
-    button.attributedTitle = NSAttributedString(string: button.title,
-                                                attributes: FontAttributes(font: active ? .systemBold : .system, size: .system, align: .center).value)
-  }
 
   static func toDisplaySubScale(fromRealSubScale realScale: Double) -> Double {
     return realScale >= 1 ? realScale : -1 / realScale
@@ -645,80 +587,6 @@ class Utility {
 
   // MARK: - Util classes
 
-  class FontAttributes {
-    struct AttributeType {
-      enum Align {
-        case left
-        case center
-        case right
-      }
-      enum Size {
-        case system
-        case small
-        case mini
-        case pt(Float)
-      }
-      enum Font {
-        case system
-        case systemBold
-        case name(String)
-      }
-    }
-
-    var align: AttributeType.Align
-    var size: AttributeType.Size
-    var font: AttributeType.Font
-
-    init(font: AttributeType.Font, size: AttributeType.Size, align: AttributeType.Align) {
-      self.font = font
-      self.size = size
-      self.align = align
-    }
-
-    var value : [NSAttributedString.Key : Any]? {
-      get {
-        let f: NSFont?
-        let s: CGFloat
-        let a = NSMutableParagraphStyle()
-        switch self.size {
-        case .system:
-          s = NSFont.systemFontSize
-        case .small:
-          s = NSFont.systemFontSize(for: .small)
-        case .mini:
-          s = NSFont.systemFontSize(for: .mini)
-        case .pt(let point):
-          s = CGFloat(point)
-        }
-        switch self.font {
-        case .system:
-          f = NSFont.systemFont(ofSize: s)
-        case .systemBold:
-          f = NSFont.boldSystemFont(ofSize: s)
-        case .name(let n):
-          f = NSFont(name: n, size: s)
-        }
-        switch self.align {
-        case .left:
-          a.alignment = .left
-        case .center:
-          a.alignment = .center
-        case .right:
-          a.alignment = .right
-        }
-        if let f {
-          NSFont.systemFont(ofSize: NSFont.systemFontSize)
-          return [
-            .font: f,
-            .paragraphStyle: a
-          ]
-        } else {
-          return nil
-        }
-      }
-    }
-  }
-
 
   // http://stackoverflow.com/questions/31701326/
 
@@ -747,9 +615,6 @@ class Utility {
 }
 
 // http://stackoverflow.com/questions/33294620/
-func rawPointerOf<T : AnyObject>(obj : T) -> UnsafeRawPointer {
-  return UnsafeRawPointer(Unmanaged.passUnretained(obj).toOpaque())
-}
 
 func mutableRawPointerOf<T : AnyObject>(obj : T) -> UnsafeMutableRawPointer {
   return UnsafeMutableRawPointer(Unmanaged.passUnretained(obj).toOpaque())
@@ -758,14 +623,6 @@ func mutableRawPointerOf<T : AnyObject>(obj : T) -> UnsafeMutableRawPointer {
 
 func bridge<T : AnyObject>(ptr : UnsafeRawPointer) -> T {
   return Unmanaged<T>.fromOpaque(ptr).takeUnretainedValue()
-}
-
-func bridgeRetained<T : AnyObject>(obj : T) -> UnsafeRawPointer {
-  return UnsafeRawPointer(Unmanaged.passRetained(obj).toOpaque())
-}
-
-func bridgeTransfer<T : AnyObject>(ptr : UnsafeRawPointer) -> T {
-  return Unmanaged<T>.fromOpaque(ptr).takeRetainedValue()
 }
 
 enum LoopMode {

@@ -61,14 +61,3 @@ private class OSUnfairLockImpl: LockImpl {
     return try body()
   }
 }
-
-private struct NSLockImpl: LockImpl {
-
-  private let lock = NSLock()
-
-  func withLock<R>(_ body: () throws -> R) rethrows -> R {
-    lock.lock()
-    defer { lock.unlock() }
-    return try body()
-  }
-}

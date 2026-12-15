@@ -118,7 +118,6 @@ fileprivate class JSEventsContainer : ObservableObject {
 struct JavasctiptDevTool: View {
   // NSMenuItem
   static let JSMenuItemInstance = 1
-  static let JSMenuItemWebView = 2
 
   // SwiftUI
   let jsContext: JSContext

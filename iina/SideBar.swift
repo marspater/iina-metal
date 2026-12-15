@@ -98,8 +98,6 @@ class SidebarViewController: NSViewController {
   var isLeading: Bool { Preference.bool(for: leadingPrefKey) }
   var isCompact: Bool { Preference.bool(for: .compactUI) }
 
-  var tabPanes: [NSView] = []
-
   var pendingSwitchRequest: TabType?
   lazy var currentTab: TabType = defaultTab
 
@@ -215,22 +213,6 @@ class SidebarViewController: NSViewController {
   func setupTabs() {
     guard useTabView else {
       fatalError("must override setupTabs if useTabView is false")
-    }
-
-    func makeTabButton(_ title: String, image: NSImage?, tag: Int) -> NSButton {
-      let item = TabButton(title: title,
-                           target: self, action: #selector(tabBtnAction))
-      item.bezelStyle = .smallSquare
-      item.isBordered = false
-      if let image {
-        image.size = .init(width: 26, height: 18)
-        item.image = image
-        item.imageScaling = .scaleProportionallyUpOrDown
-        item.imagePosition = .imageAbove
-      }
-      item.font = .systemFont(ofSize: 11, weight: .regular)
-      item.tag = tag
-      return item
     }
 
     tabButtonsSegmentControl.segmentCount = allTabs.count
@@ -362,10 +344,6 @@ class SidebarViewController: NSViewController {
     mainWindow.sidebars.hide(sidebarType)
   }
 
-  @objc private func tabBtnAction(_ sender: NSButton) {
-    switchToTab(withTag: sender.tag)
-  }
-
   func tabBtnSegmentControlAction(_ sender: NSSegmentedControl) {
     switchToTab(withTag: sender.selectedTag())
   }
@@ -403,39 +381,4 @@ extension SidebarViewController {
     }
   }
 
-  class TabButton: NSButton {
-    class Cell: NSButtonCell {
-      override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
-        if state == .on {
-          let frame = NSInsetRect(cellFrame, 0, -4)
-          let rect = NSBezierPath(roundedRect: frame, xRadius: 16, yRadius: 16)
-
-          if let gradient = NSGradient(starting: .gray.withAlphaComponent(0.1), ending: .gray.withAlphaComponent(0.2)) {
-            gradient.draw(in: rect, angle: 90)
-          }
-
-          NSColor.sidebarTabBtnBorder.setStroke()
-          rect.lineWidth = 1
-          rect.stroke()
-        }
-
-        super.draw(withFrame: cellFrame, in: controlView)
-      }
-
-      override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-        (controlView as? NSButton)?.contentTintColor = state == .on ?
-          .sidebarTabTintActive : .sidebarTabTint
-        super.drawInterior(withFrame: cellFrame, in: controlView)
-      }
-    }
-
-    override init(frame frameRect: NSRect) {
-      super.init(frame: frameRect)
-      self.cell = Cell()
-    }
-
-    required init?(coder: NSCoder) {
-      fatalError("init(coder:) has not been implemented")
-    }
-  }
 }

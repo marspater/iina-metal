@@ -714,10 +714,6 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     player.navigateInPlaylist(nextMedia: false)
   }
 
-  @IBAction func volumeBtnAction(_ sender: NSButton) {
-    showVolumePopover()
-  }
-
   override func handleIINACommand(_ cmd: IINACommand) {
     super.handleIINACommand(cmd)
     switch cmd {

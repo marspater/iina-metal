@@ -66,9 +66,5 @@ class PlaylistViewController: SidebarViewController {
     }
   }
 
-  @IBAction func prefixBtnAction(_ sender: PlaylistPrefixButton) {
-    sender.isFolded = !sender.isFolded
-  }
-
 }
 

@@ -823,7 +823,6 @@ struct SettingsItem {
     private var trailingLabel: SettingsLocalization.Key?
     private var customBinding = false
     private var customBindingBlock: ((NSTextField) -> Void)?
-    private var isLongText = false
     private var range: ClosedRange<Double>?
     private var allowsFloats = false
 

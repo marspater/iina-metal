@@ -10,11 +10,8 @@ import Cocoa
 import Mustache
 import WebKit
 
-fileprivate let InteractiveModeBottomViewHeight: CGFloat = 60
-
 fileprivate let UIAnimationDuration = 0.25
 fileprivate let OSDAnimationDuration = 0.5
-fileprivate let CropAnimationDuration = 0.2
 
 // The minimum distance that the user must drag before their click or tap gesture is interpreted as a drag gesture:
 fileprivate let minimumInitialDragDistance: CGFloat = 3.0
@@ -64,10 +61,8 @@ class MainWindowController: PlayerWindowController {
 
   var videoViewContainer: NSView!
   var titleBarView: Titlebar!
-  var titleBarHeightConstraint: NSLayoutConstraint!
 
   var osc: OSCController!
-  var currentControlBar: NSView?
   var oscBottomView: OSCBottomView!
   var oscFloatingView: OSCFloatingView!
   var oscMinimalView: OSCMinimalView!
@@ -76,7 +71,6 @@ class MainWindowController: PlayerWindowController {
   var additionalInfoView: AdditionalInfoView!
   var bufferIndicatorView: BufferIndicatorView!
   var timePreviewView: TimePreviewView!
-  var titlebarOnTopButton: NSButton!
   var thumbnailPeekView: ThumbnailPeekView!
 
   // MARK: - Status
@@ -147,9 +141,6 @@ class MainWindowController: PlayerWindowController {
   /** Whether current osd needs user interaction to be dismissed */
   var isShowingPersistentOSD = false
   var osdContext: Any?
-
-  /** Activated during interactive mode to prevent video view from being compressed */
-  var aspectRatioConstraintForInteractiveMode: NSLayoutConstraint?
 
   // MARK: - Enums
 
@@ -773,12 +764,6 @@ class MainWindowController: PlayerWindowController {
         .constraint(equalTo: sidebars.trailingSidebar.view.leadingAnchor)
     }
     layoutSides.forEach { videoContainerConstraints[$0]?.isActive = true }
-  }
-
-  private func updateVideoContainerConstraints(_ constraints: [NSLayoutConstraint.Attribute: CGFloat]) {
-    for (attr, value) in constraints {
-      videoContainerConstraints[attr]?.constant = value
-    }
   }
 
   @objc func removeVideoViewBlackBars() {
