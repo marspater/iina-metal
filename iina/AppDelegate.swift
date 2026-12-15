@@ -168,6 +168,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  // MARK: - Default plugins
+
+  /// Signature of the bundled plugin packages this installation was last offered.
+  private static let defaultPluginsSignatureKey = "DefaultPluginsSignature"
+
   // MARK: - Vulkan driver
 
   /// Path of the ICD manifest for the bundled KosmicKrisp driver, relative to the bundle's resources.
@@ -271,38 +276,56 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     UserDefaults.standard.set(false, forKey: "NSFullScreenMenuItemEverywhere")
 
     // Install plugins
-    if FirstRunManager.isFirstRun(for: .init("installedDefaultPlugins")) {
-      var hasError = false
-      Logger.log("Installing default plugins")
-      if let pluginPath = Bundle.main.resourcePath?.appending("/plugins"),
-         FileManager.default.fileExists(atPath: pluginPath),
-         let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) {
-        contents.filter { $0.hasSuffix(".iinaplgz") }
-          .forEach {
-            do {
-              let path = pluginPath.appending("/\($0)")
-              let plugin = try JavascriptPlugin.create(fromPackageURL: URL(fileURLWithPath: path))
-              if JavascriptPlugin.plugins.contains(where: { $0.identifier == plugin.identifier }) {
-                Logger.log("Skipped \(plugin.identifier), already installed")
-                return
-              }
-              plugin.normalizePath()
-              JavascriptPlugin.plugins.append(plugin)
-              plugin.enabled = true
-              Logger.log("Installed \(plugin.identifier)")
-            } catch let error {
-              hasError = true
-              Logger.log(error.localizedDescription, level: .error)
-            }
+    if let pluginPath = Bundle.main.resourcePath?.appending("/plugins"),
+       FileManager.default.fileExists(atPath: pluginPath),
+       let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) {
+      let packages = contents.filter { $0.hasSuffix(".iinaplgz") }.sorted()
+      let signature = packages.joined(separator: "\n")
+      // A build can bundle a plugin that did not exist when the app first ran, so the install cannot
+      // be a first-run step: the copy in the build that predates the plugin never looks at it. Each
+      // plugin records whether this installation has installed it and whether the user removed it,
+      // which is what installs a newly bundled plugin without bringing back one that was removed.
+      if !packages.isEmpty,
+         signature != UserDefaults.standard.string(forKey: Self.defaultPluginsSignatureKey) {
+        var hasError = false
+        for package in packages {
+          let url = URL(fileURLWithPath: pluginPath.appending("/\(package)"))
+          guard let identifier = JavascriptPlugin.identifier(ofPackageAt: url) else {
+            hasError = true
+            Logger.log("Cannot read the identifier of the bundled plugin \(package)", level: .error)
+            continue
           }
-      } else {
-        hasError = true
-        Logger.log("Cannot find default plugins", level: .error)
+          if UserDefaults.standard.bool(forKey: JavascriptPlugin.installedDefaultPluginKey + identifier) {
+            continue
+          }
+          if UserDefaults.standard.bool(forKey: JavascriptPlugin.removedDefaultPluginKey + identifier) {
+            Logger.log("Skipped \(identifier), removed by the user")
+            continue
+          }
+          do {
+            let plugin = try JavascriptPlugin.create(fromPackageURL: url)
+            if JavascriptPlugin.plugins.contains(where: { $0.identifier == plugin.identifier }) {
+              Logger.log("Skipped \(plugin.identifier), already installed")
+              UserDefaults.standard.set(true, forKey: JavascriptPlugin.installedDefaultPluginKey + plugin.identifier)
+              continue
+            }
+            plugin.normalizePath()
+            JavascriptPlugin.plugins.append(plugin)
+            plugin.enabled = true
+            UserDefaults.standard.set(true, forKey: JavascriptPlugin.installedDefaultPluginKey + plugin.identifier)
+            Logger.log("Installed \(plugin.identifier)")
+          } catch let error {
+            hasError = true
+            Logger.log(error.localizedDescription, level: .error)
+          }
+        }
+        // A package that failed to install is retried on the next launch.
+        if !hasError {
+          UserDefaults.standard.set(signature, forKey: Self.defaultPluginsSignatureKey)
+        }
       }
-
-      if hasError {
-        FirstRunManager.unsetFirstRun(for: .init("installedDefaultPlugins"))
-      }
+    } else {
+      Logger.log("No default plugins are bundled", level: .debug)
     }
 
     // handle arguments

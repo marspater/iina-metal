@@ -368,7 +368,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func importConfigAction(_ sender: Any) {
-    Utility.quickOpenPanel(title: "Select Config File to Import", chooseDir: false, sheetWindow: view.window, allowedFileTypes: ["conf"]) { url in
+    Utility.quickOpenPanel(title: ui.localized("$ImportAnExistingConfigFile"), chooseDir: false, sheetWindow: view.window, allowedFileTypes: ["conf"]) { url in
       guard url.isFileURL, url.lastPathComponent.hasSuffix(".conf") else { return }
       let newFilePath = Utility.userInputConfDirURL.appendingPathComponent(url.lastPathComponent).path
       let newName = url.deletingPathExtension().lastPathComponent

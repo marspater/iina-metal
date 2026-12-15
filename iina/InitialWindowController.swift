@@ -23,6 +23,8 @@ class InitialWindowController: NSWindowController {
 
   var playbackHistoryTableView: NSTableView!
 
+  private var emptyHistoryLabel: NSTextField!
+
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
@@ -113,7 +115,9 @@ class InitialWindowController: NSWindowController {
     let appIcon = ui.image(iconImage, size: 68)
     appIcon.translatesAutoresizingMaskIntoConstraints = false
 
-    let iinaLabel = NSTextField(labelWithString: "IINA")
+    let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+      ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "IINA"
+    let iinaLabel = NSTextField(labelWithString: appName)
     iinaLabel.font = .systemFont(ofSize: 20, weight: .bold)
     let versionLabel = NSTextField(labelWithString: "")
     versionLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -156,6 +160,14 @@ class InitialWindowController: NSWindowController {
     mainView.addSubview(scrollView)
     scrollView.spacing(.top(tablePaddingV), to: header).padding(.bottom(tablePaddingV), .horizontal(paddingH - 6))
 
+    let emptyHistoryLabel = NSTextField(labelWithString: ui.localized("no_history"))
+    emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
+    emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    emptyHistoryLabel.textColor = .tertiaryLabelColor
+    mainView.addSubview(emptyHistoryLabel)
+    emptyHistoryLabel.center(with: scrollView)
+    self.emptyHistoryLabel = emptyHistoryLabel
+
     self.window = window
     // make the content view the first responder, so key events are received by keyDown()
     playbackHistoryTableView.refusesFirstResponder = true
@@ -174,11 +186,15 @@ class InitialWindowController: NSWindowController {
       versionLabel.stringValue = version
       infoButton.isHidden = true
     case .beta:
-      versionLabel.stringValue = "\(version) (build \(build))"
-    case .nightly:
-      versionLabel.stringValue = "\(version)+g\(infoDict.shortCommitSHA ?? "")"
-    case .debug:
-      versionLabel.stringValue = "\(version)+g\(infoDict.shortCommitSHA ?? "")"
+      versionLabel.stringValue = ui.localized("version_beta", version, build)
+    case .nightly, .debug:
+      // The commit is only shown when the build carries one; without it the suffix would read as a
+      // version followed by a bare "+g".
+      if let commit = infoDict.shortCommitSHA {
+        versionLabel.stringValue = "\(version)+g\(commit)"
+      } else {
+        versionLabel.stringValue = version
+      }
     }
 
     playbackHistoryTableView.delegate = self
@@ -262,6 +278,10 @@ class InitialWindowController: NSWindowController {
 
   @objc func deleteAction(_ sender: NSButton) {
     guard let entry = entry(for: sender) else { return }
+    delete(entry)
+  }
+
+  private func delete(_ entry: PlaybackHistory) {
     Utility.quickAskPanel("delete_history", sheetWindow: window) { respond in
       guard respond == .alertFirstButtonReturn else { return }
       HistoryController.shared.remove([entry])
@@ -275,7 +295,9 @@ class InitialWindowController: NSWindowController {
   func reloadData() {
     guard loaded else { return }
     playbackHistoryTableView.reloadData()
-    if playbackHistoryTableView.numberOfRows > 0 {
+    let isEmpty = playbackHistoryTableView.numberOfRows == 0
+    emptyHistoryLabel.isHidden = !isEmpty
+    if !isEmpty {
       playbackHistoryTableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
     }
   }
@@ -318,6 +340,10 @@ extension InitialWindowController: NSTableViewDelegate, NSTableViewDataSource {
         openHistoryItemFromTable(playbackHistoryTableView.selectedRow)
       case "DOWN", "UP":  // DOWN or UP arrow: the table moves the selection and scrolls
         playbackHistoryTableView.keyDown(with: event)
+      case "DEL", "BS":  // DELETE or BACKSPACE removes the selected entry
+        if let entry = playbackHistory[at: playbackHistoryTableView.selectedRow] {
+          delete(entry)
+        }
       default:
         super.keyDown(with: event)
     }

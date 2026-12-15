@@ -377,11 +377,11 @@ class GeneralVC: NSViewController, InspectorTabUpdating {
             if let name = colorspace.name { return name as String }
             if let screenColorSpace, colorspace == screenColorSpace.cgColorSpace,
                let name = screenColorSpace.localizedName { return name }
-            return "Unspecified"
+            return ui.localized("unspecified")
           }()
           videoColorspace.stringValue = "\(name) (\(isHdr ? "H" : "S")DR)"
         } else {
-          videoColorspace.stringValue = "Unspecified (SDR)"
+          videoColorspace.stringValue = ui.localized("unspecified_sdr")
         }
       } else {
         videoColorspace.stringValue = ""

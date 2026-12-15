@@ -178,6 +178,8 @@ class PluginManager {
     }
     plugin.enabled = false
     plugin.remove()
+    // Remember the choice, so the install step does not bring a bundled default plugin back.
+    UserDefaults.standard.set(true, forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
     return true
   }
 }

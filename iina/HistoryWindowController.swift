@@ -67,6 +67,8 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   private var historyData: [String: [PlaybackHistory]] = [:]
   private var historyDataKeys: [String] = []
 
+  private var emptyHistoryLabel: NSTextField!
+
   init() {
     let window = CommonWindow(
       contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
@@ -106,6 +108,15 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     window.contentView?.addSubview(scrollView)
     scrollView.padding(.all)
 
+    let emptyHistoryLabel = NSTextField(labelWithString: NSLocalizedString("history_window.no_history",
+                                                                          comment: "No playback history"))
+    emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
+    emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    emptyHistoryLabel.textColor = .tertiaryLabelColor
+    window.contentView?.addSubview(emptyHistoryLabel)
+    emptyHistoryLabel.center(with: scrollView)
+    self.emptyHistoryLabel = emptyHistoryLabel
+
     outlineView.style = .inset
     outlineView.usesAutomaticRowHeights = true
     outlineView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
@@ -144,6 +155,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     outlineView.reloadData()
     outlineView.expandItem(nil, expandChildren: true)
     updateExpandCollapseSegmentState()
+    emptyHistoryLabel.isHidden = outlineView.numberOfRows > 0
   }
 
   private func updateExpandCollapseSegmentState() {

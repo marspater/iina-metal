@@ -14,8 +14,10 @@ fileprivate let rateFormatter = RateFormatter()
 /// A display discovered using
 /// [CGGetActiveDisplayList](https://developer.apple.com/documentation/coregraphics/cggetactivedisplaylist(_:_:_:)).
 ///
-/// The information here comes only from public Core Graphics and AppKit APIs. The EDR headroom values are the ones
-/// the HDR path uses to decide whether the display can show HDR content and how much headroom it has right now.
+/// The information here comes only from public Core Graphics and AppKit APIs. Everything it reports
+/// is written to the log when a display is first seen; nothing in the playback path reads it. The HDR
+/// path takes the EDR headroom from the screen directly, because the value changes while a video is
+/// playing and a cached copy would go stale.
 struct Display: CustomStringConvertible {
 
   /// A description of this display suitable to include in a log message.
@@ -92,7 +94,7 @@ struct Display: CustomStringConvertible {
   /// The display's EDR headroom, or `nil` if no screen reports this display.
   ///
   /// `current` is the headroom available at the display's present brightness and `potential` is the headroom it can
-  /// offer at its brightest. A panel that cannot show EDR reports 1.0 for both.
+  /// offer at its brightest. A panel that cannot show EDR reports 1.0 for both. Recorded for the log only.
   let edrHeadroom: (current: Double, potential: Double)?
 
   /// Whether the display is built-in, such as the internal display in portable systems.

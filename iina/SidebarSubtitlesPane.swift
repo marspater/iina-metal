@@ -211,7 +211,7 @@ fileprivate class LoadSubtitleView: NSView {
   @objc func loadExternalSubAction(_ sender: NSSegmentedControl) {
     if sender.selectedSegment == 0 {
       let currentDir = player.info.currentURL?.deletingLastPathComponent()
-      Utility.quickOpenPanel(title: "Load external subtitle", chooseDir: false, dir: currentDir,
+      Utility.quickOpenPanel(title: ui.localized("sidebar.load_external_subtitle"), chooseDir: false, dir: currentDir,
                              sheetWindow: player.currentWindow,
                              allowedFileTypes: Utility.containsSubExt) { url in
         self.player.loadExternalSubFile(url, delay: true)

@@ -272,8 +272,8 @@
 "menu.seek_backward" = "Крок назад на %@ с";
 "menu.speed_up" = "Прискорити до %@x";
 "menu.speed_down" = "Сповільнити до %@x";
-"menu.volume_up" = "Гучність +%@% %";
-"menu.volume_down" = "Гучність –%@% %";
+"menu.volume_up" = "Гучність +%@%%";
+"menu.volume_down" = "Гучність –%@%%";
 "menu.audio_delay_up" = "Затримка звуку на +%@ с";
 "menu.audio_delay_down" = "Затримка звуку на –%@ с";
 "menu.sub_delay_up" = "Затримка субтитрів на +%@ с";

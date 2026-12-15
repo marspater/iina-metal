@@ -50,20 +50,20 @@ class Utility {
 
     switch style {
     case .critical:
-      alert.messageText = NSLocalizedString("alert.title_error", comment: "Error")
+      alert.messageText = UIHelper.string("alert.title_error", comment: "Error")
     case .informational:
-      alert.messageText = NSLocalizedString("alert.title_info", comment: "Information")
+      alert.messageText = UIHelper.string("alert.title_info", comment: "Information")
     case .warning:
-      alert.messageText = NSLocalizedString("alert.title_warning", comment: "Warning")
+      alert.messageText = UIHelper.string("alert.title_warning", comment: "Warning")
     @unknown default:
       assertionFailure("Unknown \(type(of: style)) \(style)")
     }
 
     var format: String
     if let stringComment = comment {
-      format = NSLocalizedString("alert." + key, comment: stringComment)
+      format = UIHelper.string("alert." + key, comment: stringComment)
     } else {
-      format = NSLocalizedString("alert." + key, comment: key)
+      format = UIHelper.string("alert." + key, comment: key)
     }
 
     if let stringArguments = arguments {
@@ -113,8 +113,8 @@ class Utility {
     let panel = NSAlert()
     let titleKey = "alert." + key + ".title"
     let messageKey = "alert." + key + ".message"
-    let titleFormat = NSLocalizedString(titleKey, comment: titleComment ?? titleKey)
-    let messageFormat = NSLocalizedString(messageKey, comment: messageComment ?? messageKey)
+    let titleFormat = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
+    let messageFormat = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
     if let args = titleArgs {
       panel.messageText = String(format: titleFormat, arguments: args)
     } else {
@@ -125,8 +125,8 @@ class Utility {
     } else {
       panel.informativeText = messageFormat
     }
-    panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+    panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
+    panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
 
     if let sheetWindow {
       panel.beginSheetModal(for: sheetWindow, completionHandler: callback)
@@ -237,8 +237,8 @@ class Utility {
     let panel = NSAlert()
     let titleKey = "alert." + key + ".title"
     let messageKey = "alert." + key + ".message"
-    panel.messageText = NSLocalizedString(titleKey, comment: titleComment ?? titleKey)
-    panel.informativeText = NSLocalizedString(messageKey, comment: messageComment ?? messageKey)
+    panel.messageText = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
+    panel.informativeText = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
 
     // accessory view
     let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 16))
@@ -258,8 +258,8 @@ class Utility {
     stackView.addArrangedSubview(input)
 
     // buttons
-    let okButton = panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    let _ = panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+    let okButton = panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
+    let _ = panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
     panel.window.initialFirstResponder = input
 
     // validation
@@ -278,10 +278,10 @@ class Utility {
           label.stringValue = ""
         case .valueIsEmpty:
           okButton.isEnabled = false
-          label.stringValue = NSLocalizedString("input.value_is_empty", comment: "Value is empty.")
+          label.stringValue = UIHelper.string("input.value_is_empty", comment: "Value is empty.")
         case .valueAlreadyExists:
           okButton.isEnabled = false
-          label.stringValue = NSLocalizedString("input.already_exists", comment: "Value already exists.")
+          label.stringValue = UIHelper.string("input.already_exists", comment: "Value already exists.")
         case .custom(let message):
           label.stringValue = message
           okButton.isEnabled = false
@@ -339,22 +339,22 @@ class Utility {
     let panel = NSAlert()
     let titleKey = "alert." + key + ".title"
     let messageKey = "alert." + key + ".message"
-    panel.messageText = NSLocalizedString(titleKey, comment: titleComment ?? titleKey)
-    panel.informativeText = NSLocalizedString(messageKey, comment: messageComment ?? messageKey)
+    panel.messageText = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
+    panel.informativeText = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
     let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 82))
-    view.addSubview(quickLabel(NSLocalizedString("general.username", comment: "Username") + ":", 68))
+    view.addSubview(quickLabel(UIHelper.string("general.username", comment: "Username") + ":", 68))
     let input = NSTextField(frame: NSRect(x: 0, y: 42, width: 240, height: 24))
     input.lineBreakMode = .byClipping
     input.usesSingleLineMode = true
     input.cell?.isScrollable = true
     view.addSubview(input)
-    view.addSubview(quickLabel(NSLocalizedString("general.password", comment: "Password") + ":", 26))
+    view.addSubview(quickLabel(UIHelper.string("general.password", comment: "Password") + ":", 26))
     let pwField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
     view.addSubview(pwField)
     input.nextKeyView = pwField
     panel.accessoryView = view
-    panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+    panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
+    panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
     panel.window.initialFirstResponder = input
     if let sheetWindow {
       panel.beginSheetModal(for: sheetWindow) { response in
