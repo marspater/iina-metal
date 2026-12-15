@@ -831,7 +831,7 @@ check_hdr() {  # rows 10, 11, 14
   local tprim tgamma vprim vgamma fmt cs edr md
   read -r tprim tgamma vprim vgamma fmt cs edr md <<<"$(fields_of "$json")"
   note "      $label: source $vprim/$vgamma, target $tprim/$tgamma, layer $fmt $cs edr=$edr metadata=${md:-none}"
-  if [[ -n "$md" && "$md" == *"0.000000"* && "$expect" == "sdr" ]]; then
+  if [[ -n "$md" && "$md" == *"0.000000"* && "$transfer" == "sdr" ]]; then
     note "      $label: the driver left zero-nit extended range metadata on an SDR layer, as recorded"
   fi
   if [[ "$edr" == "?" || -z "$edr" ]]; then
