@@ -218,6 +218,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     self.playButton = NSButton(image: .sf("play.fill", withConfiguration: .playIconConfig)!,
                                target: self, action: #selector(playButtonAction))
+    playButton.setAccessibilityLabel(NSLocalizedString("osc.play", comment: "play"))
 
     self.muteButton = VolumeButton(player: player, target: self, action: #selector(muteButtonAction))
     muteButton.size(width: 24, height: 24)
@@ -668,6 +669,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   func updatePlayButtonState(paused: Bool) {
     guard loaded else { return }
     playButton.image = .sf(paused ? "play.fill" : "pause.fill", withConfiguration: .playIconConfig)
+    // The glyph is the only state the button shows; keep its name in step with what a press does.
+    playButton.setAccessibilityLabel(NSLocalizedString(paused ? "osc.play" : "osc.pause", comment: "play_pause"))
   }
 
   /** This method will not set `isOntop`! */
