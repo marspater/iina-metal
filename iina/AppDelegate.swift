@@ -187,7 +187,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     guard let pluginPath = Bundle.main.resourcePath?.appending("/plugins"),
           FileManager.default.fileExists(atPath: pluginPath),
           let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) else {
-      Logger.log("Cannot find default plugins", level: .error)
+      // A build may bundle no plugins at all, so an empty set is not a failure.
+      Logger.log("No default plugins are bundled", level: .debug)
       return
     }
     let packages = contents.filter { $0.hasSuffix(".iinaplgz") }.sorted()
