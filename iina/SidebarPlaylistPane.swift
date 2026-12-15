@@ -253,7 +253,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   }
 
   @objc func addFileAction(_ sender: AnyObject) {
-    Utility.quickMultipleOpenPanel(title: "Add to playlist", canChooseDir: true) { urls in
+    Utility.quickMultipleOpenPanel(title: ui.localized("panel.add_to_playlist"), canChooseDir: true) { urls in
       let playableFiles = self.player.getPlayableFiles(in: urls)
       if playableFiles.count != 0 {
         self.player.addToPlaylist(paths: playableFiles.map { $0.path },

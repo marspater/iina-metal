@@ -59,7 +59,7 @@ class SidebarAudioPane: SidebarScrollView {
   @objc private func loadExternalAudioAction(_ sender: NSButton) {
     let currentDir = player.info.currentURL?.deletingLastPathComponent()
     Utility.quickOpenPanel(
-      title: "Load external audio file",
+      title: ui.localized("sidebar.load_external_audio"),
       chooseDir: false,
       dir: currentDir,
       sheetWindow: player.currentWindow,
