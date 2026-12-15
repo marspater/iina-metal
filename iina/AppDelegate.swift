@@ -8,7 +8,6 @@
 
 import Cocoa
 import MediaPlayer
-import Sparkle
 
 let IINA_ENABLE_PLUGIN_SYSTEM = true
 
@@ -21,7 +20,7 @@ fileprivate let AlternativeMenuItemTag = 1
 
 
 @NSApplicationMain
-class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The `AppDelegate` singleton object.
   static var shared: AppDelegate { NSApp.delegate as! AppDelegate }
@@ -169,11 +168,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
   }
 
-  // MARK: - SPUUpdaterDelegate
-  @IBOutlet var updaterController: SPUStandardUpdaterController!
+  // MARK: - Vulkan driver
 
-  func feedURLString(for updater: SPUUpdater) -> String? {
-    return Preference.bool(for: .receiveBetaUpdate) ? AppData.appcastBetaLink : AppData.appcastLink
+  /// Path of the ICD manifest for the bundled KosmicKrisp driver, relative to the bundle's resources.
+  private static let bundledVulkanICDManifest = "vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
+
+  /// Environment variable that selects a different ICD manifest, for driver comparisons.
+  private static let vulkanICDManifestOverride = "IINA_VK_DRIVER_FILES"
+
+  /// Points Vulkan at this app's own ICD manifest. This has to happen before the first `mpv_create`, which
+  /// is where mpv initialises its Vulkan context. `IINA_VK_DRIVER_FILES` wins over the bundled driver, so
+  /// the same build can be compared against another driver; with neither, mpv searches the system's
+  /// Vulkan installation as it would without this method.
+  private func selectVulkanDriver() {
+    let environment = ProcessInfo.processInfo.environment
+    var manifest: String?
+    if let override = environment[AppDelegate.vulkanICDManifestOverride], !override.isEmpty {
+      manifest = URL(fileURLWithPath: (override as NSString).expandingTildeInPath).standardizedFileURL.path
+    } else if let resourceURL = Bundle.main.resourceURL {
+      manifest = resourceURL.appendingPathComponent(AppDelegate.bundledVulkanICDManifest).path
+    }
+    guard let manifest else { return }
+    guard FileManager.default.fileExists(atPath: manifest) else {
+      Logger.log("No Vulkan ICD manifest at \(manifest)", level: .warning)
+      return
+    }
+    setenv("VK_DRIVER_FILES", manifest, 1)
+    unsetenv("VK_ICD_FILENAMES")
+    Logger.log("Vulkan ICD manifest: \(manifest)")
   }
 
   // MARK: - App Delegate
@@ -190,6 +212,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     let (version, build) = InfoDictionary.shared.version
     let type = InfoDictionary.shared.buildTypeIdentifier
     Logger.log("IINA \(version) Build \(build)" + (type == nil ? "" : " " + type!))
+
+    selectVulkanDriver()
 
     // The copyright is used in the Finder "Get Info" window which is a narrow window so the
     // copyright consists of multiple lines.
@@ -344,9 +368,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     if !isReady {
       getReady()
     }
-
-    // see https://sparkle-project.org/documentation/api-reference/Classes/SPUUpdater.html#/c:objc(cs)SPUUpdater(im)clearFeedURLFromUserDefaults
-    updaterController.updater.clearFeedURLFromUserDefaults()
 
     // show alpha in color panels
     NSColorPanel.shared.showsAlpha = true
