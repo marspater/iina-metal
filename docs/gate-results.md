@@ -195,7 +195,7 @@ How each column was made, because the columns must be comparable:
 - The five mpv columns are window captures of one player per chain (mpv 0.42 cannot rebuild a chain in
   a running session on this build), a 1280x534 source rendered at 1.5x into a 1920-wide layer, then
   cropped 1:1 with no rescaling anywhere in the sheet.
-- The VideoToolbox column comes from the specialised lane's tool at 1.5x, 1920x801, the same frame
+- The VideoToolbox column comes from the system scaler tool at 1.5x, 1920x801, the same frame
   (frame 7440 at t=310 s, frame 14400 at t=600 s). Apple's scaler offers only 1.5x, 2x and 4x and
   refuses sources wider than 1280 px, so 1.5x is the only factor that compares with these.
 - The QuickTime column is **not in the sheet, by decision**: the checkpoint is the scaler pick, and
