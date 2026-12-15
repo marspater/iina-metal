@@ -106,6 +106,13 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
     return view
   }
 
+  /// Colour space the snapshot is tagged with, so a wrong tag shows up in the log.
+  private func snapshotColorSpaceName(_ image: NSImage) -> String {
+    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+          let name = cgImage.colorSpace?.name else { return "none" }
+    return name as String
+  }
+
   func requestAnalysisImpl() {
     guard mainWindow.player.info.state == .paused, Preference.isLiveTextEnabled else { return }
     liveTextLog("Image analysis requested")
@@ -121,9 +128,11 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
           return
         }
         try Task.checkCancellation()
+        liveTextLog("Snapshot for image analysis: \(Int(image.size.width))x\(Int(image.size.height))" +
+                    " color-space=\(snapshotColorSpaceName(image))")
         let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init([.text]))
         try Task.checkCancellation()
-        liveTextLog("Image analysis results acquired")
+        liveTextLog("Image analysis results acquired: text=\(analysis.hasResults(for: .text))")
         await MainActor.run {
           guard self.isAvailable, self.mainWindow.player.info.state == .paused else {
             liveTextLog("Image analysis results discarded due to change of player state")
