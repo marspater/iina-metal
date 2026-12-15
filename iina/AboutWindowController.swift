@@ -7,7 +7,6 @@
 //
 
 import Cocoa
-import Just
 
 fileprivate extension NSUserInterfaceItemIdentifier {
   static let dataSourceItem = NSUserInterfaceItemIdentifier(rawValue: "dataSourceItem")
@@ -352,30 +351,24 @@ extension AboutWindowController: NSCollectionViewDataSource {
   private func getContributors() -> [Contributor] {
     // This method will be called only once when `self.contributors` is needed,
     // i.e. when `contributorsCollectionView` is being initialized.
-    loadContributors(from: "https://api.github.com/repos/iina/iina/contributors")
+    Task { await loadContributors(from: URL(string: "https://api.github.com/repos/iina/iina/contributors")!) }
     return []
   }
 
-  private func loadContributors(from url: String) {
-    Just.get(url, asyncCompletionHandler: { response in
-      let prevCount = self.contributors.count
-      guard let data = response.content,
-        let contributors = try? JSONDecoder().decode([Contributor].self, from: data) else {
-          return
-      }
-      self.contributors.append(contentsOf: contributors)
-      // avoid possible crash
-      guard self.contributors.count > prevCount else { return }
-      let insertIndices = ([Int](prevCount..<self.contributors.count)).map {
-        IndexPath(item: $0, section: 0)
-      }
-      DispatchQueue.main.sync {
-        self.contributorsCollectionView.insertItems(at: Set(insertIndices))
-      }
-      if let nextURL = response.links["next"]?["url"] {
-        self.loadContributors(from: nextURL)
-      }
-    })
+  /// Loads every page of the list. The array and the view change in the same step on main, so their counts agree.
+  @MainActor
+  private func loadContributors(from url: URL) async {
+    var next: URL? = url
+    while let page = next {
+      guard let (data, response) = try? await URLSession.shared.data(from: page),
+            let new = try? JSONDecoder().decode([Contributor].self, from: data), !new.isEmpty else { return }
+      let first = contributors.count
+      contributors += new
+      contributorsCollectionView.insertItems(
+        at: Set((first..<contributors.count).map { IndexPath(item: $0, section: 0) }))
+      let link = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Link")
+      next = link?.firstMatch(of: #/<([^>]+)>;\s*rel="next"/#).flatMap { URL(string: String($0.1)) }
+    }
   }
 }
 

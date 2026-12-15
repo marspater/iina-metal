@@ -65,6 +65,7 @@ function createHost(options = {}) {
       height: 1080,
       "video-out-params/w": 1920,
       "video-out-params/h": 1080,
+      "video-params/w": 1920,
       "osd-width": 2560,
       "osd-height": 1440,
       "video-params/pixelformat": "yuv420p",
@@ -211,6 +212,13 @@ function createHost(options = {}) {
     emit(name) {
       events[name]();
       this.flush();
+    },
+    // As mpv does between two files: no params at the start, then reconfig with the first frame.
+    startFile(patch = {}) {
+      const width = video["video-params/w"];
+      video["video-params/w"] = undefined;
+      this.emit("iina.file-started");
+      Object.assign(video, { "video-params/w": width }, patch);
     },
     setVideo(patch) {
       Object.assign(video, patch);
@@ -431,7 +439,8 @@ test("a new file gets its own retries for a plan mpv refused for the previous on
   host.start();
   for (let i = 0; i < 6; i++) host.emit("iina.window-resized");
   const attempts = host.appended().length;
-  host.emit("iina.file-started");
+  host.startFile();
+  host.emit("mpv.video-reconfig");
   assert.ok(host.appended().length > attempts, "the new file retries the chain");
 });
 
@@ -520,8 +529,65 @@ test("the shaders come back when the reused player starts another file after its
   assert.deepEqual(host.properties["glsl-shaders"], []);
   host.emit("iina.window-resized");
   assert.deepEqual(host.properties["glsl-shaders"], [], "late events stay blocked while closed");
-  host.emit("iina.file-started");
+  host.startFile();
+  assert.deepEqual(host.properties["glsl-shaders"], [], "nothing is planned before the video is configured");
+  host.emit("mpv.video-reconfig");
   assert.equal(host.properties["glsl-shaders"].length, 2);
+});
+
+test("nothing is planned between the start of a file and its first video-reconfig", () => {
+  const host = createHost();
+  host.start();
+  const settled = host.commands.length;
+  host.startFile({ "video-params/hw-pixelformat": "p010", "video-params/gamma": "pq", "video-params/sig-peak": 10 });
+  for (const name of ["iina.window-resized", "mpv.osd-width.changed", "mpv.glsl-shaders.changed"]) host.emit(name);
+  assert.equal(host.commands.length, settled);
+  assert.equal(host.properties.deband, "yes");
+  host.events["mpv.video-reconfig"]();
+  assert.equal(host.properties.deband, "no", "the plan does not wait for the debounce");
+});
+
+test("a second video-reconfig corrects a size the first one still had from the previous file", () => {
+  const host = createHost();
+  host.start();
+  host.startFile();
+  host.events["mpv.video-reconfig"]();
+  assert.equal(host.properties["glsl-shaders"].length, 2);
+  host.setVideo({ width: 3840, height: 2160, "video-out-params/w": 3840, "video-out-params/h": 2160 });
+  host.events["mpv.video-reconfig"]();
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+});
+
+test("the video-reconfig mpv sends as a file ends changes nothing", () => {
+  const host = createHost();
+  host.start();
+  const settled = host.commands.length;
+  host.setVideo({ "video-params/w": undefined, "video-params/gamma": "", "video-params/pixelformat": "" });
+  host.emit("mpv.video-reconfig");
+  assert.equal(host.commands.length, settled);
+});
+
+test("after a plugin reload during playback the window events still update the plan", () => {
+  // The app repeats these events for a file that already plays, and no video-reconfig follows.
+  const host = createHost();
+  host.events["iina.window-loaded"]();
+  host.events["iina.file-started"]();
+  host.flush();
+  assert.equal(host.properties["glsl-shaders"].length, 2);
+  host.setVideo({ "osd-width": 1280, "osd-height": 720 });
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+});
+
+test("an unloaded plugin takes its shaders and settings with it", () => {
+  const host = createHost();
+  host.start();
+  host.emit("iina.plugin-will-unload");
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+  assert.equal(host.properties.sharpen, 0.5);
+  const settled = host.commands.length;
+  host.emit("mpv.glsl-shaders.changed");
+  assert.equal(host.commands.length, settled);
 });
 
 test("a scaler the user changes after switching Off survives the next file", () => {

@@ -28,6 +28,7 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
   private var inSimpleMode = false
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
+    messageHub.clearListeners()
     guard instance.overlayViewLoaded else { return }
     instance.overlayView.removeFromSuperview()
   }
@@ -36,7 +37,7 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
     guard pluginInstance != nil else { return }
     guard pluginInstance.overlayViewLoaded && permitted(to: .displayVideoOverlay) else { return }
     DispatchQueue.main.async {
-      self.pluginInstance.overlayView.isHidden = false
+      self.pluginInstance?.overlayView.isHidden = false
     }
   }
 
@@ -44,7 +45,7 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
     guard pluginInstance != nil else { return }
     guard pluginInstance.overlayViewLoaded && permitted(to: .displayVideoOverlay) else { return }
     DispatchQueue.main.async {
-      self.pluginInstance.overlayView.isHidden = true
+      self.pluginInstance?.overlayView.isHidden = true
     }
   }
 
@@ -52,7 +53,7 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
     guard pluginInstance != nil else { return }
     guard pluginInstance.overlayViewLoaded && permitted(to: .displayVideoOverlay) else { return }
     DispatchQueue.main.async {
-      self.pluginInstance.overlayView.alphaValue = CGFloat(opacity)
+      self.pluginInstance?.overlayView.alphaValue = CGFloat(opacity)
     }
   }
 
@@ -69,8 +70,9 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
     let url = rootURL.appendingPathComponent(path)
     
     DispatchQueue.main.async {
-      self.pluginInstance.overlayView.loadFileURL(url, allowingReadAccessTo: rootURL)
-      self.pluginInstance.overlayViewLoaded = true
+      guard let pluginInstance = self.pluginInstance, !pluginInstance.isUnloaded else { return }
+      pluginInstance.overlayView.loadFileURL(url, allowingReadAccessTo: rootURL)
+      pluginInstance.overlayViewLoaded = true
       self.inSimpleMode = false
     }
     messageHub.clearListeners()
@@ -115,7 +117,7 @@ class JavascriptAPIOverlay: JavascriptAPI, JavascriptAPIOverlayExportable, WKScr
 
 
   func setClickable(_ clickable: Bool) {
-    pluginInstance.overlayView.isClickable = clickable
+    pluginInstance?.overlayView.isClickable = clickable
   }
 
   func postMessage(_ name: String, _ data: JSValue) {

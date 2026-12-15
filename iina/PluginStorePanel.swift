@@ -509,12 +509,18 @@ struct RepoDetailView: View {
     isLoading = true
     errorMessage = nil
     do {
-      repoData = try await service.fetchRepo(owner: owner, repo: repo)
+      let data = try await service.fetchRepo(owner: owner, repo: repo)
+      // Cancelled means another repository is selected: the state is its own by now.
+      guard !Task.isCancelled else { return }
+      repoData = data
     } catch GitHubError.notFound {
+      guard !Task.isCancelled else { return }
       errorMessage = "Repository not found"
     } catch GitHubError.rateLimited {
+      guard !Task.isCancelled else { return }
       errorMessage = "Rate limit exceeded. Try again later or add an API token."
     } catch {
+      guard !Task.isCancelled else { return }
       errorMessage = error.localizedDescription
     }
     isLoading = false

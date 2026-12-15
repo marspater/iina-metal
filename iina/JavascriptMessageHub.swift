@@ -63,9 +63,10 @@ class JavascriptMessageHub {
   }
 
   func callListener(forEvent name: String, withDataString dataString: String?) {
-    guard let callback = listeners[name] else { return }
+    // The value is nil once the collector has taken the function.
+    guard let callback = listeners[name]?.value else { return }
 
-    let context = callback.value.context
+    let context = callback.context
     var jsValue: JSValue?
 
     if let dataString, let data = dataString.data(using: .utf8) {
@@ -87,17 +88,17 @@ class JavascriptMessageHub {
     }
 
     if let jsValue {
-      callback.value.call(withArguments: [jsValue])
+      callback.call(withArguments: [jsValue])
     } else {
-      callback.value.call(withArguments: [])
+      callback.call(withArguments: [])
     }
   }
 
   func callListener(forEvent name: String, withDataObject dataObject: Any?, userInfo: Any? = nil) {
-    guard let callback = listeners[name] else { return }
-    let data = JSValue(object: dataObject, in: callback.value.context) ?? NSNull()
+    guard let callback = listeners[name]?.value else { return }
+    let data = JSValue(object: dataObject, in: callback.context) ?? NSNull()
     let userInfo = userInfo ?? NSNull()
-    callback.value.call(withArguments: [data, userInfo])
+    callback.call(withArguments: [data, userInfo])
   }
 
   func receiveMessageFromUserContentController(_ message: WKScriptMessage) {

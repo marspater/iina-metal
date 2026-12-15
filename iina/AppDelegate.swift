@@ -711,12 +711,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     observers.append(observer)
 
+    // AppKit must get one reply.
+    var hasReplied = false
+
     /// Proceed with termination if all outstanding shutdown tasks have completed.
     ///
     /// This method is called when an observer receives a notification that a player has shutdown or an online subtitles provider logout
     /// request has completed. If there are no other termination tasks outstanding then this method will instruct AppKit to proceed with
     /// termination.
     func proceedWithTermination() {
+      guard !hasReplied else { return }
       if !allPlayersHaveShutdown {
         // If any player has not shutdown then continue waiting.
         for player in PlayerCore.playerCores {
@@ -743,6 +747,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
       }
       // Tell AppKit to proceed with termination.
+      hasReplied = true
       NSApp.reply(toApplicationShouldTerminate: true)
     }
 
@@ -805,6 +810,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       if player.info.state == .idle {
         player.shutdown()
       }
+    }
+
+    // A task that finished after it was checked above, but before its observer was added, notified nobody.
+    DispatchQueue.main.async {
+      if !self.timedOut { proceedWithTermination() }
     }
 
     // Tell AppKit that it is ok to proceed with termination, but wait for our reply.
@@ -1431,6 +1441,9 @@ class RemoteCommandController {
 
   private var isEnabled = false
 
+  /// Re-enables the commands a moment after the key bindings changed, unless they are disabled first.
+  private var restart: DispatchWorkItem?
+
   /// Returns the value to use for the [preferredIntervals](https://developer.apple.com/documentation/mediaplayer/mpskipintervalcommand/preferredintervals) property.
   ///
   /// The [MPRemoteCommandCenter](https://developer.apple.com/documentation/MediaPlayer/MPRemoteCommandCenter)
@@ -1491,6 +1504,7 @@ class RemoteCommandController {
   }
 
   func disable() {
+    restart?.cancel()
     guard isEnabled else { return }
     commands.forEach { $0.removeTarget(nil) }
     isEnabled = false
@@ -1623,7 +1637,9 @@ class RemoteCommandController {
       // Playing module would update buttons if the module was expanded, but the buttons shown in
       // the module's small form would still display the old interval. Work around this curious
       // Now Playing behavior by delaying the re-enabling.
-      DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 1) { self.enable() }
+      let restart = DispatchWorkItem { self.enable() }
+      self.restart = restart
+      DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 1, execute: restart)
     }
   }
 }

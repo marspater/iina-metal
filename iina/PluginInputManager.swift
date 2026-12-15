@@ -45,7 +45,7 @@ class PluginInputManager: NSObject {
     let priority: Priority
     
     func call(withArgs args: [Any]) -> JSValue? {
-      return callback?.value.call(withArguments: args)
+      return callback?.value?.call(withArguments: args)
     }
   }
   
@@ -72,7 +72,7 @@ class PluginInputManager: NSObject {
   }
   
   func callListener(forInput input: String, event: Event, withArgs args: [Any]) {
-    listeners[input]?[event]?.callback?.value.call(withArguments: args)
+    listeners[input]?[event]?.callback?.value?.call(withArguments: args)
   }
   
   /// Handle an input event including calling user-installed listeners.

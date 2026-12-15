@@ -83,7 +83,12 @@ class SettingsPageUtilities: SettingsPage {
   }
 
   private func updateThumbnailCacheStat() {
-    thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: CacheManager.shared.getCacheSize(), countStyle: .binary))B"
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let size = CacheManager.shared.getCacheSize()
+      DispatchQueue.main.async {
+        self?.thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: size, countStyle: .binary))B"
+      }
+    }
   }
 
   override init () {

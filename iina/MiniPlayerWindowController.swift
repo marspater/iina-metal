@@ -614,6 +614,8 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
         context.duration = AnimationDurationShowControl
         volumeControlViews.forEach { $0?.animator().alphaValue = 0 }
       }) {
+        // shown again while it was fading out
+        guard !self.isShowingVolumeControl else { return }
         self.volumeControlViews.forEach { $0?.isHidden = true }
         self.volumeContainerTrailingConstraint.constant = 10
       }

@@ -37,10 +37,10 @@ fileprivate extension Process {
 
 class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
   func keychainWrite(_ service: String, _ name: String, _ password: String) -> Any {
-    if service.isEmpty {
+    guard !service.isEmpty, let plugin = pluginInstance?.plugin else {
       return false
     }
-    let serviceName = "\(pluginInstance.plugin.identifier) - \(service)"
+    let serviceName = "\(plugin.identifier) - \(service)"
     do {
       try KeychainAccess.write(username: name, password: password, forService: .init(serviceName))
       return true
@@ -50,10 +50,10 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
   }
   
   func keychainRead(_ service: String, _ name: String) -> Any {
-    if service.isEmpty {
+    guard !service.isEmpty, let plugin = pluginInstance?.plugin else {
       return false
     }
-    let serviceName = "\(pluginInstance.plugin.identifier) - \(service)"
+    let serviceName = "\(plugin.identifier) - \(service)"
     do {
       let (_, result) = try KeychainAccess.read(username: name, forService: .init(serviceName))
       return result
@@ -152,13 +152,13 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
       process.standardOutput = stdout
       process.standardError = stderr
 
-      var stdoutHook: JSValue?
-      var stderrHook: JSValue?
+      var stdoutHook: JavascriptCallback?
+      var stderrHook: JavascriptCallback?
       if let hookVal = stdoutHook_, hookVal.isObject {
-        stdoutHook = hookVal
+        stdoutHook = JavascriptCallback(hookVal, pluginInstance)
       }
       if let hookVal = stderrHook_, hookVal.isObject {
-        stderrHook = hookVal
+        stderrHook = JavascriptCallback(hookVal, pluginInstance)
       }
 
       // Bytes are collected raw and decoded once at the end, so a character split across two reads
@@ -166,16 +166,22 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
       // a semaphore, not a group: a group that is released with an open enter() crashes
       let eof = DispatchSemaphore(value: 0)
       let stdoutOutput = ExecOutput(), stderrOutput = ExecOutput()
-      func watch(_ pipe: Pipe, _ output: ExecOutput, _ hook: JSValue?) {
+      // The handler runs on a background queue, and the hooks are called on main. At EOF the last call is queued
+      // before the signal, so the promise resolves after it.
+      func watch(_ pipe: Pipe, _ output: ExecOutput, _ hook: JavascriptCallback?) {
         pipe.fileHandleForReading.readabilityHandler = { file in
           let data = file.availableData
           guard !data.isEmpty else {
             file.readabilityHandler = nil
-            if let hook, let rest = output.finish() { hook.call(withArguments: [rest]) }
+            if let hook, let rest = output.finish() {
+              DispatchQueue.main.async { hook.call(withArguments: [rest]) }
+            }
             eof.signal()
             return
           }
-          if let text = output.append(data, forHook: hook != nil) { hook?.call(withArguments: [text]) }
+          if let text = output.append(data, forHook: hook != nil) {
+            DispatchQueue.main.async { hook?.call(withArguments: [text]) }
+          }
         }
       }
       watch(stdout, stdoutOutput, stdoutHook)

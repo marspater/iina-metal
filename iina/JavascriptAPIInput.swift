@@ -65,7 +65,7 @@ class JavascriptAPIInput: JavascriptAPI, JavascriptAPIInputExportable {
     _ event: PluginInputManager.Event,
     _ key: String,  _ callback: JSValue, _ priority: JSValue, normalizeKey: Bool = true
   ) {
-    pluginInstance.input.addListener(
+    pluginInstance?.input.addListener(
       forInput: normalizeKey ? KeyCodeHelper.normalizeMpv(key) : key,
       event: event,
       callback: callback,

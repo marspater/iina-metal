@@ -121,7 +121,7 @@ struct JavasctiptDevTool: View {
   static let JSMenuItemWebView = 2
 
   // SwiftUI
-  unowned let jsContext: JSContext
+  let jsContext: JSContext
   @ObservedObject fileprivate var events = JSEventsContainer()
 
   var body: some View {
@@ -336,7 +336,7 @@ fileprivate struct ReturnValueView: View {
 
 
 fileprivate struct ConsoleView: View {
-  unowned let jsContext: JSContext
+  let jsContext: JSContext
   @EnvironmentObject fileprivate var events: JSEventsContainer
   @State private var input: String = ""
 
@@ -504,6 +504,20 @@ fileprivate extension Font {
 
 fileprivate class JSDevToolWindow: NSWindow {
   var rootView: JavasctiptDevTool!
+  var onClose: (() -> Void)?
+
+  override func close() {
+    // taken first: the call may release this window
+    let onClose = onClose
+    self.onClose = nil
+    super.close()
+    onClose?()
+  }
+}
+
+/// Runs `body` on main, where the view reads its events. Never `sync`: the caller is inside JavaScript and holds its lock.
+fileprivate func onMain(_ body: @escaping () -> Void) {
+  if Thread.isMainThread { body() } else { DispatchQueue.main.async(execute: body) }
 }
 
 fileprivate var windows: [JSContext: JSDevToolWindow] = [:]
@@ -518,6 +532,7 @@ func createJavascriptDevToolWindow(forInstance inst: JavascriptPluginInstance, t
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                  backing: .buffered,
                                  defer: false)
+    window.isReleasedWhenClosed = false
     window.title = "DevTool: " + title
     window.rootView = JavasctiptDevTool(jsContext: ctx)
     window.contentView = NSHostingView(rootView: window.rootView)
@@ -534,15 +549,22 @@ func createJavascriptDevToolWindow(forInstance inst: JavascriptPluginInstance, t
 
       let message = exception?.toString() ?? "Unknown exception"
       let stack = exception?.objectForKeyedSubscript("stack")?.toString() ?? "???"
-      window.rootView.events.addException(message: message, stack: stack)
+      onMain { window.rootView.events.addException(message: message, stack: stack) }
     }
 
     // add log handler
     inst.logHandler = { message, level in
-      Utility.executeOnMainThread {
+      onMain {
         window.rootView.events.addLog(message: message, level: level)
         window.rootView.events.postChange()
       }
+    }
+
+    // The handlers above retain the window, and the window retains the context.
+    window.onClose = { [weak inst] in
+      ctx.exceptionHandler = previousHandler
+      inst?.logHandler = nil
+      windows[ctx] = nil
     }
 
     window.makeKeyAndOrderFront(nil)

@@ -36,6 +36,8 @@ class AboutWindowContributorAvatarItem: NSCollectionViewItem {
           guard let data = respond.content, var image = NSImage(data: data) else { return }
           image = image.rounded()
           DispatchQueue.main.async {
+            // The item may show another contributor by now.
+            guard self.avatarURL == url else { return }
             self.imageView!.image = image
           }
           AboutWindowContributorAvatarItem.imageCache.setObject(image, forKey: url as NSString)
