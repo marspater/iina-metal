@@ -875,9 +875,14 @@ extension SettingsWindow: NSToolbarDelegate {
   func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
     if itemIdentifier == .moreInfo {
       let item = NSToolbarItem(itemIdentifier: .moreInfo)
-      item.view = NSButton(image: .sf("info.circle")!,
-                           target: self,
-                           action: #selector(showMoreInfo))
+      let label = NSLocalizedString("settings.more_info", comment: "more_info")
+      let button = NSButton(image: .sf("info.circle")!,
+                            target: self,
+                            action: #selector(showMoreInfo))
+      button.setAccessibilityLabel(label)
+      item.label = label
+      item.paletteLabel = label
+      item.view = button
       return item
     }
     return nil
