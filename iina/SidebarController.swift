@@ -26,6 +26,16 @@ class SidebarController: NSObject {
     case settings
     case playlist
     case plugins
+
+    /// What the sidebar holding this pane should be called. Nil while nothing is shown.
+    var localizedName: String? {
+      switch self {
+      case .hidden: nil
+      case .settings: NSLocalizedString("sidebar.settings", comment: "settings")
+      case .playlist: NSLocalizedString("sidebar.playlist", comment: "playlist")
+      case .plugins: NSLocalizedString("sidebar.plugins", comment: "plugins")
+      }
+    }
   }
 
   /// Holds the view, layout constraints, and animation state for one side's sidebar.
@@ -289,6 +299,7 @@ class SidebarController: NSObject {
 
   private func replaceSideBar(with viewController: SidebarViewController, type: ViewType, in panel: Panel) {
     panel.status = type
+    panel.view.setAccessibilityLabel(type.localizedName)
     panel.view.setContent(viewController.view)
     viewController.view.padding(.all)
     viewController.downShift = 0
@@ -319,6 +330,7 @@ class SidebarController: NSObject {
       panel.view.isHidden = false
     }
     panel.status = type
+    panel.view.setAccessibilityLabel(type.localizedName)
     panel.view.setContent(viewController.view)
     viewController.view.padding(.all)
     viewController.downShift = 0
@@ -355,6 +367,7 @@ class SidebarController: NSObject {
     }
     let currWidth = panel.widthConstraint.constant
     panel.status = .hidden
+    panel.view.setAccessibilityLabel(nil)
     panel.animationState = .willHide
     mainWindow.setWindowToolbar()
 

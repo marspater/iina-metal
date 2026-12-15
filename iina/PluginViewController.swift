@@ -39,6 +39,17 @@ class PluginViewController: SidebarViewController {
 
   private var pluginMenu = NSMenu()
 
+  /// The chevron that opens the list of plugin tabs. It is image-only, so it takes its name from the
+  /// image's description.
+  private func pluginMenuIcon() -> NSImage {
+    let label = NSLocalizedString("sidebar.plugin_tabs", comment: "plugin_tabs")
+    guard let image = NSImage.sf("chevron.down")?.copy() as? NSImage else {
+      return .sf("chevron.down")!
+    }
+    image.accessibilityDescription = label
+    return image
+  }
+
   private func getPluginIcon(isSmall: Bool) -> NSImage {
     let config = isSmall ? compactIconConfig : iconConfig
     return NSImage.sf("puzzlepiece.extension.fill", withConfiguration: config) ?? .puzzlepieceExtensionFill
@@ -125,7 +136,7 @@ class PluginViewController: SidebarViewController {
       tabButtonsSegmentControl.controlSize = .large
     }
     tabButtonsSegmentControl.setImage(getPluginIcon(isSmall: isCompact), forSegment: 0)
-    tabButtonsSegmentControl.setImage(.sf("chevron.down"), forSegment: 1)
+    tabButtonsSegmentControl.setImage(pluginMenuIcon(), forSegment: 1)
 
     closeSidebarBtnSizeConstraint.constant =  isCompact ? 28 : 36
   }

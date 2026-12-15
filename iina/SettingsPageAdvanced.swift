@@ -130,9 +130,18 @@ class SettingsPageAdvanced: SettingsPage {
       SettingsList {
         SettingsItem.General(title: .text_OpenLogWindow)
           .image(name: "macwindow")
-          .extraViews(NSButton(image: .sf("arrow.right")!, target: AppDelegate.shared, action: #selector(AppDelegate.showLogWindow)))
+          .extraViews(openLogWindowButton())
       }
     }
+  }
+
+  /// The trailing arrow on the "Open the log viewer" row. It is image-only, so it takes its name
+  /// from the row it belongs to.
+  private func openLogWindowButton() -> NSButton {
+    let button = NSButton(image: .sf("arrow.right")!, target: AppDelegate.shared,
+                          action: #selector(AppDelegate.showLogWindow))
+    button.setAccessibilityLabel(ui.localized(.text_OpenLogWindow))
+    return button
   }
 
   private func sectionMPV() -> SettingsSection {

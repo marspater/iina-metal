@@ -551,6 +551,7 @@
 "touchbar.time" = "Time Position";
 "touchbar.remainingTimeOrTotalDuration" = "Remaining Time / Total Duration";
 "touchbar.toggle_pip" = "Toggle Picture-in-Picture";
+"touchbar.exit_full_screen" = "Exit Full Screen";
 
 // Plugin permissions
 
@@ -644,6 +645,7 @@
 "sidebar.audio" = "Audio";
 "sidebar.sub" = "Subtitles";
 "sidebar.plugins" = "Plugins";
+"sidebar.plugin_tabs" = "Plugin tabs";
 "sidebar.playlist" = "Playlist";
 "sidebar.chapters" = "Chapters";
 
