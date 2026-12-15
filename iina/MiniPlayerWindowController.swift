@@ -321,7 +321,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     backButton.action = #selector(self.backBtnAction(_:))
     backButton.target = self
     backButton.toolTip = NSLocalizedString("mini_player.back", comment: "back")
+    backButton.setAccessibilityLabel(NSLocalizedString("mini_player.back", comment: "back"))
     closeButton.toolTip = NSLocalizedString("mini_player.close", comment: "close")
+    closeButton.setAccessibilityLabel(NSLocalizedString("mini_player.close", comment: "close"))
     [closeButton, backButton].forEach { button in
       button!.translatesAutoresizingMaskIntoConstraints = false
       button!.bezelStyle = .smallSquare
