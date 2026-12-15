@@ -111,6 +111,8 @@
 "inspector.status_watch" = "Watch";
 "inspector.watch_column_name" = "Name";
 "inspector.watch_column_value" = "Value";
+"inspector.add_watch" = "Add watched property";
+"inspector.remove_watch" = "Remove watched property";
 
 // MainWindowController.swift
 "main.buffering_indicator" = "Buffering… %d%%";

@@ -779,11 +779,13 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
     tableContainerView.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
 
     let addButton = NSButton(image: NSImage(named: NSImage.addTemplateName)!, target: self, action: #selector(addWatchAction(_:)))
+    addButton.setAccessibilityLabel(NSLocalizedString("inspector.add_watch", comment: "add_watch"))
     addButton.isBordered = false
     addButton.imagePosition = .imageOnly
     addButton.translatesAutoresizingMaskIntoConstraints = false
 
     deleteButton.image = NSImage(named: NSImage.removeTemplateName)
+    deleteButton.setAccessibilityLabel(NSLocalizedString("inspector.remove_watch", comment: "remove_watch"))
     deleteButton.target = self
     deleteButton.action = #selector(removeWatchAction(_:))
     deleteButton.isBordered = false
