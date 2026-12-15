@@ -1109,4 +1109,14 @@
 "settings.$PluginUpToDate" = "All plugins are up to date.";
 "settings.$ErrorCheckingUpdates" = "Error checking for updates.";
 "settings.$UpdateAvailable" = "Plugin updates available: %@";
-"settings.$CheckForUpdates" = "Checking for updates…";
+
+"about.version_build" = "%@ Build %@";
+"initial.no_history" = "No recent files.";
+"initial.version_beta" = "%@ (build %@)";
+"inspector.unspecified" = "Unspecified";
+"panel.add_to_playlist" = "Add to Playlist…";
+"panel.choose_path" = "Choose a Path";
+"panel.save_playlist" = "Save Playlist…";
+"settings.$CheckingForUpdates" = "Checking for updates…";
+"sidebar.load_external_subtitle" = "Load External Subtitle…";
+"inspector.unspecified_sdr" = "Unspecified (SDR)";

@@ -1103,3 +1103,20 @@
 "settings.$toThe" = "to the";
 "settings.$top" = "top";
 "settings.$ytdlWarning" = "The Online Media plugin has additional features such as switching quality and video downloading. IINA will use the plugin if it’s installed and enabled. The settings below only work if the plugin is not available.";
+
+"about.version_build" = "%@ Build %@";
+"initial.no_history" = "No recent files.";
+"initial.version_beta" = "%@ (build %@)";
+"inspector.unspecified" = "Unspecified";
+"panel.add_to_playlist" = "Add to Playlist…";
+"panel.choose_path" = "Choose a Path";
+"panel.save_playlist" = "Save Playlist…";
+"settings.$CheckingForUpdates" = "Checking for updates…";
+"sidebar.load_external_subtitle" = "Load External Subtitle…";
+"initial.reveal_in_history" = "Show in History";
+"osc_pos.minimal" = "Minimal";
+"settings.$ErrorCheckingUpdates" = "Error checking for updates.";
+"settings.$PluginUpToDate" = "All plugins are up to date.";
+"settings.$UpdateAvailable" = "Plugin updates available: %@";
+"settings.oscPosition.items.3" = "Minimal";
+"inspector.unspecified_sdr" = "Unspecified (SDR)";
