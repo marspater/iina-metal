@@ -400,6 +400,14 @@ extension SettingsWindow {
 
     private var contentHeightConstraint: NSLayoutConstraint!
 
+    private var frameChangeObserver: NSObjectProtocol?
+
+    deinit {
+      if let frameChangeObserver {
+        NotificationCenter.default.removeObserver(frameChangeObserver)
+      }
+    }
+
     init(window: SettingsWindow) {
       self.window = window
       super.init(nibName: nil, bundle: nil)
@@ -422,12 +430,12 @@ extension SettingsWindow {
 
       // make the scroll view's height synchronize with its content
       tableView.postsFrameChangedNotifications = true
-      NotificationCenter.default.addObserver(
+      frameChangeObserver = NotificationCenter.default.addObserver(
         forName: NSView.frameDidChangeNotification,
         object: tableView,
         queue: .main
-      ) { [unowned self] notification in
-        guard let tableView = notification.object as? NSTableView else { return }
+      ) { [weak self] notification in
+        guard let self, let tableView = notification.object as? NSTableView else { return }
         let height = tableView.numberOfRows == 0 ? 0 :
           tableView.rect(ofRow: tableView.numberOfRows - 1).maxY + tableView.intercellSpacing.height
         self.contentHeightConstraint.constant = height + 8 // bottom inset

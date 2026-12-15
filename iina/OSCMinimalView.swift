@@ -19,6 +19,14 @@ class OSCMinimalView: NSView {
   weak var mainWindow: MainWindowController!
   private let prefObserver = Preference.Observer()
 
+  private var frameChangeObserver: NSObjectProtocol?
+
+  deinit {
+    if let frameChangeObserver {
+      NotificationCenter.default.removeObserver(frameChangeObserver)
+    }
+  }
+
   private var progressView: TranslucentView!
   private var toolbarView: TranslucentView!
   private var playButtonView: TranslucentView!
@@ -50,12 +58,12 @@ class OSCMinimalView: NSView {
     postsFrameChangedNotifications = true
     translatesAutoresizingMaskIntoConstraints = false
 
-    NotificationCenter.default.addObserver(
+    frameChangeObserver = NotificationCenter.default.addObserver(
       forName: NSView.frameDidChangeNotification,
       object: self,
       queue: .main
-    ) { [unowned self] _ in
-      updateViewVisibility()
+    ) { [weak self] _ in
+      self?.updateViewVisibility()
     }
 
     self.container = NSView()

@@ -607,7 +607,8 @@ class MainWindowController: PlayerWindowController {
 
     // add notification observers
 
-    addObserver(to: .default, forName: NSApplication.didChangeScreenParametersNotification) { [unowned self] _ in
+    addObserver(to: .default, forName: NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
+      guard let self else { return }
       // This observer handles a situation that the user connected a new screen or removed a screen
       let screens = NSScreen.screens
 
@@ -619,8 +620,8 @@ class MainWindowController: PlayerWindowController {
       // high rate. Compare the current list of screens to the cached list and only process this
       // notification if changes require processing this notification.
       let screensChanged: Bool = {
-        guard screens.count == cachedScreens.count else { return true }
-        return zip(screens, cachedScreens).contains {
+        guard screens.count == self.cachedScreens.count else { return true }
+        return zip(screens, self.cachedScreens).contains {
           $0.frame != $1.frame || $0.displayId != $1.displayId
         }
       }()

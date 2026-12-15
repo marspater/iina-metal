@@ -30,6 +30,11 @@ class InitialWindowController: NSWindowController {
   private var historyUpdatedObserver: NSObjectProtocol?
 
   deinit {
+    ObjcUtils.silenced {
+      for key in self.observedPrefKeys {
+        UserDefaults.standard.removeObserver(self, forKeyPath: key.rawValue)
+      }
+    }
     if let historyUpdatedObserver {
       NotificationCenter.default.removeObserver(historyUpdatedObserver)
     }
