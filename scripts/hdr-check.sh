@@ -1158,6 +1158,8 @@ check_brightness() {  # row 23
     return
   fi
   local json="$run/brightness.json"
+  # On error or kill the panel still goes back to the level saved before the run.
+  trap '"$helper" restore "'"$run"'/brightness.saved" >/dev/null 2>&1' EXIT INT TERM
   player edrsweep "$binary" "$run/brightness.mpvlog" "$helper" \
     "$run/bright-100.png" "$run/bright-50.png" "$media/hdr10-4k.mp4" \
     >"$json" 2>"$run/brightness.err"
@@ -1250,6 +1252,7 @@ PY3
     return
   fi
   local sweep="$run/hlg-brightness.json"
+  trap '"$helper" restore "'"$run"'/brightness.saved" >/dev/null 2>&1' EXIT INT TERM
   player edrsweep "$binary" "$run/hlg-brightness.mpvlog" "$helper" \
     "$run/hlg-bright-100.png" "$run/hlg-bright-50.png" "$iphone" >"$sweep" 2>"$run/hlg-brightness.err"
   if [[ ! -s "$sweep" ]]; then

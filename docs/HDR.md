@@ -21,7 +21,7 @@ display has headroom, and puts the four options back to their defaults otherwise
 | SDR, any transfer | `no` | default | default | default | default |
 | HDR10 (PQ, BT.2020) | `yes` | `pq` | `bt.2020` | display peak, see below | `auto` |
 | HDR10+ | `yes` | `pq` | `bt.2020` | display peak | `auto`; libdovi turns the dynamic metadata into a per-scene peak |
-| HLG (any primaries, Dolby Vision profile 8.4 included) | `yes` | `hlg` | `bt.2020` | display peak | `auto` |
+| HLG (any primaries, plain HLG) | `yes` | `hlg` | `bt.2020` | display peak | `auto` |
 | Dolby Vision profile 5 and 8 | `yes` | `pq` | `bt.2020` | display peak | `auto` |
 
 A HLG file keeps the HLG curve all the way to the layer. The system decoders hand HLG frames to the
@@ -32,11 +32,13 @@ transfer pair and move content QuickTime renders on the HLG curve onto the PQ on
 driver for that layer colour space; row 24 of `scripts/hdr-check.sh` checks the tag and the EDR flag
 it produces, and that row has not yet run against the app.
 
-A HLG-base Dolby Vision profile 8.4 file does not exercise that path: mpv reads such a file through
-its Dolby Vision record, so the source presents as `dolbyvision/bt.2020/pq` and the target is PQ like
-any other PQ file. The iPhone clips from this camera are profile 8.4 with
-`dv_bl_signal_compatibility_id=4`, which is why they are used for brightness and colour comparison
-only, and a plain HLG file carries the HLG claim.
+A HLG-base Dolby Vision profile 8.4 file does not reach that path as things stand: mpv reads such a
+file through its Dolby Vision record, so the source presents as `bt.2020/pq` and the target is PQ
+like any other PQ file — measured on both iPhone clips here, `src=bt.2020/pq target=bt.2020/pq`.
+With the record stripped (`--vf=format:dolbyvision=no`) and an HLG target the same files report
+`out=bt.2020/hlg target=bt.2020/hlg`, and the picture is about a third as bright, so the choice
+between the two is a visual call against QuickTime that is still open. The iPhone clips carry
+`dv_bl_signal_compatibility_id=4`.
 
 `target-prim` follows the swapchain, never the file. The driver tags the layer from the swapchain,
 and a PQ swapchain is BT.2020, so asking mpv for Display P3 output into a BT.2020-tagged layer
