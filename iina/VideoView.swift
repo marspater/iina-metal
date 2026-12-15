@@ -40,6 +40,17 @@ class VideoView: NSView {
 
   private lazy var hdrSubsystem = Logger.makeSubsystem("hdr\(player.playerNumber)", ["circle.righthalf.filled"])
 
+  // HDR decision state, kept per view so that each player window decides for itself.
+
+  /// The screen-parameter and occlusion observers, removed in `uninit()`.
+  private var hdrObservers: [NSObjectProtocol] = []
+  /// When the HDR target was last engaged, or the window last came back into view.
+  private var hdrEngagedAt: Date?
+  /// Whether the live headroom took HDR away, so the next explicit trigger knows to try again.
+  private var suspendedForHeadroom = false
+  /// The peak luminance last handed to the renderer.
+  private var lastDisplayPeak: Int?
+
   lazy var subsystem = Logger.makeSubsystem("video\(player.playerNumber)", ["film"])
 
   static let SRGB = CGColorSpaceCreateDeviceRGB()
@@ -89,6 +100,9 @@ class VideoView: NSView {
       guard !isUninited else { return }
       isUninited = true
 
+      // Stop the HDR observers first, so no notification reaches a view that is being torn down.
+      hdrObservers.forEach { NotificationCenter.default.removeObserver($0) }
+      hdrObservers.removeAll()
       stopDisplayLink()
       player.mpv.mpvUninitRendering()
     }
@@ -299,7 +313,7 @@ extension VideoView {
     guard player.mainWindow.loaded, player.info.state.loaded, let displayId = currentDisplay else { return }
     observeScreenParameters()
     let screen = self.window?.screen
-    if allowResumeAfterSuspend { VideoView.suspendedForHeadroom = false }
+    if allowResumeAfterSuspend { suspendedForHeadroom = false }
     NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
                     screen, subsystem: hdrSubsystem)
     let edrEnabled: Bool?
@@ -367,7 +381,7 @@ extension VideoView {
     // PQ files go out as PQ.
     let transfer = hdrTransfer()
     if !hdrTargetEngaged() {
-      VideoView.hdrEngagedAt = Date()
+      hdrEngagedAt = Date()
       DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
         self?.screenParametersChanged()
       }
@@ -393,7 +407,7 @@ extension VideoView {
       // macOS grants live headroom only once an extended range layer is on screen, so a reading of
       // 1.0 taken right after the HDR target was engaged says nothing yet. A re-check is scheduled
       // for the end of that delay.
-      if live <= 1.0, let since = VideoView.hdrEngagedAt,
+      if live <= 1.0, let since = hdrEngagedAt,
          Date().timeIntervalSince(since) < VideoView.headroomGrantDelay {
         return true
       }
@@ -404,18 +418,18 @@ extension VideoView {
       }
       let allowed = live > 1.0
       if !allowed {
-        VideoView.suspendedForHeadroom = true
+        suspendedForHeadroom = true
         logHDR("Live headroom is 1.0; dropping to the SDR target")
       }
       return allowed
     }
-    guard VideoView.suspendedForHeadroom else { return true }
+    guard suspendedForHeadroom else { return true }
     guard allowResume else { return false }
     // macOS reports no headroom at all while nothing asks for extended range, so this panel cannot
     // tell HDR to come back on its own: the resume happens on the next explicit trigger, or as soon
     // as another app puts the display back into extended range.
     if live > VideoView.headroomResumeThreshold {
-      VideoView.suspendedForHeadroom = false
+      suspendedForHeadroom = false
       return true
     }
     return false
@@ -440,33 +454,30 @@ extension VideoView {
   /// Live headroom that brings HDR back after it dropped out at 1.0.
   private static let headroomResumeThreshold: Double = 1.05
 
-  /// When the HDR target was last engaged, and how long macOS gets to grant headroom after that
-  /// before a live reading of 1.0 counts as no headroom.
-  private static var hdrEngagedAt: Date?
+  /// How long macOS gets to grant headroom after the HDR target is engaged, or after the window
+  /// comes back into view, before a live reading of 1.0 counts as no headroom.
   private static let headroomGrantDelay: TimeInterval = 1.5
 
-  /// Whether the live headroom took HDR away, so the next explicit trigger knows to try again.
-  private static var suspendedForHeadroom = false
-
-  /// Recompute when the display's parameters change, which includes brightness.
+  /// Recompute when the display's parameters change, which includes brightness, and when this
+  /// view's window comes back into view. Each view registers once and removes both observers in
+  /// `uninit()`.
   ///
-  /// The notification arrives at a high rate while a brightness ramp runs, so the handler only
-  /// acts when the decision itself would flip.
-  private static var observesScreenParameters = false
-
+  /// The screen notification arrives at a high rate while a brightness ramp runs, so the handler
+  /// only acts when the decision itself would flip.
   private func observeScreenParameters() {
-    guard !VideoView.observesScreenParameters else { return }
-    VideoView.observesScreenParameters = true
-    NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+    guard hdrObservers.isEmpty, !isUninited else { return }
+    let center = NotificationCenter.default
+    hdrObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                            object: nil, queue: .main) { [weak self] _ in
-      self?.screenParametersChanged()
-    }
-    NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+      guard let self, !self.isUninited else { return }
+      self.screenParametersChanged()
+    })
+    hdrObservers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
                                            object: nil, queue: .main) { [weak self] notification in
-      guard let self, let window = notification.object as? NSWindow, window === self.window,
-            window.occlusionState.contains(.visible) else { return }
+      guard let self, !self.isUninited, let window = notification.object as? NSWindow,
+            window === self.window, window.occlusionState.contains(.visible) else { return }
       self.windowBecameVisible()
-    }
+    })
   }
 
   /// A window that comes back into view asks for HDR again: while it was covered or opened behind
@@ -477,7 +488,7 @@ extension VideoView {
       applyEdrDecision(allowResumeAfterSuspend: true)
     } else if hdrTargetEngaged() {
       // Give macOS the same time to grant headroom as after engaging, then decide.
-      VideoView.hdrEngagedAt = Date()
+      hdrEngagedAt = Date()
       DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
         self?.screenParametersChanged()
       }
@@ -485,7 +496,7 @@ extension VideoView {
   }
 
   private func screenParametersChanged() {
-    guard player.mainWindow.loaded, player.info.state.loaded,
+    guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
           let screen = window?.screen else { return }
     let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
     let hasHDR = hdrTargetEngaged()
@@ -515,16 +526,14 @@ extension VideoView {
     let live = screen.maximumExtendedDynamicRangeColorComponentValue
     let headroom = live > 1.0 ? live : potential
     let peak = Int((headroom * VideoView.referenceWhiteLuminance).rounded())
-    if let last = VideoView.lastDisplayPeak, abs(peak - last) < VideoView.displayPeakHysteresis {
+    if let last = lastDisplayPeak, abs(peak - last) < VideoView.displayPeakHysteresis {
       return last
     }
-    VideoView.lastDisplayPeak = peak
+    lastDisplayPeak = peak
     return peak
   }
 
-  /// The peak luminance last handed to the renderer, and how far a new reading has to move before it
-  /// replaces it.
-  private static var lastDisplayPeak: Int?
+  /// How far a new peak reading has to move before it replaces the one last handed to the renderer.
   private static let displayPeakHysteresis: Int = 100
 
   /// The luminance, in nits, that an extended dynamic range value of 1.0 stands for.
