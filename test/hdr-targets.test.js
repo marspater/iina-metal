@@ -64,8 +64,14 @@ const sdrArm = src.functionBody(video, "private func setToneMappingForSDR()") ||
 const hdrPrim = (hdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
 const hdrHint = /targetColorspaceHint,\s*true/.test(hdrArm);
 // A HLG file keeps its own transfer: the system decoders hand HLG to the compositor, so converting it
-// to PQ on the way to the layer changes the curve the display is calibrated for.
-const transferMap = (hdrArm.match(/videoParamsGamma\)\s*==\s*"(\w+)"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/) || []).slice(1);
+// to PQ on the way to the layer changes the curve the display is calibrated for. The mapping may sit
+// in the arm itself or in a helper it calls, so it is followed rather than assumed:
+//   let transfer = mpv.getString(…Gamma) == "hlg" ? "hlg" : "pq"      (in the arm)
+//   let transfer = hdrTransfer()                                     (in a helper)
+const transferExpr = (hdrArm.match(/let transfer = ([^\n]+)/) || [])[1] || "";
+const helperName = (transferExpr.match(/^([A-Za-z_]\w*)\(\)/) || [])[1];
+const transferSource = helperName ? src.functionBody(video, "func " + helperName + "()") || "" : hdrArm;
+const transferMap = (transferSource.match(/==\s*"(\w+)"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/) || []).slice(1);
 const sdrPrim = (sdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
 const sdrTrc = (sdrArm.match(/targetTrc,\s*"([^"]+)"/) || [])[1];
 const sdrHintOff = /targetColorspaceHint,\s*false/.test(sdrArm);
@@ -73,6 +79,12 @@ const sdrHintOff = /targetColorspaceHint,\s*false/.test(sdrArm);
 check("the HDR arm asks for the swapchain's primaries, not the file's", hdrPrim, "bt.2020", OWNER);
 check("the HDR arm turns the colour-space hint on", hdrHint, true, OWNER);
 check("the HDR arm maps the transfer it was given", transferMap, ["hlg", "hlg", "pq"], OWNER);
+check(
+  "the transfer comes from what the renderer receives, not only from the file",
+  helperName ? /video-out-params\/gamma/.test(transferSource) : false,
+  true,
+  "the frames the renderer receives carry the transfer the swapchain will use; the file's is the fallback"
+);
 check("the SDR arm returns the target to auto", [sdrPrim, sdrTrc], ["auto", "auto"], OWNER);
 check("the SDR arm turns the colour-space hint off", sdrHintOff, true, OWNER);
 
