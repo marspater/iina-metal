@@ -580,6 +580,11 @@ class MPVController: NSObject {
       Preference.bool(for: key) ? "avfoundation" : "coreaudio"
     }
 
+    // The HDR half of mpv's high-quality profile, set before the user's options so those win. The scaler
+    // half is left out: the upscaler plugin sets it when enlarging, and 4K60 Dolby Vision already drops frames.
+    chkErr(setOptionString(MPVOption.GPURendererOptions.hdrPeakPercentile, "99.995", level: .verbose))
+    chkErr(setOptionString(MPVOption.GPURendererOptions.hdrContrastRecovery, "0.30", level: .verbose))
+
     // Set user defined conf dir.
     if Preference.bool(for: .enableAdvancedSettings),
        Preference.bool(for: .useUserDefinedConfDir),
