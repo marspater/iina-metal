@@ -193,8 +193,8 @@ class JavascriptPlugin: NSObject {
   /// The identifier a plugin package declares, read without unpacking the package.
   ///
   /// - Parameter url: The `.iinaplgz` package to read.
-  /// - Returns: The identifier from the package's `Info.json`, or `nil` if it cannot be read.
-  static func identifier(ofPackageAt url: URL) -> String? {
+  /// - Returns: The identifier and version from the package's `Info.json`, or `nil` if they cannot be read.
+  static func info(ofPackageAt url: URL) -> (identifier: String, version: String)? {
     let listing = Process.run(["/usr/bin/unzip", "-Z1", url.path])
     guard listing.process.terminationStatus == 0 else { return nil }
     let entries = (String(data: listing.stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
@@ -206,7 +206,8 @@ class JavascriptPlugin: NSObject {
     guard contents.process.terminationStatus == 0 else { return nil }
     let data = contents.stdout.fileHandleForReading.readDataToEndOfFile()
     guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    return json["identifier"] as? String
+    guard let identifier = json["identifier"] as? String, let version = json["version"] as? String else { return nil }
+    return (identifier, version)
   }
 
   @discardableResult
@@ -233,12 +234,13 @@ class JavascriptPlugin: NSObject {
     }
 
     let cmd = [
-      "cp '\(url.path)' '\(tempZipFile)'",
+      "cp \"$1\" '\(tempZipFile)'",
       "mkdir '\(tempFolder)' '\(tempDecompressDir)'",
-      "unzip '\(tempZipFile)' -d '\(tempDecompressDir)'",
+      "unzip -q '\(tempZipFile)' -d '\(tempDecompressDir)'",
       "mv '\(tempDecompressDir)'/* '\(tempFolder)'/"
     ].joined(separator: " && ")
-    let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd], at: pluginsRoot)
+    // The path is an argument, never part of the script: a file name must not run as shell code.
+    let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd, "sh", url.path], at: pluginsRoot)
 
     guard process.terminationStatus == 0 else {
       let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
@@ -319,12 +321,12 @@ class JavascriptPlugin: NSObject {
     }
 
     let cmd = [
-      "curl -fsSL '\(githubMasterURL)' > '\(tempZipFile)'",
+      "curl -fsSL \"$1\" > '\(tempZipFile)'",
       "mkdir '\(tempFolder)' '\(tempDecompressDir)'",
-      "unzip '\(tempZipFile)' -d '\(tempDecompressDir)'",
+      "unzip -q '\(tempZipFile)' -d '\(tempDecompressDir)'",
       "mv '\(tempDecompressDir)'/*/* '\(tempFolder)'/"
     ].joined(separator: " && ")
-    let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd], at: pluginsRoot)
+    let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd, "sh", githubMasterURL], at: pluginsRoot)
 
     guard process.terminationStatus == 0 else {
       let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
@@ -500,7 +502,8 @@ class JavascriptPlugin: NSObject {
     OnlineSubtitle.Providers.removeAllFromPlugin(identifier)
   }
 
-  func normalizePath() {
+  @discardableResult
+  func normalizePath() -> Bool {
     let pluginsURL = Utility.pluginsURL
     let fileManager = FileManager.default
 
@@ -521,8 +524,10 @@ class JavascriptPlugin: NSObject {
       }
       self.preferencesPageURL = resolvePath(preferencesPage, root: root)
       self.helpPageURL = resolvePath(helpPage, root: root, allowNetwork: true)
+      return true
     } catch let error {
       Utility.showAlert(error.localizedDescription)
+      return false
     }
   }
 
@@ -637,7 +642,7 @@ fileprivate func resolvePath(_ path: String?, root: URL, allowNetwork: Bool = fa
     else { return nil }
   } else {
     let url = root.appendingPathComponent(path).standardized
-    if url.absoluteString.hasPrefix(root.absoluteString) {
+    if isInsideFolder(url, root: root) {
       guard FileManager.default.fileExists(atPath: url.path) else {
         Logger.log("The file \(path) doesn't exist", level: .error)
         return nil

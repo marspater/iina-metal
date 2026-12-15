@@ -452,7 +452,7 @@ class MainWindowController: PlayerWindowController {
     // workaround another bug in Ventura where an external monitor goes black could not be
     // reproduced (issue #4015). The workaround adds a tiny subview with such a low alpha level it
     // is invisible to the human eye. This workaround may not be effective in all cases.
-    if #available(macOS 13, *), Preference.bool(for: .enableHdrWorkaround) {
+    if Preference.bool(for: .enableHdrWorkaround) {
       let view = NSView(frame: NSRect(origin: .zero, size: NSSize(width: 0.1, height: 0.1)))
       view.wantsLayer = true
       view.layer?.backgroundColor = NSColor.black.cgColor
@@ -465,15 +465,9 @@ class MainWindowController: PlayerWindowController {
     videoViewContainer.setAccessibilityLabel(NSLocalizedString("sidebar.video", comment: "video"))
 
     DispatchQueue.main.async { [weak self] in
-      if #available(macOS 14, *) {
-        self?.sidebars.quickSettingView.loadViewIfNeeded()
-        self?.sidebars.playlistView.loadViewIfNeeded()
-        self?.sidebars.pluginView.loadViewIfNeeded()
-      } else {
-        _ = self?.sidebars.quickSettingView.view
-        _ = self?.sidebars.playlistView.view
-        _ = self?.sidebars.pluginView.view
-      }
+      self?.sidebars.quickSettingView.loadViewIfNeeded()
+      self?.sidebars.playlistView.loadViewIfNeeded()
+      self?.sidebars.pluginView.loadViewIfNeeded()
     }
 
     // create translucent views
@@ -807,8 +801,10 @@ class MainWindowController: PlayerWindowController {
     let enable = (notification.userInfo?["enable"] as? Bool ?? false)
     switch notification.name {
     case .iinaPIPStatusChanged:
+      guard notification.object as? MainWindowController === self else { return }
       osc.highlightToolbarButton(.pip, enable)
     case .iinaFullscreenChanged:
+      guard notification.object as? MainWindowController === self else { return }
       osc.highlightToolbarButton(.fullScreen, enable)
     case .iinaSidebarStatusChanged:
       // no userInfo is provided in this notification
@@ -1155,40 +1151,11 @@ class MainWindowController: PlayerWindowController {
   // MARK: - Window delegate: Open / Close
 
   /// Displays the window.
-  /// - Important: AppKit will refuse to move a window to a different screen before the window has been shown. If the origin
-  ///     places the window on a screen other than `window.screen` then
-  ///     [showWindow](https://developer.apple.com/documentation/appkit/nswindowcontroller/showwindow(_:))
-  ///     will adjust the origin such that the window is within the current screen of the window. This will happen when
-  ///     `determineScreenToUse` selects a different screen for the window based on `MainWindowLastPosition`.  To
-  ///     workaround the AppKit behavior requires allowing `showWindow` to complete and then resetting the origin to display the
-  ///     window on the correct screen. As of macOS Tahoe this AppKit defect has been fixed.
   /// - Parameter sender: The control sending the message; can be `nil`.
   override func showWindow(_ sender: Any?) {
     guard let window else { return }
     log("Showing window at \(window.frame)")
-    let origin = window.frame.origin
     super.showWindow(sender)
-    if #unavailable(macOS 26), Preference.bool(for: .enableWrongScreenWorkaround),
-       NSScreen.screens.count > 1, window.frame.origin != origin {
-      log("NSWindowController.showWindow changed origin from \(origin) to \(window.frame.origin)")
-      if player.info.state == .loaded, Preference.bool(for: .fullScreenWhenOpen),
-         !fsState.isFullscreen, !player.isInMiniPlayer {
-        // PlayerCore.notifyWindowVideoSizeChanged will be toggling the window into full screen
-        // mode. Merely resetting the origin works when NSWindow.toggleFullScreen is called.
-        log("Resetting window origin to \(origin)")
-        window.setFrameOrigin(origin)
-      } else {
-        // When not immediately toggling into full screen mode resetting the origin will not work
-        // unless it is done in another task.
-        log("Applying workaround for AppKit using the wrong screen")
-        window.alphaValue = 0
-        DispatchQueue.main.async {
-          self.log("Resetting window origin to \(origin)")
-          window.setFrameOrigin(origin)
-          window.alphaValue = 1
-        }
-      }
-    }
     resetCollectionBehavior()
     // update buffer indicator view
     bufferIndicatorView.update()
@@ -1225,6 +1192,10 @@ class MainWindowController: PlayerWindowController {
 
   func windowWillClose(_ notification: Notification) {
     shouldApplyInitialWindowSize = true
+    // A hidden window must not be ordered front again by doneExitingPIP once it is closed.
+    isWindowHidden = false
+    // Give the video view back to its layout if a full screen animation was holding it.
+    releaseVideoAfterFullScreenAnimation()
     // Close PIP
     if pipStatus == .inPIP {
       exitPIP()
@@ -1365,7 +1336,10 @@ class MainWindowController: PlayerWindowController {
 
     player.touchBarSupport.toggleTouchBarEsc(enteringFullScr: true)
 
-    updateWindowParametersForMPV()
+    // The callback can arrive after the player was stopped or quit; mpv must not be called then.
+    if player.info.state.active {
+      updateWindowParametersForMPV()
+    }
 
     // Exit PIP if necessary
     if pipStatus == .inPIP {
@@ -1374,7 +1348,7 @@ class MainWindowController: PlayerWindowController {
 
     additionalInfoView.update()
     player.events.emit(.windowFullscreenChanged, data: true)
-    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: nil, userInfo: ["enable": true])
+    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: self, userInfo: ["enable": true])
   }
 
   /// Called if the window failed to enter full screen mode.
@@ -1532,7 +1506,7 @@ class MainWindowController: PlayerWindowController {
     updateWindowParametersForMPV()
 
     player.events.emit(.windowFullscreenChanged, data: false)
-    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: nil, userInfo: ["enable": false])
+    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: self, userInfo: ["enable": false])
   }
 
   /// Called if the window failed to exit full screen mode.
@@ -1620,7 +1594,7 @@ class MainWindowController: PlayerWindowController {
   /// The floating control bar positions itself against `videoViewContainer` (`OSCFloatingView`), not
   /// against the video view, so this re-anchor is not repairing a stale pin; it is here so the bar is
   /// placed against the settled container in the same pass that restores the layout.
-  private func releaseVideoAfterFullScreenAnimation() {
+  func releaseVideoAfterFullScreenAnimation() {
     guard heldVideoFrame != nil else { return }
     heldVideoFrame = nil
     videoView.videoLayer.inLiveResize = false
@@ -1688,18 +1662,7 @@ class MainWindowController: PlayerWindowController {
     // restore window frame and aspect ratio
     let videoSize = player.videoSizeForDisplay
     let aspectRatio = NSSize(width: videoSize.0, height: videoSize.1)
-    let useAnimation = {
-      // Animation causes lagging under the macOS Tahoe beta, so don't allow it for now.
-      guard #unavailable(macOS 26) else { return false }
-      return !Preference.bool(for: .disableAnimations)
-    }()
-    if useAnimation {
-      // firstly resize to a big frame with same aspect ratio for better visual experience
-      let aspectFrame = aspectRatio.shrink(toSize: window.frame.size).centeredRect(in: window.frame)
-      window.setFrame(aspectFrame, display: true, animate: false)
-    }
-    // then animate to the original frame
-    window.setFrame(framePriorToBeingInFullscreen, display: true, animate: useAnimation)
+    window.setFrame(framePriorToBeingInFullscreen, display: true, animate: false)
     setWindowAspectRatio(aspectRatio)
     cameraHousingWindow?.orderOut(self)
     cameraHousingWindow = nil
@@ -1722,13 +1685,7 @@ class MainWindowController: PlayerWindowController {
       height: screen.frame.height - unusable,
     )
 
-    let useAnimation = {
-      // Animation causes lagging under the macOS Tahoe beta, so don't allow it for now.
-      guard #unavailable(macOS 26) else { return false }
-      return !Preference.bool(for: .disableAnimations)
-    }()
-
-    window.setFrame(frame, display: true, animate: useAnimation)
+    window.setFrame(frame, display: true, animate: false)
 
     if unusable > 0 {
       // Force black background in camera housing. Cannot extend the window frame
@@ -2921,7 +2878,9 @@ class MainWindowController: PlayerWindowController {
 extension MainWindowController: PIPViewControllerDelegate {
 
   func enterPIP() {
-    guard pipStatus != .inPIP else { return }
+    guard pipStatus == .notInPIP, !player.isInMiniPlayer else { return }
+    // The video view is about to move; a held view would be re-activated against the wrong parent.
+    releaseVideoAfterFullScreenAnimation()
     pipStatus = .inPIP
     liveText.clearAnalysis()
     showUI()

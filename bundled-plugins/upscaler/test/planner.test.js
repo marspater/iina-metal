@@ -154,6 +154,43 @@ test("playlist transition: 8-bit SDR -> 10-bit HDR turns deband off", () => {
   assert.equal(clip3.mpv.deband, "no");
 });
 
+test("bit depth is read from formats with no endian suffix", () => {
+  const depth = (pixelFormat) => planner.planUpscaling({
+    mode: "live-action",
+    video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat, gamma: "bt.1886" },
+  }).meta.bitDepth;
+  assert.deepEqual(["yuv420p10", "yuv422p10", "yuv420p12", "yuv420p16", "nv12", "yuv420p", "nv16"].map(depth), [10, 10, 12, 16, 8, 8, 8]);
+});
+
+const chain = (w, h, ow, oh, key) => planner.planUpscaling({
+  mode: "live-action",
+  hdScaler: key,
+  lowResScaler: key,
+  video: { width: w, height: h, viewportWidth: ow, viewportHeight: oh, pixelFormat: "yuv420p", gamma: "bt.1886" },
+});
+
+test("nnedi3-ravu: NNEDI3 doubles, CfL, then RAVU-Zoom finishes to the window", () => {
+  assert.deepEqual(chain(854, 480, 3420, 1924, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction", "ravu-zoom-ar-r3"]);
+  assert.deepEqual(chain(1280, 720, 3420, 1924, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction", "ravu-zoom-ar-r3"]);
+  assert.deepEqual(chain(1280, 720, 2560, 1440, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction"]);
+  assert.deepEqual(chain(1920, 1080, 3420, 1924, "nnedi3-ravu").shaders, ["CfL_Prediction", "ravu-zoom-ar-r3"]);
+  assert.equal(chain(1920, 1080, 3420, 1924, "nnedi3-ravu").mpv.sharpen, 0);
+});
+
+test("nnedi3-ravu is selectable for both tiers and today's defaults are unchanged", () => {
+  assert.ok(planner.VALID_HD_SCALERS.includes("nnedi3-ravu") && planner.VALID_LOWRES_SCALERS.includes("nnedi3-ravu"));
+  assert.deepEqual(chain(854, 480, 3420, 1924).shaders, ["nnedi3-nns64", "CfL_Prediction"]);
+  assert.deepEqual(chain(1920, 1080, 3420, 1924).shaders, ["ravu-zoom-ar-r3", "CfL_Prediction"]);
+  assert.equal(chain(854, 480, 3420, 1924, "nnedi3-ravu").shortNames[0], "NNEDI3-64");
+});
+
+test("a cropped 720p film takes the HD chain; small and portrait sizes stay low-res", () => {
+  assert.equal(chain(1280, 534, 2560, 1440).tier, "live-hd");
+  for (const [w, h] of [[854, 480], [720, 576], [1024, 576], [480, 854], [576, 720], [576, 1024]]) {
+    assert.equal(chain(w, h, 2560, 1440).tier, "live-lowres", `${w}x${h}`);
+  }
+});
+
 // 9. VR tier guard: when mpv360.glsl is present in glsl-shaders, no prescaler and nothing else
 test("VR bypass: mpv360.glsl in glsl-shaders suppresses all prescalers", () => {
   const plan = planner.planUpscaling({

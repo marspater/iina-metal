@@ -89,7 +89,7 @@ class PlaybackInfo {
 
   var isSeeking: Bool = false
 
-  var currentURL: URL? {
+  @Atomic var currentURL: URL? {
     didSet {
       guard currentURL == nil else { return }
       mpvMd5 = nil
@@ -107,7 +107,7 @@ class PlaybackInfo {
   var rotation: Int = 0
 
   var videoPosition: VideoTime?
-  var videoDuration: VideoTime?
+  @Atomic var videoDuration: VideoTime?
 
   var progress: Double {
     guard let progress = videoPosition / videoDuration else { return 0 }
@@ -264,8 +264,8 @@ class PlaybackInfo {
 
   func getMatchedSubs(_ file: String) -> [URL]? { $matchedSubs.withLock { $0[file] } }
 
-  var currentSubsInfo: [FileInfo] = []
-  var currentVideosInfo: [FileInfo] = []
+  @Atomic var currentSubsInfo: [FileInfo] = []
+  @Atomic var currentVideosInfo: [FileInfo] = []
 
   func calculateTotalDuration() -> Double? {
     $playlist.withLock { playlist in

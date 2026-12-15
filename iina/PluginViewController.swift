@@ -112,6 +112,8 @@ class PluginViewController: SidebarViewController {
         obj: tab.id
       )
     }
+    // The tab list changed, so the selected tab's tag may now index a different plugin or none.
+    switchToTab(allTabs.first { $0.name == currentTab.name } ?? .pluginPlaceholder)
   }
 
   override func updateTabActiveStatus() {
@@ -126,11 +128,11 @@ class PluginViewController: SidebarViewController {
   override func updateTabButtonSize() {
     // on macOS 26, window corner radius will be larger with a regular toolbar.
     // should use the normal (non-compact) height if the sidebar is on the leading side.
-    let largeLeadingHeight = if #available(macOS 26.0, *) { isLeading } else { false }
+    let largeLeadingHeight = isLeading
     let height: CGFloat = (isCompact && !largeLeadingHeight) ? 48 : 52
     tabButtonsHeightConstraint.constant = height
 
-    if #available(macOS 26.0, *), !isCompact {
+    if !isCompact {
       tabButtonsSegmentControl.controlSize = .extraLarge
     } else {
       tabButtonsSegmentControl.controlSize = .large

@@ -187,10 +187,12 @@
     };
   }
 
+  // mpv.command does not throw when mpv refuses a command, so the list itself says what happened.
   function removeOwnedShaders() {
     const remaining = [];
     for (const shaderPath of ownedShaderPaths) {
-      if (!safeMpvCommand("change-list", ["glsl-shaders", "remove", shaderPath])) {
+      const sent = safeMpvCommand("change-list", ["glsl-shaders", "remove", shaderPath]);
+      if (!sent || safeGetExistingShaders().includes(shaderPath)) {
         remaining.push(shaderPath);
       }
     }
@@ -217,9 +219,22 @@
 
   function restoreOriginalMpv() {
     if (originalMpv === null) return;
+    // mpv.set does not throw on a refusal, so the value read back says whether the write took. A key
+    // that did not restore stays in the snapshot: capturing it again would record our value as the user's.
+    const left = {};
     for (const key of Object.keys(originalMpv)) {
-      safeSetMpv(key, originalMpv[key]);
+      let restored = safeSetMpv(key, originalMpv[key]);
+      if (restored) {
+        try {
+          restored = String(mpv.getNative(key)) === String(originalMpv[key]);
+        } catch (e) {
+          // Not readable back; the write is taken as done.
+        }
+      }
+      if (!restored) left[key] = originalMpv[key];
     }
+    // Later changes of the user's own are not ours to undo on the next forced update.
+    originalMpv = Object.keys(left).length > 0 ? left : null;
   }
 
   function applyMpvOptions(opts) {
@@ -269,7 +284,9 @@
         mpv: plan.mpv,
       });
 
-      if (!showOSD && planSig === lastPlanSig) {
+      // A shader the user or a script cleared from the list leaves the signature unchanged.
+      const listed = safeGetExistingShaders();
+      if (!showOSD && planSig === lastPlanSig && ownedShaderPaths.every((p) => listed.includes(p))) {
         updateSidebar();
         return;
       }
@@ -279,6 +296,9 @@
         return;
       }
 
+      // A rebuild that fails part-way must not leave the old signature standing as "in place".
+      lastPlanSig = "";
+
       // List etiquette: remove ONLY our own previously appended shaders, then append ours.
       const removedAll = removeOwnedShaders();
       applyMpvOptions(plan.mpv);
@@ -287,7 +307,10 @@
       const attachedPaths = [];
       const activeNames = [];
       for (const entry of chain) {
-        if (safeMpvCommand("change-list", ["glsl-shaders", "append", entry.path])) {
+        if (
+          safeMpvCommand("change-list", ["glsl-shaders", "append", entry.path]) &&
+          safeGetExistingShaders().includes(entry.path)
+        ) {
           attachedPaths.push(entry.path);
           activeNames.push(entry.name);
         }
@@ -336,7 +359,12 @@
 
   function scheduleUpdate(force = false) {
     if (windowClosed) return;
-    if (force) lastPlanSig = "";
+    if (force) {
+      lastPlanSig = "";
+      // A new file or changed video params earns a fresh set of retries for the same plan.
+      failedPlanSig = "";
+      failedPlanCount = 0;
+    }
     if (updateTimer !== null) clearTimeout(updateTimer);
     updateTimer = setTimeout(() => {
       updateTimer = null;
@@ -410,6 +438,13 @@
     applyPlan(false);
   }
 
+  // The player is reused for the next file after its window closed; teardown ended the timers.
+  function reopenWindow() {
+    if (!windowClosed) return;
+    windowClosed = false;
+    if (prefTimer === null) prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+  }
+
   function initializePlugin() {
     lastPrefSig = prefSignature();
 
@@ -465,10 +500,12 @@
 
       // Re-evaluate on every file load and video parameter change (e.g. 8-bit SDR -> 10-bit HDR in a playlist).
       iinaEvent.on("iina.file-loaded", () => {
+        reopenWindow();
         state.bypassCompare = false;
         scheduleUpdate(true);
       });
       iinaEvent.on("iina.file-started", () => {
+        reopenWindow();
         state.bypassCompare = false;
         scheduleUpdate(true);
       });

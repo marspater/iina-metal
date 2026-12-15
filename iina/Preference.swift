@@ -361,9 +361,6 @@ struct Preference {
     /// Internal setting to allow disabling the new feature that shows cover artwork in the Now Playing module in case a serious
     /// problem is encountered.
     static let enableNowPlayingArtwork = Key("enableNowPlayingArtwork")
-
-    /// Workaround for AppKit defect where showWindow moves the window to a different screen (fixed as of macOS Tahoe).
-    static let enableWrongScreenWorkaround = Key("enableWrongScreenWorkaround")
   }
 
   // MARK: - Enums
@@ -1258,8 +1255,7 @@ struct Preference {
 
     .enableFFmpegImageDecoder: true,
     .enableHdrWorkaround: false,
-    .enableNowPlayingArtwork: true,
-    .enableWrongScreenWorkaround: true
+    .enableNowPlayingArtwork: true
   ]
 
 
@@ -1451,7 +1447,6 @@ struct Preference {
            .enableThumbnailForRemoteFiles,
            .enableThumbnailPreview,
            .enableToneMapping,
-           .enableWrongScreenWorkaround,
            .followGlobalSeekTypeWhenAdjustSlider,
            .fullScreenWhenOpen,
            .groupSimultaneousOpensInPlaylist,

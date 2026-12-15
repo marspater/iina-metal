@@ -5,6 +5,24 @@
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Unregister the build from Launch Services"
+               scriptText = "# Every build registers its product, so Open With lists IINA Metal once per build folder.&#10;# Drop the registration of what this build made; /Applications is never touched.&#10;case &quot;$TARGET_BUILD_DIR&quot; in /Applications|/Applications/*) exit 0 ;; esac&#10;app=&quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot;&#10;[ -d &quot;$app&quot; ] || exit 0&#10;lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister&#10;find &quot;$app&quot; -mindepth 1 \( -name &apos;*.appex&apos; -o -name &apos;*.app&apos; \) -prune -print 2&gt;/dev/null | while IFS= read -r bundle; do&#10;  &quot;$lsregister&quot; -u &quot;$bundle&quot; || true&#10;done&#10;&quot;$lsregister&quot; -u &quot;$app&quot; || true&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "84EB1ED51D2F51D3004FA5A1"
+                     BuildableName = "IINA Metal.app"
+                     BlueprintName = "iina"
+                     ReferencedContainer = "container:iina.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"

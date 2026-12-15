@@ -7,8 +7,11 @@
 #   scripts/install-release.sh --force               install a build that is not a Release build
 #
 # It refuses to install a bundle whose seal does not hold, and refuses to touch a copy that is
-# running. An existing installation is moved aside with a date rather than overwritten, so going back
-# is one `mv`. A second run with the same bundle changes nothing.
+# running. An existing installation is set aside only while the new copy goes in; once the new copy
+# is in place and its seal verifies, the old one is unregistered from Launch Services and put in the
+# Trash (never deleted), so no old copy stays in /Applications or in a backup folder. If the install
+# fails, the old copy is put back. If the Trash move fails, the script says where the old copy is and
+# still exits 0. A second run with the same bundle changes nothing.
 #
 # Exit status: 0 installed or already installed, 1 refused, 2 usage.
 
@@ -21,7 +24,7 @@ force=0
 name="IINA Metal.app"
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -106,13 +109,12 @@ if [[ -d "$target" ]]; then
     codesign -dvvv "$target" 2>&1 | sed -n '1,6p'
     exit 0
   fi
-  stamp="$(date +%Y%m%d-%H%M%S)"
-  backup="$destination/$name.backup-$stamp"
-  say "backup: moving the installed copy to $backup"
+  # A hidden name beside the target keeps the move on one volume; it only lives until the install ends.
+  backup="$destination/.$name.previous.$$"
+  say "aside:  moving the installed copy to $backup while the new one goes in"
   mv "$target" "$backup" || refuse "could not move the installed copy aside"
-  say "backup: $backup"
 else
-  say "backup: no installed copy to move"
+  say "aside:  no installed copy to move"
 fi
 
 # Copy under a temporary name and move it into place, so a failure part way through leaves the
@@ -140,6 +142,22 @@ if ! mv "$staging" "$target"; then
 fi
 
 say "install: $app -> $target"
+
+# The new copy is in place; the old one is no longer needed. Verify the seal of what was installed
+# before letting the old copy go.
+if [[ -d "${backup:-}" ]]; then
+  if ! codesign --verify --deep --strict "$target" 2>/dev/null; then
+    rm -rf "$target"
+    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
+    refuse "the installed copy does not verify; the previous install was put back"
+  fi
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$backup" > /dev/null 2>&1 || true
+  if /usr/bin/trash "$backup" > /dev/null 2>&1; then
+    say "old:    the previous copy is in the Trash"
+  else
+    say "old:    could not move the previous copy to the Trash; it is at $backup"
+  fi
+fi
 printf '\nidentity:\n'
 codesign -dvvv "$target" 2>&1 | sed -n '1,6p'
 printf '\nnext: quit any copy, then launch %s\n' "$target"

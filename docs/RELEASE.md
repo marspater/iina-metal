@@ -10,8 +10,9 @@ checkout that already builds.
 
 ## 1. Before the build
 
-- Xcode 27 on Apple silicon, arm64 only (`Configs/Fork.xcconfig` sets `ARCHS = arm64`), macOS 27
-  deployment target.
+- Xcode 27 on Apple silicon, arm64 only (`Configs/Fork.xcconfig` sets `ARCHS = arm64`), macOS 26.0
+  deployment target. The expected `codesign` and `vtool -show-build` output below was measured on a
+  27.0 target: `minos` now reads 26.0, and `Runtime Version` follows the SDK.
 - The dependency drop linked into the worktree: `deps/lib`, `deps/plugins`, `deps/executable`,
   `deps/vulkan`. Without them the link fails on `avutil` or the app has no Vulkan driver.
 - No lock is needed for `xcodebuild -showBuildSettings`; the build itself goes through
@@ -70,7 +71,7 @@ All four commands below are windowless and touch nothing but the bundle.
 # 1. what the signature is
 codesign -dvvv "build/DD/Build/Products/Release/IINA Metal.app"
 #    expect: Signature=adhoc, flags=0x10002(adhoc,runtime), TeamIdentifier=not set,
-#            Runtime Version=27.0.0, Sealed Resources version=2 rules=13 files=410
+#            Runtime Version=27.0.0 (the SDK's, not the deployment target), Sealed Resources version=2 rules=13 files=410
 
 # 2. the seal holds over every nested binary
 codesign --verify --deep --strict --verbose=2 "build/DD/Build/Products/Release/IINA Metal.app"
@@ -183,11 +184,12 @@ Either way it checks four things before it touches anything, stopping on any of 
 - no copy is running from the destination. Replacing a bundle under a live process is how an install
   looks fine until the next launch.
 
-An existing installation is **moved aside with a timestamp** rather than overwritten
-(`/Applications/IINA Metal.app.backup-<date>`), so going back is one `mv`. The new copy is written
-under a temporary name, re-verified there, and only then given the real name, so a failed copy leaves
-the previous install exactly where it was. A second run with the same bundle changes nothing: an
-identical copy is detected and no backup is made. The `codesign -dvvv` identity of what landed is
+An existing installation is **set aside only while the new copy goes in** (a hidden name beside the
+target) and no backup is kept. The new copy is written under a temporary name and re-verified there;
+once it is in place and `codesign --verify --deep --strict` passes, the old copy is unregistered and put
+in the Trash (never deleted). If the Trash move fails, the script says where the old copy is and exits 0.
+If the copy, the seal check or the final move fails, the old copy is put back and the script exits 1. A
+second run with the same bundle changes nothing. The `codesign -dvvv` identity of what landed is
 printed at the end.
 
 `--destination <dir>` points the whole procedure at a throwaway directory, which is how it is

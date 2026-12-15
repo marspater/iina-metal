@@ -27,10 +27,10 @@ By submitting a pull request,
 
 ## Contribution Workflow
 
-- Follow [README.md](README.md) to set up your environment, including [downloading the pre-compiled dylibs](README.md#using-the-pre-compiled-libraries).
-- Use the [latest public version of Xcode](https://itunes.apple.com/us/app/xcode/id497799835). Around June, a branch for the next macOS version may appear, but main development stays on `develop`.
+- Follow [README.md](README.md) to set up your environment, including the dependency drop ([docs/BUILD.md](docs/BUILD.md), sections 2 and 3). Upstream's pre-compiled dylibs do not work with this fork.
+- Use the [latest public version of Xcode](https://itunes.apple.com/us/app/xcode/id497799835). Around June, a branch for the next macOS version may appear, but main development stays on `develop` upstream. In this fork the default branch is `metal`: a pull request to the fork targets `metal`, not `develop`.
 - Test thoroughly, including any features that share code with your changes.
-- Rebase on top of `develop` before opening your PR to avoid merge conflicts.
+- Rebase on top of `develop` (upstream) or `metal` (this fork) before opening your PR to avoid merge conflicts.
 - Submit separate PRs for unrelated changes.
 - Only include files you intentionally changed. Watch for spurious diffs in:
   - `project.pbxproj` — may change if signed with a different developer account. Changes from adding/removing files are fine.
@@ -69,7 +69,7 @@ AI tools are permitted, but low-quality or pure AI-generated code will likely be
 - Add comments only when necessary.
 - In your Xcode settings, use 2-space indentation and remove trailing spaces automatically.
 - No fixed style guide, but we may request changes for consistency with surrounding code.
-- Do not add any tests.
+- Do not add any tests to a pull request for upstream IINA. This fork has its own suites (`test/`, `scripts/verify.sh`, the bundled-plugin tests), and a change here comes with one.
 
 ## Architecture
 

@@ -80,19 +80,8 @@ class GuideWindowController: NSWindowController {
     contentView.addSubview(bottomBar)
     bottomBar.padding(.bottom, .horizontal).spacing(.top, to: highlightsContainerView).size(height: 48)
 
-    let continueBtnCell = GuideWindowButtonCell(textCell: "")
-    continueBtnCell.setButtonType(.momentaryPushIn)
-    continueBtnCell.bezelStyle = .shadowlessSquare
-    continueBtnCell.isBordered = true
-    let continueBtn = NSButton()
-    continueBtn.translatesAutoresizingMaskIntoConstraints = false
-    continueBtn.cell = continueBtnCell
-    continueBtn.attributedTitle = NSAttributedString(
-      string: ui.localized("continue"),
-      attributes: [.foregroundColor: NSColor.white]
-    )
-    continueBtn.target = self
-    continueBtn.action = #selector(continueBtnAction(_:))
+    let continueBtn = ui.button("continue", target: self, action: #selector(continueBtnAction(_:)))
+    continueBtn.keyEquivalent = "\r"
     bottomBar.addSubview(continueBtn)
     continueBtn.size(width: 140, height: 32).center()
   }
@@ -104,6 +93,10 @@ class GuideWindowController: NSWindowController {
 
   private func loadHighlightsPage() {
     window?.title = NSLocalizedString("guide.highlights", comment: "Highlights")
+    // The window is reused: drop the last attempt's web view and failure state.
+    highlightsWebView?.removeFromSuperview()
+    highlightsLoadingFailedBox.isHidden = true
+    highlightsLoadingIndicator.isHidden = false
     let webView = WKWebView()
     highlightsWebView = webView
     webView.isHidden = true
@@ -155,29 +148,5 @@ extension GuideWindowController: WKNavigationDelegate {
     highlightsLoadingIndicator.stopAnimation(nil)
     highlightsLoadingIndicator.isHidden = true
     highlightsWebView?.isHidden = false
-  }
-}
-
-class GuideWindowButtonCell: NSButtonCell {
-  override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
-    NSGraphicsContext.saveGraphicsState()
-    let rectPath = NSBezierPath(
-      roundedRect: NSRect(x: 2, y: 2, width: frame.width - 4, height: frame.height - 4),
-      xRadius: 4, yRadius: 4
-    )
-
-    let shadow = NSShadow()
-    shadow.shadowOffset = NSSize(width: 0, height: 0)
-    shadow.shadowBlurRadius = 1
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-    shadow.set()
-
-    if isHighlighted {
-      NSColor.systemBlue.highlight(withLevel: 0.1)?.setFill()
-    } else {
-      NSColor.systemBlue.setFill()
-    }
-    rectPath.fill()
-    NSGraphicsContext.restoreGraphicsState()
   }
 }

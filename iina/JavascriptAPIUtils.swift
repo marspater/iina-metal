@@ -111,6 +111,7 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
           path = url.path(percentEncoded: false)
         } else {
           // assume it's a system command
+          path = "/usr/bin/env"
           args.insert(file, at: 0)
         }
       } else {
@@ -130,8 +131,8 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
 
       // If this binary belongs to the plugin but doesn't have exec permission, try fix it
       if !FileManager.default.isExecutableFile(atPath: path) && (
-        path.hasPrefix(self.pluginInstance.plugin.dataURL.path) ||
-        path.hasPrefix(self.pluginInstance.plugin.tmpURL.path)) {
+        isInsideFolder(URL(fileURLWithPath: path), root: self.pluginInstance.plugin.dataURL) ||
+        isInsideFolder(URL(fileURLWithPath: path), root: self.pluginInstance.plugin.tmpURL)) {
         do {
           try FileManager.default.setAttributes([.posixPermissions: NSNumber(integerLiteral: 0o755)], ofItemAtPath: path)
         } catch {
@@ -151,8 +152,6 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
       process.standardOutput = stdout
       process.standardError = stderr
 
-      var stdoutContent = ""
-      var stderrContent = ""
       var stdoutHook: JSValue?
       var stderrHook: JSValue?
       if let hookVal = stdoutHook_, hookVal.isObject {
@@ -162,29 +161,25 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
         stderrHook = hookVal
       }
 
-      // An empty read means EOF. The handlers are also cleared after the process
-      // exits, but that runs on pluginInstance.queue, which a long-running exec
-      // can block, and until then the handler would keep firing on a spinning CPU.
-      stdout.fileHandleForReading.readabilityHandler = { file in
-        let data = file.availableData
-        guard !data.isEmpty else {
-          file.readabilityHandler = nil
-          return
+      // Bytes are collected raw and decoded once at the end, so a character split across two reads
+      // is not lost. An empty read means EOF; the handler is cleared there so it does not spin.
+      // a semaphore, not a group: a group that is released with an open enter() crashes
+      let eof = DispatchSemaphore(value: 0)
+      let stdoutOutput = ExecOutput(), stderrOutput = ExecOutput()
+      func watch(_ pipe: Pipe, _ output: ExecOutput, _ hook: JSValue?) {
+        pipe.fileHandleForReading.readabilityHandler = { file in
+          let data = file.availableData
+          guard !data.isEmpty else {
+            file.readabilityHandler = nil
+            if let hook, let rest = output.finish() { hook.call(withArguments: [rest]) }
+            eof.signal()
+            return
+          }
+          if let text = output.append(data, forHook: hook != nil) { hook?.call(withArguments: [text]) }
         }
-        guard let output = String(data: data, encoding: .utf8) else { return }
-        stdoutContent += output
-        stdoutHook?.call(withArguments: [output])
       }
-      stderr.fileHandleForReading.readabilityHandler = { file in
-        let data = file.availableData
-        guard !data.isEmpty else {
-          file.readabilityHandler = nil
-          return
-        }
-        guard let output = String(data: data, encoding: .utf8) else { return }
-        stderrContent += output
-        stderrHook?.call(withArguments: [output])
-      }
+      watch(stdout, stdoutOutput, stdoutHook)
+      watch(stderr, stderrOutput, stderrHook)
       Logger.log("Executing \(path) \(args.joined(separator: " "))", subsystem: pluginInstance.subsystem)
       do {
         try process.run()
@@ -195,8 +190,13 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
 
       self.pluginInstance.queue.async {
         process.waitUntilExit()
+        // Wait for what is still in the pipes. A grandchild may hold a pipe open, so do not wait forever.
+        let deadline = DispatchTime.now() + 1
+        _ = eof.wait(timeout: deadline)
+        _ = eof.wait(timeout: deadline)
         stderr.fileHandleForReading.readabilityHandler = nil
         stdout.fileHandleForReading.readabilityHandler = nil
+        let (stdoutContent, stderrContent) = (stdoutOutput.text, stderrOutput.text)
         DispatchQueue.main.async {
           resolve.call(withArguments: [[
             "status": process.terminationStatus,
@@ -257,7 +257,8 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
       return false
     }
     let fileURL = URL(fileURLWithPath: path)
-    if isLocal {
+    // the plugin's own files may be opened without the permission
+    if isLocal || url.hasPrefix("@plugin/") {
       NSWorkspace.shared.open(fileURL)
       return true
     }
@@ -269,5 +270,43 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
 
   func preferredLocalizations() -> Any {
     return Bundle.main.preferredLocalizations
+  }
+}
+
+/// The output of one pipe of `utils.exec`, filled on the pipe's reader thread and read after it ends.
+private final class ExecOutput {
+  private let lock = NSLock()
+  private var all = Data()
+  private var pending = Data()
+
+  var text: String {
+    lock.lock()
+    defer { lock.unlock() }
+    return String(decoding: all, as: UTF8.self)
+  }
+
+  /// Stores `data`. For a hook, returns the text that is complete so far; an incomplete trailing
+  /// character is held back for the next chunk.
+  func append(_ data: Data, forHook: Bool) -> String? {
+    lock.lock()
+    defer { lock.unlock() }
+    all.append(data)
+    guard forHook else { return nil }
+    pending.append(data)
+    var end = pending.count
+    while end > 0, pending.count - end < 3, String(data: pending.prefix(end), encoding: .utf8) == nil {
+      end -= 1
+    }
+    let ready = String(data: pending.prefix(end), encoding: .utf8) == nil ? pending.count : end
+    defer { pending = Data(pending.dropFirst(ready)) }
+    return ready == 0 ? nil : String(decoding: pending.prefix(ready), as: UTF8.self)
+  }
+
+  /// The held-back bytes at EOF.
+  func finish() -> String? {
+    lock.lock()
+    defer { lock.unlock() }
+    defer { pending = Data() }
+    return pending.isEmpty ? nil : String(decoding: pending, as: UTF8.self)
   }
 }

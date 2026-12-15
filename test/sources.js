@@ -43,6 +43,9 @@ const TEXT_EXTENSIONS = new Set([
 /** Directories that hold code and configuration; `deps` is a binary drop and `test` holds the tests. */
 const ROOTS = ["iina", "OpenInIINA", "browser", "Configs", "iina-cli"];
 
+/** What `git archive` extracts: the scanned roots plus the command-line tool, which only plugin-install reads by name. */
+const ARCHIVE_PATHS = [...ROOTS, "iina-plugin"];
+
 const materialized = {};
 const temporary = [];
 
@@ -67,7 +70,7 @@ function rootFor(ref) {
   if (ref in materialized) return materialized[ref];
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iina-src-"));
-  const archive = spawnSync("git", ["-C", REPO, "archive", "--format=tar", ref, ...ROOTS, "iina.xcodeproj"], {
+  const archive = spawnSync("git", ["-C", REPO, "archive", "--format=tar", ref, ...ARCHIVE_PATHS, "iina.xcodeproj"], {
     maxBuffer: 1024 * 1024 * 1024,
   });
   if (archive.status !== 0) {

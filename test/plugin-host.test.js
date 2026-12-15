@@ -1,0 +1,51 @@
+"use strict";
+
+// The JavaScript host. Nothing here can run a JSContext without a built app, so each check reads the
+// source for the rule that fixed one defect and fails if that rule is gone.
+//
+//   node test/plugin-host.test.js
+
+const { ok, finish } = require("./harness");
+const sources = require("./sources");
+
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const read = (name) => src.read("iina/" + name) || "";
+const api = read("JavascriptAPI.swift");
+const file = read("JavascriptAPIFile.swift");
+const http = read("JavascriptAPIHttp.swift");
+const utils = read("JavascriptAPIUtils.swift");
+const poly = read("JavascriptPolyfill.swift");
+const ws = read("JavascriptAPIWebSocket.swift");
+const server = read("WebSocketServer.swift");
+const hub = read("JavascriptMessageHub.swift");
+const menuItem = read("JavascriptPluginMenuItem.swift");
+
+// P4: path containment
+ok("@plugin is not a private folder", !/"@plugin\/"\)[^]*?root\), true\)/.test(api), "@plugin returns local=true");
+ok("@plugin writes need the file system permission", /forWrite && !permitted\(to: \.accessFileSystem\)/.test(api));
+ok("containment resolves symlinks and needs a slash after the root", /func isInsideFolder[^]*resolvedPath[^]*"\/"/.test(api));
+ok("expandPath uses the containment helper", /isInsideFolder\(expanded, root: url\)/.test(api));
+for (const op of ["write", "trash", "delete", "move", "handle"]) {
+  const body = file.match(new RegExp("func " + op + "\\([^\\n]*\\{\\n[^]*?\\n  }\\n"));
+  ok("file." + op + " parses its path for writing", !!body && /forWrite: /.test(body[0]));
+}
+ok("http.download parses its destination for writing", /parsePath\(dest, forWrite: true\)/.test(http));
+
+// P8
+ok("require checks containment with the helper and uses the global entry for a global instance", /isInsideFolder\(requiredURL/.test(poly) && /isGlobal \? instance\.plugin\.globalEntryURL/.test(poly));
+ok("menu item reference is weak", /weak var nsMenuItem/.test(menuItem));
+ok("require falls back to the entry file", /currentFile \?\? \(instance\.isGlobal/.test(poly));
+ok("polyfill blocks do not capture self unowned", !/unowned self/.test(poly));
+ok("timers register at once on main and one-shots are dropped", /Thread\.isMainThread/.test(poly) && /!repeats[^]*removeValue/.test(poly));
+ok("ws server delegate is weak", /weak var delegate/.test(server) && /protocol WebSocketServerDelegate: AnyObject/.test(server));
+ok("ws controller stops its server on clean up", /override func cleanUp[^]*server\?\.stop\(\)/.test(ws));
+ok("ws setHandler replaces the previous handler", /if let previous = self\[keyPath: field\][^]*removeManagedReference\(previous/.test(ws));
+
+// P9
+ok("exec of a bare command goes through env", /path = "\/usr\/bin\/env"/.test(utils));
+ok("exec collects raw bytes and waits for the pipes", /DispatchSemaphore\(value: 0\)/.test(utils) && /eof\.wait/.test(utils) && !/DispatchGroup/.test(utils) && !/String\(data: data, encoding: \.utf8\) else \{ return \}/.test(utils));
+ok("http.download writes off main and rejects when the file cannot be written", /global\(qos[^]*?content\?\.write[^]*?failure =[^]*?main\.async[^]*?reject\.call\(withArguments: \[failure\]/.test(http));
+ok("http completions go back to main", (http.match(/DispatchQueue\.main\.async/g) || []).length >= 2);
+ok("message hub escapes names and payloads", /JSONEncoder\(\)\.encode\(string\)/.test(hub) && !/_emit\(`/.test(hub));
+
+finish("PLUGIN HOST CHECKS");

@@ -10,7 +10,7 @@ import Foundation
 import Network
 
 
-protocol WebSocketServerDelegate {
+protocol WebSocketServerDelegate: AnyObject {
   func stateUpdated(_ state: NWListener.State)
   func newConnection(_ conn: NWConnection, connID: String)
   func connection(_ conn: String, stateUpdated state: NWConnection.State)
@@ -20,7 +20,7 @@ protocol WebSocketServerDelegate {
 
 class WebSocketServer {
   let label: String
-  var delegate: WebSocketServerDelegate?
+  weak var delegate: WebSocketServerDelegate?
 
   var listener: NWListener
   var connections: [String: NWConnection] = [:]
@@ -55,14 +55,19 @@ class WebSocketServer {
   }
 
   func start() {
-    listener.newConnectionHandler = handleNewConnection(_:)
-    listener.stateUpdateHandler = handleStateUpdate(_:)
+    listener.newConnectionHandler = { [weak self] in self?.handleNewConnection($0) }
+    listener.stateUpdateHandler = { [weak self] in self?.handleStateUpdate($0) }
     // No error will be thrown here. If the port is in use, the server will fail immediately
     listener.start(queue: serverQueue)
   }
 
   func stop() {
     listener.cancel()
+    connections.values.forEach { $0.cancel() }
+  }
+
+  deinit {
+    stop()
   }
 
   private func handleNewConnection(_ connection: NWConnection) {
@@ -73,7 +78,8 @@ class WebSocketServer {
     connections[connID] = connection
     delegate?.newConnection(connection, connID: connID)
 
-    connection.stateUpdateHandler = { [unowned self] state in
+    connection.stateUpdateHandler = { [weak self] state in
+      guard let self else { return }
       Logger.log("Connection \(state) (\(connID))", subsystem: subsystem)
       self.delegate?.connection(connID, stateUpdated: state)
       switch state {
@@ -90,7 +96,8 @@ class WebSocketServer {
     connection.start(queue: serverQueue)
 
     func receive() {
-       connection.receiveMessage { [unowned self] (data, context, isComplete, error) in
+       connection.receiveMessage { [weak self] (data, context, isComplete, error) in
+        guard let self else { return }
         if let data, let context {
           // handle ping frames
           if let metadata = context.protocolMetadata as? [NWProtocolWebSocket.Metadata],

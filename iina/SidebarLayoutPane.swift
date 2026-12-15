@@ -45,40 +45,38 @@ class SidebarLayoutPane: SidebarScrollView {
       )
     )
 
-    if #available(macOS 26.0, *) {
-      themeSettingStack.addArrangedSubview(ui.vStack(
-        spacing: .sidebarItemSpacing,
+    themeSettingStack.addArrangedSubview(ui.vStack(
+      spacing: .sidebarItemSpacing,
+      ui.hStack(
+        ui.image("capsule.on.rectangle.liquid.glass", "liquid.glass", size: 20, config: .sidebarIconConfig),
+        ui.label("sidebar.liquid_glass"),
+        ui.flexibleSpace(),
+      ),
+      ui.vStack(
+        spacing: .liquidGlassSettingsSpacing,
         ui.hStack(
-          ui.image("capsule.on.rectangle.liquid.glass", "liquid.glass", size: 20, config: .sidebarIconConfig),
-          ui.label("sidebar.liquid_glass"),
+          ui.space(),
+          ui.image("osd", size: 16, config: .sidebarIconConfig),
+          ui.label("settings.$OnScreenDisplay", isSmall: true),
           ui.flexibleSpace(),
+          ui.toggleButton(bindTo: .useLiquidGlassOSD, size: .mini)
         ),
-        ui.vStack(
-          spacing: .liquidGlassSettingsSpacing,
-          ui.hStack(
-            ui.space(),
-            ui.image("osd", size: 16, config: .sidebarIconConfig),
-            ui.label("settings.$OnScreenDisplay", isSmall: true),
-            ui.flexibleSpace(),
-            ui.toggleButton(bindTo: .useLiquidGlassOSD, size: .mini)
-          ),
-          ui.hStack(
-            ui.space(),
-            ui.image("osc.floating", size: 16, config: .sidebarIconConfig),
-            ui.label("settings.$OnScreenController", isSmall: true),
-            ui.flexibleSpace(),
-            ui.toggleButton(bindTo: .useLiquidGlassOSC, size: .mini)
-          ),
-          ui.hStack(
-            ui.space(),
-            ui.image("sidebar.squares.trailing", size: 16, config: .sidebarIconConfig),
-            ui.label("sidebar.sidebar", isSmall: true),
-            ui.flexibleSpace(),
-            ui.toggleButton(bindTo: .useLiquidGlassSidebar, size: .mini)
-          ),
-        )
-      ))
-    }
+        ui.hStack(
+          ui.space(),
+          ui.image("osc.floating", size: 16, config: .sidebarIconConfig),
+          ui.label("settings.$OnScreenController", isSmall: true),
+          ui.flexibleSpace(),
+          ui.toggleButton(bindTo: .useLiquidGlassOSC, size: .mini)
+        ),
+        ui.hStack(
+          ui.space(),
+          ui.image("sidebar.squares.trailing", size: 16, config: .sidebarIconConfig),
+          ui.label("sidebar.sidebar", isSmall: true),
+          ui.flexibleSpace(),
+          ui.toggleButton(bindTo: .useLiquidGlassSidebar, size: .mini)
+        ),
+      )
+    ))
 
     stack.addArrangedSubview(Container(themeSettingStack) {
       $0.padding(.all(.sidebarContainerPadding))
@@ -260,12 +258,18 @@ fileprivate class SideBarButton: NSView {
     }
   }
 
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    effectiveAppearance.applyAppearanceFor {
+      layer?.borderColor = NSColor.sidebarContainerBorder.cgColor
+    }
+  }
+
   init(_ text: String, image: NSImage? = nil) {
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
     wantsLayer = true
     let background = CAGradientLayer()
-    background.borderColor = NSColor.sidebarContainerBorder.cgColor
     background.borderWidth = 1
     background.cornerRadius = 8
     background.colors = [

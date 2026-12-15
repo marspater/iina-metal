@@ -57,10 +57,11 @@
     <h3>Live-Action Prescalers</h3>
 
     <div class="row">
-      <label class="name" for="lowResScaler">Low-res (≤576p: 240p–576p)</label>
+      <label class="name" for="lowResScaler">Low-res (short side ≤576p, long side ≤1024)</label>
       <select id="lowResScaler">
         <option value="nnedi3-nns64">NNEDI3-64 (Recommended — edge-directed, avoids block sharpen)</option>
         <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Photographic direct-to-window)</option>
+        <option value="nnedi3-ravu">NNEDI3 + RAVU-Zoom (higher GPU load)</option>
       </select>
     </div>
 
@@ -70,6 +71,7 @@
         <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Recommended — photographic, scales to window)</option>
         <option value="FSRCNNX_x2_16">FSRCNNX x2 16-0-4-1 (Clean 720p–1080p CNN)</option>
         <option value="ravu-lite-ar-r4">RAVU-Lite-AR r4 (2× photographic prescaler)</option>
+        <option value="nnedi3-ravu">NNEDI3 + RAVU-Zoom (higher GPU load)</option>
       </select>
     </div>
 

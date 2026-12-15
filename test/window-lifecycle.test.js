@@ -1,0 +1,48 @@
+"use strict";
+
+// Window lifecycle guards: PiP, music mode, full-screen animation hold, background task count.
+// Nothing here can run without the app, so these are source-shape checks.
+//
+//   node test/window-lifecycle.test.js
+
+const { ok, skip, finish } = require("./harness");
+const sources = require("./sources");
+
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const win = src.read("iina/MainWindowController.swift");
+const core = src.read("iina/PlayerCore.swift");
+const info = src.read("iina/PlaybackInfo.swift");
+
+if (!win || !core || !info) {
+  skip("window lifecycle", "the sources are not readable at " + src.label);
+  finish("WINDOW LIFECYCLE CHECKS");
+}
+
+const body = (text, sig) => src.functionBody(text, sig) || "";
+const enterPIP = body(win, "func enterPIP(");
+const willClose = body(win, "func windowWillClose(");
+const mini = body(core, "func switchToMiniPlayer(");
+
+ok("enterPIP refuses .intermediate and the mini player", /guard pipStatus == \.notInPIP, !player\.isInMiniPlayer/.test(enterPIP));
+ok("enterPIP releases a held video view before moving it", /releaseVideoAfterFullScreenAnimation\(\)/.test(enterPIP));
+ok("switchToMiniPlayer refuses any PiP state", /guard mainWindow\.pipStatus == \.notInPIP/.test(mini));
+ok("switchToMiniPlayer releases a held video view before moving it",
+  mini.indexOf("releaseVideoAfterFullScreenAnimation()") > 0 &&
+  mini.indexOf("releaseVideoAfterFullScreenAnimation()") < mini.indexOf("videoView.removeFromSuperview()"));
+ok("windowWillClose clears isWindowHidden before exitPIP and releases the hold",
+  willClose.indexOf("isWindowHidden = false") > 0 &&
+  willClose.indexOf("isWindowHidden = false") < willClose.indexOf("exitPIP()") &&
+  /releaseVideoAfterFullScreenAnimation\(\)/.test(willClose));
+ok("windowWillClose leaves fsState alone", !/fsState\s*=/.test(willClose));
+ok("toolbar highlight ignores another window's notification",
+  (win.match(/guard notification\.object as\? MainWindowController === self else \{ return \}/g) || []).length === 2);
+ok("full screen is posted with the sender", !/name: \.iinaFullscreenChanged, object: nil/.test(win));
+ok("did-enter only calls mpv while the player is active",
+  /if player\.info\.state\.active \{\s*updateWindowParametersForMPV\(\)/.test(win));
+ok("background tasks are counted, not flagged",
+  /backgroundTaskCount \+= 1/.test(core) && /backgroundTaskCount -= 1/.test(core) && !/backgroundTaskInUse = (true|false)/.test(core));
+ok("cross-thread PlaybackInfo properties are atomic",
+  ["currentURL", "videoDuration", "currentSubsInfo", "currentVideosInfo"].every((n) => new RegExp("@Atomic var " + n + "\\b").test(info)));
+ok("thumbnail cache read is checked against the current file", /guard self\.info\.mpvMd5 == cacheName/.test(core));
+
+finish("WINDOW LIFECYCLE CHECKS");

@@ -5,8 +5,14 @@ afterwards that the resolution did not quietly delete one of the fork's own fixe
 
 ## The shape of `metal`
 
-`origin` is this fork, `upstream` is `iina/iina`. At the time of writing the merge base with
-`upstream/develop` is `c218acb1`, and `metal` carries 36 commits on top of it.
+`origin` is this fork. A fresh clone has no `upstream` remote; add it once:
+
+```console
+git remote add upstream https://github.com/iina/iina.git && git fetch upstream
+```
+
+At the time of writing the merge base with `upstream/develop` is `c218acb1`, and `metal` carries 61
+commits on top of it (`git rev-list --count c218acb1..metal`; the number only grows).
 
 Every lane landing is a **squash commit**, not a merge commit: the work of a branch arrives as one
 new commit on `metal` with a new sha, and the branch's own history is not in the tree. That has two
@@ -141,33 +147,34 @@ call that did something look identical in a conflict hunk.
 
 ## What the test suite proves
 
-`node test/run.js` runs nine suites that read the sources rather than the binary: the Vulkan bundle
+`node test/run.js` runs the suites in `test/run.js`, which read the sources rather than the binary: the Vulkan bundle
 and its manifest, driver selection, the app contracts, the screenshot format, the HDR target table, the
 shader lists, the plugin install and preference contracts, and the translation fallback. No build, no
 player and no lock. Exit codes are `0` all passed, `1` a check failed, `2` a suite could not finish.
 
 **Re-run it; never quote a count from this file.** A total is true for one tree on one day, and it
-moves whenever a lane teaches a suite to find something real. Measured on 2026-12-15 at
-`metal` 813a12eb, with a built bundle in the checkout:
+moves whenever a suite learns to find something real. The three invocations to know:
 
-| Invocation | Result that day |
+| Invocation | What it covers |
 |---|---|
-| `node test/run.js` | 154 passed, 1 skipped, all green |
-| `node test/run.js`, in a checkout with no `.build` | 147 passed, 2 skipped, all green |
-| `IINA_APP=<built>.app node test/run.js` | 169 passed, 0 skipped, all green |
+| `node test/run.js` | every suite; the bundle checks skip if there is no build in `.build` |
+| `node test/run.js`, in a checkout with no `.build` | the same, with the bundle checks and one more check skipped |
+| `IINA_APP=<built>.app node test/run.js` | the most it can cover; still read the skip count (below) |
 
-Two things in those rows are stable and worth understanding even though the totals are not.
+Two things about those rows are worth understanding.
 
 **A bundle in `.build` decides whether some checks exist.**
-`test/vulkan-bundle.test.js:127-140` looks for a product in `.build/Build/Products/{Debug,Release}`
+`test/vulkan-bundle.test.js` looks for a product in `.build/Build/Products/{Debug,Release}`
 under either product name, so a checkout that has never been built silently skips the bundle's checks
-and still prints a clean summary.
+and still prints a clean summary. The test also searches `build/` and Xcode's DerivedData, so a missing
+`.build` does not guarantee a skip: it may check an older bundle. Set `IINA_APP` to the product you mean.
 
 **One skip survives every case except the explicit one.** Even with a bundle in `.build`, the
 translation-fallback suite's bundle block skips, because it wants `IINA_APP` and not a guess
-(`test/i18n-fallback.test.js:84`). That is why the third row is the only one where nothing is hidden:
+(`test/i18n-fallback.test.js`). That is why the third row hides the least:
 `scripts/verify.sh` sets `IINA_APP` to `.build/Build/Products/Debug/IINA Metal.app` when that directory
-exists and prints a note when it does not (`scripts/verify.sh:122-128`). That is the run to do before a
+exists and prints a note when it does not (`scripts/verify.sh`). `IINA_APP` still does not prevent every skip: without `deps/vulkan` the drop checks skip, and the translation
+check skips without its tables or `swiftc`. Look at the skip count before accepting a run. That is the run to do before a
 merge, and the number it prints is the one to compare against the number you wrote down yourself.
 
 ### The two reds, and why they were red

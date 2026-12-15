@@ -545,18 +545,10 @@ fileprivate class SubStyleView: NSView {
   }
 
   private func createColorWell(_ keyPath: ReferenceWritableKeyPath<SubStyleView, NSColorWell?>, tag: Int) -> NSColorWell {
-    let colorWell = if #available(macOS 13.0, *) {
-      NSColorWell()
-    } else {
-      RoundedColorWell()
-    }
+    let colorWell = NSColorWell()
     colorWell.tag = tag
     colorWell.translatesAutoresizingMaskIntoConstraints = false
-    if #available(macOS 13.0, *) {
-      colorWell.colorWellStyle = .expanded
-    } else {
-      colorWell.size(width: 24)
-    }
+    colorWell.colorWellStyle = .expanded
     colorWell.size(height: 24)
     colorWell.target = self
     colorWell.action = #selector(colorAction)

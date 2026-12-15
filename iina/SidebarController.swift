@@ -384,6 +384,8 @@ class SidebarController: NSObject {
       // A new show may have started during the hide animation; only finalize if we still mean to hide.
       guard panel.animationState == .willHide else { return }
       panel.view.subviews.removeAll()
+      // Drop the stale reference: a later setStyle would re-parent a view that now lives elsewhere.
+      panel.view.content = nil
       panel.view.isHidden = true
       // When fading, the view stays in its visible position during the animation. Push it
       // off-screen now so AdditionalInfoView (anchored against the right sidebar) can align with

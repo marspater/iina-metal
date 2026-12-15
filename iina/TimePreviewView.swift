@@ -19,7 +19,7 @@ class TimePreviewView: TranslucentView {
     textField.usesSingleLineMode = false
     textField.alignment = .center
 
-    super.init(liquidGlassCornerRadius: 10, vevCornerRadius: 6, padding: (6, 6))
+    super.init(liquidGlassCornerRadius: 10, vevCornerRadius: 6, padding: (6, 6), isInteractive: false)
 
     let container = NSView()
     container.addSubview(textField)

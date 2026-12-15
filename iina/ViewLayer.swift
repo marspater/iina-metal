@@ -92,7 +92,10 @@ class ViewLayer: CAMetalLayer {
   }
 
   private func snapshotImage() -> NSImage? {
-    guard let videoView, let raw = videoView.player.mpv.rawScreenshot() else { return nil }
+    // This runs off the main thread, where uninit() destroys the mpv handle under the write lock.
+    guard let videoView, let raw = videoView.$isUninited.withReadLock({ isUninited in
+      isUninited ? nil : videoView.player.mpv.rawScreenshot()
+    }) else { return nil }
     guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
           let provider = CGDataProvider(data: Data(raw.pixels) as CFData) else { return nil }
     guard let cgImage = CGImage(

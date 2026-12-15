@@ -32,6 +32,11 @@ function createHost(options = {}) {
   // first N shader removals or appends fail so those paths are exercised.
   let failRemoves = options.failRemoves || 0;
   let failAppends = options.failAppends || 0;
+  const blockedSets = new Set();
+  // The app does not throw on a refused command; `silent` makes the stub behave like that.
+  const refuse = (message) => {
+    if (!options.silent) throw new Error(message);
+  };
 
   const properties = Object.assign(
     {
@@ -90,6 +95,7 @@ function createHost(options = {}) {
       throw new Error(`not available: ${prop}`);
     },
     set(prop, value) {
+      if (blockedSets.has(prop)) return true;
       if (prop === "glsl-shaders") throw new Error("the plugin must not set glsl-shaders directly");
       sets.push([prop, value]);
       properties[prop] = value;
@@ -102,13 +108,15 @@ function createHost(options = {}) {
         if (action === "append") {
           if (failAppends > 0) {
             failAppends -= 1;
-            throw new Error("change-list refused: mpv is busy");
+            refuse("change-list refused: mpv is busy");
+            return true;
           }
           properties["glsl-shaders"].push(value);
         } else if (action === "remove") {
           if (failRemoves > 0) {
             failRemoves -= 1;
-            throw new Error("change-list refused: mpv is busy");
+            refuse("change-list refused: mpv is busy");
+            return true;
           }
           properties["glsl-shaders"] = properties["glsl-shaders"].filter((entry) => entry !== value);
         } else throw new Error(`unexpected glsl-shaders action: ${action}`);
@@ -185,6 +193,13 @@ function createHost(options = {}) {
     properties,
     video,
     store,
+    blockSets(prop, blocked) {
+      if (blocked) blockedSets.add(prop);
+      else blockedSets.delete(prop);
+    },
+    failNextAppends(n) {
+      failAppends = n;
+    },
     start() {
       events["iina.window-loaded"]();
       events["sidebar:ready"]();
@@ -397,6 +412,29 @@ test("a chain mpv keeps refusing is retried a few times and then left alone", ()
   assert.equal(host.appended().length, attempts, "the refused chain stops re-running itself");
 });
 
+test("a restore write mpv ignores leaves the user's value in the snapshot for the next restore", () => {
+  const host = createHost();
+  host.start();
+  host.blockSets("sharpen", true);
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.flush();
+  assert.equal(host.properties.sharpen, 0, "the refused restore left the plugin's value in place");
+  host.blockSets("sharpen", false);
+  host.events["sidebar:setMode"]({ mode: "live-action" });
+  host.flush();
+  host.emit("iina.window-will-close");
+  assert.equal(host.properties.sharpen, 0.5);
+});
+
+test("a new file gets its own retries for a plan mpv refused for the previous one", () => {
+  const host = createHost({ failAppends: 100 });
+  host.start();
+  for (let i = 0; i < 6; i++) host.emit("iina.window-resized");
+  const attempts = host.appended().length;
+  host.emit("iina.file-started");
+  assert.ok(host.appended().length > attempts, "the new file retries the chain");
+});
+
 test("an option a later plan introduces is still handed back on unload", () => {
   // The first capture only knew the keys the first plan named. An HDR source asks for no deband, so
   // its plan never names the deband keys; the 8-bit clip after it does, and those values were then
@@ -432,6 +470,69 @@ test("an option a later plan introduces is still handed back on unload", () => {
     Object.fromEntries(Object.keys(deband).map((key) => [key, host.properties[key]])),
     deband
   );
+});
+
+test("a silently refused append is retried and never reported as active", () => {
+  const host = createHost({ failAppends: 1, silent: true });
+  host.start();
+  const reports = host.sidebarMessages.filter(([n]) => n === "update").map(([, m]) => Array.from(m.activeNames));
+  assert.deepEqual(reports[0], ["CfL Chroma"]);
+  assert.equal(host.properties["glsl-shaders"].length, 2);
+  assert.deepEqual(reports[reports.length - 1], ["RAVU-Zoom-AR r3", "CfL Chroma"]);
+});
+
+test("a silently refused removal keeps the shader owned", () => {
+  const host = createHost({ failRemoves: 2, silent: true });
+  host.start();
+  const ours = host.appended();
+  host.events["sidebar:toggleCompare"]();
+  host.flush();
+  host.events["sidebar:toggleCompare"]();
+  host.flush();
+  assert.equal(host.properties["glsl-shaders"].length, ours.length, "no duplicate entries");
+});
+
+test("a chain cleared from the list is put back on the next update", () => {
+  const host = createHost();
+  host.start();
+  const ours = host.properties["glsl-shaders"].slice();
+  host.properties["glsl-shaders"] = [];
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], ours);
+});
+
+test("a rebuild whose appends are all refused is retried by the next ordinary update", () => {
+  const host = createHost({ silent: true });
+  host.start();
+  const ours = host.properties["glsl-shaders"].slice();
+  host.properties["glsl-shaders"] = [];
+  host.failNextAppends(2);
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], ours);
+});
+
+test("the shaders come back when the reused player starts another file after its window closed", () => {
+  const host = createHost();
+  host.start();
+  host.emit("iina.window-will-close");
+  assert.deepEqual(host.properties["glsl-shaders"], []);
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], [], "late events stay blocked while closed");
+  host.emit("iina.file-started");
+  assert.equal(host.properties["glsl-shaders"].length, 2);
+});
+
+test("a scaler the user changes after switching Off survives the next file", () => {
+  const host = createHost();
+  host.start();
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.flush();
+  host.properties.dscale = "lanczos";
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.flush();
+  assert.equal(host.properties.dscale, "lanczos");
 });
 
 test("switching to a manual mode applies that mode's chain", () => {

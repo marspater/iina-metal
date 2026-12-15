@@ -4,6 +4,10 @@ The half of the §9 acceptance matrix that can be run without a player, recorded
 **6944e045** ("Prove each shader in the passes the renderer reports"), with the built bundle that commit
 produced (`io.github.marspater.iina-metal.build.commit = 6944e045fa32…`, Debug, built 08:50Z).
 
+> Note, 2026-12-15, added after the audit: everything below is as of `6944e045`. The gate's row count has
+> changed since, and the deprecation log named below is outside the repository, so it cannot be
+> reproduced from a checkout.
+
 `scripts/verify.sh` exited **0** with **25 passed, 0 failed**. Rows that need a window, a player, the
 panel or the battery are listed as WINDOW-NEEDED with the apparatus each one requires, so the remaining
 acceptance work is a list of sessions rather than a guess.

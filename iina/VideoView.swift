@@ -320,7 +320,7 @@ extension VideoView {
     let hdrVideo = isHDRVideo()
     let edrEnabled: Bool?
     if hdrVideo, player.info.hdrEnabled, let screen,
-       headroomAllowsHDR(on: screen, allowResume: allowResumeAfterSuspend) {
+       headroomAllowsHDR(on: screen) {
       edrEnabled = requestEdrMode()
       setToneMappingForHDR()
     } else {
@@ -332,7 +332,7 @@ extension VideoView {
         }
       }
       edrEnabled = false
-      setToneMappingForSDR()
+      setToneMappingForSDR(keepTargetPeak: hdrVideo)
     }
     // The sidebar's HDR switch reports whether this file could be shown in HDR here, not whether it
     // is right now: the switch has to stay reachable to turn HDR back on once it is off, and while
@@ -408,10 +408,11 @@ extension VideoView {
   ///
   /// macOS lowers the live headroom as the panel's brightness rises and restores it when the
   /// brightness drops, so the decision has to follow the live value rather than the potential one.
-  /// The return needs a little more headroom than the drop does, otherwise a display that sits on
-  /// the threshold flaps. Whether HDR is engaged is read from the target transfer mpv is using,
+  /// Whether HDR is engaged is read from the target transfer mpv is using,
   /// because an extension cannot add a stored property to the view.
-  private func headroomAllowsHDR(on screen: NSScreen, allowResume: Bool) -> Bool {
+  private func headroomAllowsHDR(on screen: NSScreen) -> Bool {
+    // A display that cannot show extended range at all never gets the HDR target.
+    guard screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0 else { return false }
     let live = screen.maximumExtendedDynamicRangeColorComponentValue
     let engaged = hdrTargetEngaged()
     if engaged {
@@ -434,16 +435,10 @@ extension VideoView {
       }
       return allowed
     }
-    guard suspendedForHeadroom else { return true }
-    guard allowResume else { return false }
     // macOS reports no headroom at all while nothing asks for extended range, so this panel cannot
-    // tell HDR to come back on its own: the resume happens on the next explicit trigger, or as soon
-    // as another app puts the display back into extended range.
-    if live > VideoView.headroomResumeThreshold {
-      suspendedForHeadroom = false
-      return true
-    }
-    return false
+    // tell HDR to come back on its own: a suspension ends only on the next explicit trigger, which
+    // clears the flag before asking.
+    return !suspendedForHeadroom
   }
 
   /// The HDR transfer the frames reaching the renderer carry.
@@ -461,9 +456,6 @@ extension VideoView {
     let target = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
     return target == "pq" || target == "hlg"
   }
-
-  /// Live headroom that brings HDR back after it dropped out at 1.0.
-  private static let headroomResumeThreshold: Double = 1.05
 
   /// How long macOS gets to grant headroom after the HDR target is engaged, or after the window
   /// comes back into view, before a live reading of 1.0 counts as no headroom.
@@ -510,12 +502,17 @@ extension VideoView {
     guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
           let screen = window?.screen else { return }
     let wantsHDR = isHDRVideo() && player.info.hdrEnabled &&
-      headroomAllowsHDR(on: screen, allowResume: false)
+      headroomAllowsHDR(on: screen)
     let hasHDR = hdrTargetEngaged()
     let transferStale = wantsHDR && hasHDR &&
       hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
     if wantsHDR != hasHDR || transferStale {
       applyEdrDecision(allowResumeAfterSuspend: false)
+    } else if wantsHDR && screen.maximumExtendedDynamicRangeColorComponentValue > 1.0 {
+      // The headroom macOS grants moves with the panel's brightness, and the target peak follows it
+      // once it has moved past the hysteresis.
+      let previousPeak = lastDisplayPeak
+      if displayPeakLuminance() != previousPeak { setToneMappingForHDR() }
     }
   }
 
@@ -596,8 +593,9 @@ extension VideoView {
   /// - [target-peak](https://mpv.io/manual/stable/#options-target-peak)
   /// - [tone-mapping](https://mpv.io/manual/stable/#options-tone-mapping)
   ///
-  /// Otherwise these options will be set to their default values.
-  private func setToneMappingForSDR() {
+  /// The user's fixed target peak is kept when `keepTargetPeak` is set, for an HDR file that ends here
+  /// because the display has no headroom. Otherwise these options will be set to their default values.
+  private func setToneMappingForSDR(keepTargetPeak: Bool) {
     guard let mpv = player.mpv else { return }
     // Back to the defaults, so the driver negotiates the target on its own.
     mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, false)
@@ -610,8 +608,11 @@ extension VideoView {
       mpv.setStringToDefault(MPVOption.GPURendererOptions.toneMappingParam)
       return
     }
-    logHDR("Will enable tone mapping: target-peak=auto algorithm=auto param=default")
-    mpv.setString(MPVOption.GPURendererOptions.targetPeak, "auto")
+    // The user's fixed peak holds on a display that cannot show extended range too.
+    let targetPeak = keepTargetPeak && Preference.bool(for: .enableToneMappingTargetPeakOverride)
+      ? String(Preference.integer(for: .toneMappingTargetPeakOverride)) : "auto"
+    logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=auto param=default")
+    mpv.setString(MPVOption.GPURendererOptions.targetPeak, targetPeak)
     mpv.setString(MPVOption.GPURendererOptions.toneMapping, "auto")
     mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, "default")
   }

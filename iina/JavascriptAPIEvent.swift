@@ -51,7 +51,7 @@ class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
     addedListeners.forEach { (id, name) in
-      player!.events.removeListener(id, for: name)
+      player?.events.removeListener(id, for: name)
     }
     addedListeners.removeAll()
   }

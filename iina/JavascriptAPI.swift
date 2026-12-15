@@ -86,13 +86,18 @@ class JavascriptAPI: NSObject {
   ///   - path: the path to be expanded
   ///   - forceLocalPath: whether the path must be a file system path
   /// - Returns: `local`: whether the path is inside the plugin's private folder
-  func parsePath(_ path: String, forceLocalPath: Bool = true) -> (path: String?, local: Bool) {
+  func parsePath(_ path: String, forceLocalPath: Bool = true, forWrite: Bool = false) -> (path: String?, local: Bool) {
     if path.hasPrefix("@tmp/") {
       return (expandPath(path, byReplacing: "tmp", with: pluginInstance.plugin.tmpURL), true)
     } else if path.hasPrefix("@data/") {
       return (expandPath(path, byReplacing: "data", with: pluginInstance.plugin.dataURL), true)
     } else if path.hasPrefix("@plugin/") {
-      return (expandPath(path, byReplacing: "plugin", with: pluginInstance.plugin.root), true)
+      // The plugin's own files are readable by anyone, but changing them needs the file system permission.
+      if forWrite && !permitted(to: .accessFileSystem) {
+        throwError(withMessage: "Writing to @plugin requires the permission \"\(JavascriptPlugin.Permission.accessFileSystem.rawValue)\" in its Info.json.")
+        return (nil, false)
+      }
+      return (expandPath(path, byReplacing: "plugin", with: pluginInstance.plugin.root), false)
     }
 
     let trackType: MPVTrack.TrackType? =
@@ -125,8 +130,8 @@ class JavascriptAPI: NSObject {
       }
       return (
         absPath,
-        absPath.hasPrefix(pluginInstance.plugin.dataURL.path) ||
-        absPath.hasPrefix(pluginInstance.plugin.tmpURL.path)
+        isInsideFolder(URL(fileURLWithPath: absPath), root: pluginInstance.plugin.dataURL) ||
+        isInsideFolder(URL(fileURLWithPath: absPath), root: pluginInstance.plugin.tmpURL)
       )
     } ?? (nil, false)
   }
@@ -151,7 +156,7 @@ class JavascriptAPI: NSObject {
     let remaining = String(path.suffix(from: path.index(path.startIndex, offsetBy: symbol.count + 2)))
     let expanded = url.appendingPathComponent(remaining).standardized
     if validate {
-      guard expanded.path.hasPrefix(url.path) else {
+      guard isInsideFolder(expanded, root: url) else {
         throwError(withMessage: "The path does not locate inside the @\(symbol) directory: \"\(path)\"")
         return nil
       }
@@ -160,6 +165,25 @@ class JavascriptAPI: NSObject {
   }
 }
 
+
+/// Resolves symlinks in `url`. A path that does not exist yet is resolved through its nearest existing parent.
+private func resolvedPath(_ url: URL) -> String {
+  var existing = url.standardized
+  var rest: [String] = []
+  // attributesOfItem does not follow symlinks, so a dangling link counts as existing and is resolved.
+  while existing.path != "/", (try? FileManager.default.attributesOfItem(atPath: existing.path)) == nil {
+    rest.insert(existing.lastPathComponent, at: 0)
+    existing.deleteLastPathComponent()
+  }
+  return rest.reduce(existing.resolvingSymlinksInPath()) { $0.appendingPathComponent($1) }.path
+}
+
+/// Whether `url` is `root` or lies inside it, after resolving symlinks on both sides.
+func isInsideFolder(_ url: URL, root: URL) -> Bool {
+  let base = resolvedPath(root)
+  let path = resolvedPath(url)
+  return path == base || path.hasPrefix(base.hasSuffix("/") ? base : base + "/")
+}
 
 func createUInt8Array(fromData data: Data) -> JSValue? {
   let context = JSContext.current()!

@@ -29,7 +29,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
 
   func createServer(_ options: [String : Any]) {
     if let previousServer = server {
-      previousServer.listener.cancel()
+      previousServer.stop()
       self.server = nil
     }
     guard let port = options["port"] as? UInt16 else {
@@ -45,6 +45,11 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
     }
     server?.delegate = self
     return
+  }
+
+  override func cleanUp(_ instance: JavascriptPluginInstance) {
+    server?.stop()
+    server = nil
   }
 
   func startServer() {
@@ -76,12 +81,12 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
   }
 
   private func setHandler(_ handler: JSValue, field: ReferenceWritableKeyPath<JavascriptAPIWebSocketController, JSManagedValue?>) {
-    func removePreviousHandler() {
+    // a new handler replaces the previous one; null or undefined only removes it
+    if let previous = self[keyPath: field] {
+      JSContext.current()!.virtualMachine.removeManagedReference(previous, withOwner: self)
       self[keyPath: field] = nil
-      JSContext.current()!.virtualMachine.removeManagedReference(self[keyPath: field], withOwner: self)
     }
-    if handler.isNull || handler.isUndefined || self[keyPath: field] != nil {
-      removePreviousHandler()
+    if handler.isNull || handler.isUndefined {
       return
     }
     guard handler.isObject else {

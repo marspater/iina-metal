@@ -218,6 +218,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   // MARK: - App Delegate
 
+  /// Replaces an installed copy of a bundled plugin with a newer bundled one. The old copy goes to the
+  /// Trash only after the new copy has unpacked and loaded, and comes back if the move into place fails.
+  /// Returns `false` only when something failed.
+  private static func upgradeDefaultPlugin(_ installed: JavascriptPlugin, from url: URL, version: String) -> Bool {
+    // A development plugin is loaded through a symlink (isExternal), and a copy that is the same version or newer is left alone.
+    guard !installed.isExternal,
+          installed.version.compare(version, options: .numeric) == .orderedAscending else { return true }
+    do {
+      let new = try JavascriptPlugin.create(fromPackageURL: url)
+      var trashed: NSURL?
+      do {
+        try FileManager.default.trashItem(at: installed.root, resultingItemURL: &trashed)
+      } catch {
+        new.remove()
+        throw error
+      }
+      guard new.normalizePath(), let pos = JavascriptPlugin.plugins.firstIndex(of: installed) else {
+        new.remove()
+        do {
+          if let trashed { try FileManager.default.moveItem(at: trashed as URL, to: installed.root) }
+        } catch {
+          // The old copy is gone: forget it, so the next launch installs the bundled copy again.
+          Logger.log("Cannot restore \(installed.identifier) from the Trash: \(error.localizedDescription)", level: .error)
+          installed.remove()
+          UserDefaults.standard.removeObject(forKey: JavascriptPlugin.installedDefaultPluginKey + installed.identifier)
+        }
+        return false
+      }
+      JavascriptPlugin.plugins[pos] = new
+      Logger.log("Updated \(new.identifier) from \(installed.version) to \(version)")
+      return true
+    } catch {
+      Logger.log("Cannot update \(installed.identifier): \(error.localizedDescription)", level: .error)
+      return false
+    }
+  }
+
   func applicationWillFinishLaunching(_ notification: Notification) {
     // Must setup preferences before logging so log level is set correctly.
     registerUserDefaultValues()
@@ -292,7 +329,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
        FileManager.default.fileExists(atPath: pluginPath),
        let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) {
       let packages = contents.filter { $0.hasSuffix(".iinaplgz") }.sorted()
-      let signature = packages.joined(separator: "\n")
+      let infos = packages.map { JavascriptPlugin.info(ofPackageAt: URL(fileURLWithPath: pluginPath.appending("/\($0)"))) }
+      // The versions are part of the signature, so a fixed bundled plugin is looked at again.
+      let signature = zip(packages, infos).map { "\($0) \($1?.version ?? "")" }.joined(separator: "\n")
       // A build can bundle a plugin that did not exist when the app first ran, so the install cannot
       // be a first-run step: the copy in the build that predates the plugin never looks at it. Each
       // plugin records whether this installation has installed it and whether the user removed it,
@@ -300,28 +339,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       if !packages.isEmpty,
          signature != UserDefaults.standard.string(forKey: Self.defaultPluginsSignatureKey) {
         var hasError = false
-        for package in packages {
+        for (package, info) in zip(packages, infos) {
           let url = URL(fileURLWithPath: pluginPath.appending("/\(package)"))
-          guard let identifier = JavascriptPlugin.identifier(ofPackageAt: url) else {
+          guard let info else {
             hasError = true
             Logger.log("Cannot read the identifier of the bundled plugin \(package)", level: .error)
+            continue
+          }
+          let identifier = info.identifier
+          if UserDefaults.standard.bool(forKey: JavascriptPlugin.removedDefaultPluginKey + identifier) {
+            Logger.log("Skipped \(identifier), removed by the user")
+            continue
+          }
+          if let installed = JavascriptPlugin.plugins.first(where: { $0.identifier == identifier }) {
+            if !Self.upgradeDefaultPlugin(installed, from: url, version: info.version) { hasError = true }
             continue
           }
           if UserDefaults.standard.bool(forKey: JavascriptPlugin.installedDefaultPluginKey + identifier) {
             continue
           }
-          if UserDefaults.standard.bool(forKey: JavascriptPlugin.removedDefaultPluginKey + identifier) {
-            Logger.log("Skipped \(identifier), removed by the user")
-            continue
-          }
           do {
             let plugin = try JavascriptPlugin.create(fromPackageURL: url)
-            if JavascriptPlugin.plugins.contains(where: { $0.identifier == plugin.identifier }) {
-              Logger.log("Skipped \(plugin.identifier), already installed")
-              UserDefaults.standard.set(true, forKey: JavascriptPlugin.installedDefaultPluginKey + plugin.identifier)
+            guard plugin.normalizePath() else {
+              plugin.remove()
+              hasError = true
               continue
             }
-            plugin.normalizePath()
             JavascriptPlugin.plugins.append(plugin)
             plugin.enabled = true
             UserDefaults.standard.set(true, forKey: JavascriptPlugin.installedDefaultPluginKey + plugin.identifier)
@@ -912,7 +955,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     if host == "open" || host == "weblink" {
       // open a file or link
       guard let queries = parsed.queryItems else { return }
-      let queryDict = [String: String](uniqueKeysWithValues: queries.map { ($0.name, $0.value ?? "") })
+      let queryDict = [String: String](queries.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, last in last })
 
       // url
       guard let urlValue = queryDict["url"], !urlValue.isEmpty else {

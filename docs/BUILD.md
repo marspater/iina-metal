@@ -1,7 +1,7 @@
 # Building from a clean checkout
 
 This is the path from a fresh clone to a running app on a Mac that has never built it. It assumes
-macOS 27 on Apple silicon with Xcode 27 installed. Nothing here needs Homebrew, Docker or a
+Apple silicon and Xcode 27. The app needs macOS 26.0 or later; macOS 26 is a supported target that nobody has run yet. Nothing here needs Homebrew, Docker or a
 Vulkan SDK.
 
 ## 1. What has to be on disk
@@ -59,7 +59,7 @@ records:
 USE_CCACHE=1 ./build.sh arm64
 ```
 
-It is opt-in per run (`buildscripts/common.sh:16-19`), it needs `ccache` on `PATH`, and a cache miss
+It is opt-in per run (`buildscripts/common.sh` in the deps repo, the `USE_CCACHE` block), it needs `ccache` on `PATH`, and a cache miss
 compiles exactly as before. **The Xcode build of the app does not use ccache at all** — nothing in
 `iina.xcodeproj` or `Configs/` mentions it — so this only speeds up rebuilding the libraries.
 
@@ -106,8 +106,11 @@ as above or a real copy — a bundle built from per-file links there cannot be s
 `deps/vulkan` is the one people forget. It decides whether the app has a driver at all, and a build
 without it stops in **Bundle Metal Deps** with an error that names the directory, rather than producing
 an app that launches and fails with `VK_ERROR_INCOMPATIBLE_DRIVER` — which reads like a driver fault
-and is not one. The README's first troubleshooting entry has the exact lines. `scripts/lock.sh`, the build and bench lock, is committed with the tree, so a worktree has it and
-nothing has to be copied in.
+and is not one. The README's first troubleshooting entry has the exact lines.
+
+`scripts/lock.sh`, the build and bench lock, is committed with the tree, so a worktree has it and
+nothing has to be copied in. Wrap a build in it as
+`scripts/lock.sh --prio 2 build xcodebuild ...` when several builds share the Mac; a plain `xcodebuild` works too.
 
 ## 4. Building
 
@@ -120,22 +123,22 @@ Three build phases do work you would otherwise do by hand:
 
 - **Pack Plugins** — runs `scripts/pack-plugins.sh`, which packs each directory under
   `bundled-plugins/` that holds an `Info.json` into `deps/plugins/<identifier>.iinaplgz`
-  (`scripts/pack-plugins.sh:1-25`), before the phase below copies the archives into
+  (`scripts/pack-plugins.sh`), before the phase below copies the archives into
   `Contents/Resources/plugins` and they install on first run (see [`PLUGINS.md`](PLUGINS.md))
-  (`iina.xcodeproj/project.pbxproj:2231-2252`).
+  (`iina.xcodeproj/project.pbxproj`).
 - **Copy Default Plugins** — copies every `deps/plugins/*.iinaplgz` into
-  `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj:2191-2209`).
+  `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj`).
 - **Bundle Metal Deps** — copies every `deps/lib/*.dylib` into `Contents/Frameworks`, ad-hoc signs
   each one, and copies `deps/vulkan` to `Contents/Resources/vulkan`
-  (`iina.xcodeproj/project.pbxproj:2210-2230`).
+  (`iina.xcodeproj/project.pbxproj`).
 
 The last two fail the build rather than warning when their drop is missing or empty, so a bundle
 that cannot select its driver or carries no default plugins is not something you can build by
 accident.
 
-The product is **IINA Metal**, `io.github.marspater.iina-metal` (`Configs/Fork.xcconfig:1-4`),
-`arm64` only, deployment target 27.0, signed ad hoc with the hardened runtime
-(`Configs/Fork.xcconfig:6-15`). A copy on another Mac needs `com.apple.quarantine` cleared first.
+The product is **IINA Metal**, `io.github.marspater.iina-metal` (`Configs/Fork.xcconfig`),
+`arm64` only, deployment target 26.0 (`MACOSX_DEPLOYMENT_TARGET`), signed ad hoc with the hardened runtime
+(`Configs/Fork.xcconfig`). A copy on another Mac needs `com.apple.quarantine` cleared first.
 
 ### A rebuilt bundle and `codesign --verify --deep --strict`
 
@@ -173,12 +176,12 @@ The third check should print `KosmicKrisp` and `Mesa 26.3.2`. mpv's property
 `current-gpu-context` should read `maclayer` at the same time. If `Driver name` says MoltenVK, or
 nothing at all, `VK_DRIVER_FILES` is pointing somewhere else: either the app fell back to a manifest
 it found on the system, or `IINA_VK_DRIVER_FILES` is set in the environment that launched it
-(`iina/AppDelegate.swift:201`).
+(`selectVulkanDriver` in `iina/AppDelegate.swift`).
 
 ## 6. First run
 
 At every launch the app looks at the packages in `Contents/Resources/plugins` and installs the ones
-this installation has not installed yet (`iina/AppDelegate.swift:291-341`). It is deliberately not a
+this installation has not installed yet (`iina/AppDelegate.swift`, `upgradeDefaultPlugin` and the default-plugin install). It is deliberately not a
 first-run step: a build can bundle a plugin that did not exist when the app first ran, so the install
 is keyed on the set of bundled packages (`DefaultPluginsSignature`) and on a per-plugin record of
 whether it was installed or removed by the user. The practical consequences are the ones you want — a
@@ -190,7 +193,9 @@ Each run then writes its own directory under `~/Library/Logs/io.github.marspater
 
 ## What I have not verified
 
-- A build on any Mac other than this M5 MacBook Air, and on any macOS version other than 27.
-- A drop built from scratch on this machine recently: I have used the same one throughout.
-- The ccache path: I have read it in `buildscripts/common.sh:16-19` and never run a dependency build
+- A build on any Mac other than this M5 MacBook Air, and a run on any macOS version other than 27.
+  The 26.0 deployment target builds, but the macOS 26 CI job is skipped until `IINA_METAL_DEPS_URL` is set, and the app has not been run on 26.
+- A drop built from scratch on this machine recently: the drop was rebuilt once after the first
+  release, and only that one has been used since.
+- The ccache path: I have read it in `buildscripts/common.sh` in the deps repo and never run a dependency build
   with `USE_CCACHE=1`, so I cannot tell you the hit rate or that it never changes a binary.

@@ -160,7 +160,7 @@ class PrefOSCToolbarCurrentItemsView: NSStackView, NSDraggingSource {
   func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
     guard let window else { return }
     let windowPoint = window.convertFromScreen(NSRect(origin: screenPoint, size: .zero)).origin
-    let inView = frame.contains(windowPoint)
+    let inView = bounds.contains(convert(windowPoint, from: nil))
     session.animatesToStartingPositionsOnCancelOrFail = inView
     // The disappearing item cursor is what makes the system poof a button dropped outside the sheet.
     (inView ? NSCursor.arrow : NSCursor.disappearingItem).set()

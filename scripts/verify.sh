@@ -32,8 +32,24 @@ usage: scripts/verify.sh [options]
   --app <path>        the .app to gate (default: .build/Build/Products/Debug/IINA Metal.app)
   --build-log <file>  count the deprecation warnings in this xcodebuild log
   --source-only       skip the checks that need a built bundle
+  --check-pl <libmpv> <libplacebo>
+                      print the _pl_* symbols libmpv imports that libplacebo does not export;
+                      exit 1 if there are any
   -h, --help          this text
 EOF
+}
+
+# The _pl_* symbols <image> imports that <libplacebo> does not export. libplacebo versions every
+# entry point (_pl_log_create_418), so a libmpv built against another API version loads but
+# crashes at the first call that is missing.
+# Returns 2 when nm cannot read either image: an unreadable library has no imports to compare, and
+# that must not read as "nothing unresolved".
+unresolved_pl() {
+  local imports exports
+  imports="$(nm -u "$1" 2>&1)" || { printf 'nm failed on %s: %s\n' "$1" "$imports" >&2; return 2; }
+  exports="$(nm -gU "$2" 2>&1)" || { printf 'nm failed on %s: %s\n' "$2" "$exports" >&2; return 2; }
+  comm -23 <(awk '/^_pl_/{print $1}' <<<"$imports" | sort -u) \
+    <(awk '$3 ~ /^_pl_/{print $3}' <<<"$exports" | sort -u)
 }
 
 while [[ $# -gt 0 ]]; do
@@ -49,6 +65,12 @@ while [[ $# -gt 0 ]]; do
   --source-only)
     source_only=true
     shift
+    ;;
+  --check-pl)
+    missing_pl="$(unresolved_pl "$2" "$3")" || exit 2
+    [[ -z "$missing_pl" ]] || printf '%s\n' "$missing_pl"
+    [[ -z "$missing_pl" ]]
+    exit
     ;;
   -h | --help)
     usage
@@ -184,7 +206,12 @@ fi
 
 target_bundle_id="$(sed -n 's/^FORK_APP_BUNDLE_ID[[:space:]]*=[[:space:]]*//p' "$repo_root/Configs/Fork.xcconfig")"
 target_bundle_id="${target_bundle_id//[[:space:]]/}"
-plan="$("$repo_root/scripts/import-stock-settings.sh" --dry-run 2>&1)"
+# The script refuses a stock IINA that never ran, so the row brings its own: HOME points at a
+# throwaway folder holding an empty stock support directory. --dry-run writes nothing.
+fixture_home="$(mktemp -d)"
+mkdir -p "$fixture_home/Library/Application Support/com.colliderli.iina"
+plan="$(HOME="$fixture_home" "$repo_root/scripts/import-stock-settings.sh" --dry-run 2>&1)"
+rm -rf "$fixture_home"
 if [[ -n "$target_bundle_id" ]] && grep -q " -> $target_bundle_id" <<<"$plan"; then
   pass "import-stock-settings.sh imports into $target_bundle_id from Configs/Fork.xcconfig"
 else
@@ -276,6 +303,20 @@ else
       pass "no bundled dylib links OpenGL or CoreDisplay"
     else
       fail "no bundled dylib links OpenGL or CoreDisplay" "linked in:$offenders"
+    fi
+
+    bundled_mpv="$app/Contents/Frameworks/libmpv.2.dylib"
+    bundled_placebo="$(ls "$app/Contents/Frameworks/"libplacebo.*.dylib 2>/dev/null | head -1)"
+    if [[ -f "$bundled_mpv" && -n "$bundled_placebo" ]]; then
+      if ! missing_pl="$(unresolved_pl "$bundled_mpv" "$bundled_placebo" 2>&1)"; then
+        fail "every _pl_ symbol the bundled libmpv imports is exported by $(basename "$bundled_placebo")" "$missing_pl"
+      elif [[ -z "$missing_pl" ]]; then
+        pass "every _pl_ symbol the bundled libmpv imports is exported by $(basename "$bundled_placebo")"
+      else
+        fail "every _pl_ symbol the bundled libmpv imports is exported by $(basename "$bundled_placebo")" "unresolved: $(printf '%s\n' "$missing_pl" | head -3 | tr '\n' ' ')($(printf '%s\n' "$missing_pl" | wc -l | tr -d ' ') in all)"
+      fi
+    else
+      fail "every _pl_ symbol the bundled libmpv imports is exported by the bundled libplacebo" "libmpv.2.dylib or libplacebo.*.dylib is missing from Contents/Frameworks"
     fi
 
     manifest="$app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
