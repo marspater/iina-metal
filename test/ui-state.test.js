@@ -40,4 +40,42 @@ ok("G9 Continue is a native default button", /ui\.button\("continue"/.test(guide
 const load = sources.functionBody(guide, "func loadHighlightsPage()") || "";
 ok("G10 reopening the guide resets the web view and failure state", /highlightsWebView\?\.removeFromSuperview\(\)/.test(load) && /highlightsLoadingFailedBox\.isHidden = true/.test(load));
 
+// Work that finishes late, or on another thread, must not overwrite newer state.
+const about = read("iina/AboutWindowController.swift");
+ok("S1 the contributor list changes on main, in step with its view", /@MainActor\s*private func loadContributors[^]*?contributors \+= new\s*contributorsCollectionView\.insertItems/.test(about) && !/Just|main\.sync/.test(about));
+ok("S1 a recycled avatar ignores an earlier picture", /guard self\.avatarURL == url else \{ return \}/.test(read("iina/AboutWindowContributorAvatarItem.swift")));
+
+const openSub = read("iina/OpenSubClient.swift");
+ok("S2 every OpenSubtitles response is handled on main", (openSub.match(/asyncCompletionHandler: onMain \{/g) || []).length === 6 && !/asyncCompletionHandler: \{/.test(openSub));
+ok("S2 the login is reported after the session is stored, on every path", /defer \{ resolver\.fulfill\(response\) \}[^]*?token = response\.token/.test(openSub));
+
+const cache = read("iina/CacheManager.swift");
+ok("S3 the thumbnail cache is measured and cleaned under one lock, and cleaned only while still too big",
+  (cache.match(/lock\.withLock \{/g) || []).length === 2 && /clearOldCache[^]*?> maxCacheSize else \{ return \}/.test(cache));
+
+const logger = read("iina/Logger.swift");
+ok("S4 the log buffer is bounded", /\$0\.count > maxBufferedLogs \{ \$0\.removeFirst/.test(logger));
+ok("S4 the preferred level is atomic", /Synchronization\.Atomic<Int>/.test(logger));
+ok("S4 a fatal error shows its alert on main", /if Thread\.isMainThread \{\s*Utility\.showAlert\("fatal_error"[^]*?DispatchQueue\.main\.async \{[^}]*Utility\.showAlert\("fatal_error"/.test(logger));
+
+const storeLoad = read("iina/PluginStorePanel.swift").match(/private func load\(\) async \{[^]*?\n  \}/);
+ok("S5 a cancelled store request changes nothing", !!storeLoad && (storeLoad[0].match(/guard !Task\.isCancelled else \{ return \}/g) || []).length === 4);
+
+const nowPlaying = read("iina/NowPlayingInfoManager.swift");
+ok("S6 the artwork retry is counted on main", /if mayTryQuickLook \{ artworkQLGenerationRetries \+= 1 \}\s*artworkQueue\.async/.test(nowPlaying) && (nowPlaying.match(/artworkQLGenerationRetries \+= 1/g) || []).length === 1);
+
+const playlist = read("iina/SidebarPlaylistPane.swift");
+ok("S7 a reused playlist row ignores lookups for its earlier file", (playlist.match(/guard self\.representedFile == item\.filename else \{ return \}/g) || []).length === 2);
+ok("S7 a total from before a playlist change is dropped", /guard version == self\.playlistVersion else \{ return \}/.test(playlist));
+
+const history = read("iina/HistoryController.swift");
+ok("S8 history is written from a copy, and only on its queue", /let snapshot = history/.test(history) && (history.match(/^ +save\(\)$/gm) || []).length === 1 && (history.match(/saveInBackground(\(\)| \{)/g) || []).length === 3);
+
+ok("S9 a volume control shown again stays", /\}\) \{[^}]*guard !self\.isShowingVolumeControl else \{ return \}/.test(read("iina/MiniPlayerWindowController.swift")));
+ok("S10 the plugin list keeps no plugin in a static", !/currentPlugin: JavascriptPlugin\?/.test(read("iina/SettingsPagePlugin.swift")));
+
+const app = read("iina/AppDelegate.swift");
+ok("S11 quitting checks once more after its observers exist, and replies once", /DispatchQueue\.main\.async \{\s*if !self\.timedOut \{ proceedWithTermination\(\) \}/.test(app) && /guard !hasReplied else \{ return \}/.test(app));
+ok("S12 disabling the media keys cancels a pending restart", /func disable\(\) \{\s*restart\?\.cancel\(\)\s*guard isEnabled/.test(app));
+
 finish("ui-state checks");
