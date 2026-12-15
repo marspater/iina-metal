@@ -32,7 +32,7 @@ The pieces that matter:
   hands it as `wid` (`iina/MPVController.swift:705`). The video output observes the layer's size and
   backing scale itself; the app writes neither `drawableSize` nor a display link.
 - **KosmicKrisp** is bundled in the app. `AppDelegate` points the Vulkan loader at the app's own ICD
-  manifest before the first `mpv_create` (`iina/AppDelegate.swift:178-204`), and
+  manifest before the first `mpv_create` (`iina/AppDelegate.swift:201`), and
   `IINA_VK_DRIVER_FILES` overrides it, which is how I compare drivers in the same build.
 - **The video layer** is a `CAMetalLayer` at `MTLPixelFormat.bgr10a2Unorm`
   (`iina/ViewLayer.swift:47`). The app draws nothing and paces nothing; what is left in the layer
@@ -154,7 +154,7 @@ Failed initializing any suitable GPU context!
 ```
 
 This is not a driver fault: the app found no ICD manifest to point the Vulkan loader at, so there
-was no driver to load (`iina/AppDelegate.swift:197-199`). It means the build had no `deps/vulkan`
+was no driver to load (`iina/AppDelegate.swift:210-212`). It means the build had no `deps/vulkan`
 when it was made, and the bundling phase had nothing to copy. Restore `deps/vulkan` from the drop,
 rebuild, and confirm the manifest exists inside the app bundle before launching it again.
 
@@ -193,12 +193,16 @@ steps even when it is XDR-capable, so this line alone does not mean HDR is unava
 HDR video was found but the display does not support EDR mode
 ```
 
-This one does (`iina/VideoView.swift:337-340`): the panel's *potential* headroom is 1.0 or less, so
+This one does (`iina/VideoView.swift:366-369`): the panel's *potential* headroom is 1.0 or less, so
 the app takes the standard-range path, tone-maps the HDR file and moves on. It is the expected
 message on an ordinary sRGB display.
 
-Note that on this branch the app decides on the potential value only and does not re-decide when the
-live value changes; see [`docs/HDR.md`](docs/HDR.md) for exactly what it does and does not do.
+A third line means something else again — `Live headroom is 1.0; dropping to the SDR target`
+(`iina/VideoView.swift:419`). That one is about the live value: the panel can do extended range, but
+it is giving this window none right now, which happens at the top brightness steps and while the
+window is covered. HDR comes back at a live headroom above 1.05 on the next file load, preference
+change, window move or when the window becomes visible again. See [`docs/HDR.md`](docs/HDR.md) for the
+thresholds and what was measured.
 
 ## What this fork does not do
 
@@ -211,11 +215,10 @@ live value changes; see [`docs/HDR.md`](docs/HDR.md) for exactly what it does an
 - **It does not reach the display through OpenGL**, so anything that expected the old `VideoView`
   rendering path — third-party shader tooling that pokes the GL context, for example — has nothing
   to talk to.
-- **HDR output is not finished.** The app detects HDR correctly and tone-maps correctly, but the
-  layer's colour space comes from the swapchain rather than from the app, and on this branch the
-  swapchain is not asked for an extended-range one. Read [`docs/HDR.md`](docs/HDR.md) before
-  expecting a PQ tag on your XDR display: it says exactly which parts are measured and which are
-  untested.
+- **HDR is measured on a non-XDR panel only.** On this MacBook Air it reproduces QuickTime Player
+  within one to two code values of an 8-bit capture, but I have no XDR display, no QuickTime
+  reference for real content, and no measurement of an extended-range panel. Read
+  [`docs/HDR.md`](docs/HDR.md) for what is measured and what is untested.
 
 ## Known rough edges
 

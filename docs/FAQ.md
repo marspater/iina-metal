@@ -55,35 +55,39 @@ entry for the log lines.
 ### Why does the app ignore my ICC profile?
 
 Because the layer already carries a colour space, and passing a display profile on top of it converts
-twice. With extended range content the profile is cleared on purpose (`iina/VideoView.swift:359-367`);
+twice. With extended range content the profile is cleared on purpose (`iina/VideoView.swift:286-295`);
 in standard range the preference only switches off mpv's own profile handling, so an `icc-profile`
-you set in `mpv.conf` still applies (`iina/VideoView.swift:271-278`).
+you set in `mpv.conf` still applies (`iina/VideoView.swift:286-295`).
 
-### Why does an HLG file get a PQ target?
+### Why does an HLG file keep the HLG curve instead of becoming PQ?
 
-Because one output transfer function is simpler than two and PQ is the one the display side
-negotiates. `target-trc` is `pq` for both PQ and HLG files (`iina/VideoView.swift:370`) and the
-comment says so; whether HLG-as-PQ looks right on this path is **untested**.
+Because the system decoders hand HLG frames to the compositor tagged `ITU_R_2100_HLG`, and a HLG-tagged
+layer is shown in that curve; converting to PQ on the way out would add a second transfer pair and move
+content QuickTime renders on the HLG curve onto the PQ one. The transfer is read from
+`video-out-params/gamma` after the filter chain rather than from `video-params`, because a filter that
+changes the transfer shows only there (`iina/VideoView.swift:440-444`), and it is passed to mpv as
+`target-trc` alongside `target-colorspace-hint=yes` (`:387-389`).
 
 ### What happens when I drag the window to another display?
 
 The display-rate override is updated for the new screen and, when the display or its rate changed,
-that same call recomputes the HDR decision (`iina/VideoView.swift:243-244`), reached from
+that same call recomputes the HDR decision (`iina/VideoView.swift:257-259`), reached from
 `windowDidChangeScreen` (`iina/PlayerWindowController.swift:618-620`). So the panel's headroom and
 refresh rate follow the window rather than the launch screen.
 
-### Why does the app not react when the display's brightness changes?
+### What happens when the panel's brightness changes while HDR is playing?
 
-Because nothing tells it to. The HDR decision reads the panel's *potential* headroom
-(`iina/VideoView.swift:337`) and the live value is only logged (`iina/Extensions.swift:909-915`).
-A brightness change posts screen-parameter notifications, and those are deliberately filtered to
-frame and display-id changes only, because extended range content makes the EDR value change fast
-enough to become a performance problem (`iina/MainWindowController.swift:610-627`).
+The app watches `didChangeScreenParametersNotification` and re-decides only when the decision itself
+would flip (`iina/VideoView.swift:495-508`), because that notification arrives at a high rate while a
+brightness ramps. The window controller filters the same notification to frame and display-id changes
+for the same reason (`iina/MainWindowController.swift:610-627`). Measured on this panel, the captured
+picture did not change between 100%, 95% and 50% brightness, while the tone-mapping peak did, because
+it follows the live headroom.
 
 ### Can I run it against another Vulkan driver?
 
 Yes, for comparison: set `IINA_VK_DRIVER_FILES` to another ICD manifest and the app uses that instead
-of the bundled one (`iina/AppDelegate.swift:181-191`). It is how the MoltenVK comparison runs were
+of the bundled one (`iina/AppDelegate.swift:195-206`). It is how the MoltenVK comparison runs were
 made. Check `Driver name:` in `mpv.log` afterwards, because a manifest that points at the wrong
 library fails at instance creation instead.
 
