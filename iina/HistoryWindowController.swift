@@ -55,6 +55,14 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     }
   ]
 
+  private var notificationObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+  deinit {
+    for observer in notificationObservers {
+      observer.center.removeObserver(observer.token)
+    }
+  }
+
   let scrollView = NSScrollView()
   let outlineView = OutlineView()
 
@@ -90,14 +98,16 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     window.toolbar = toolbar
     window.toolbarStyle = .unified
 
-    NotificationCenter.default.addObserver(forName: .iinaHistoryUpdated, object: nil, queue: .main) { [unowned self] _ in
-      self.reloadData()
-    }
+    notificationObservers.append((.default, NotificationCenter.default.addObserver(
+      forName: .iinaHistoryUpdated, object: nil, queue: .main) { [weak self] _ in
+        self?.reloadData()
+      }))
 
-    [NSOutlineView.itemDidExpandNotification, NSOutlineView.itemDidCollapseNotification].forEach {
-      NotificationCenter.default.addObserver(forName: $0, object: outlineView, queue: .main) { [unowned self] _ in
-        self.updateExpandCollapseSegmentState()
-      }
+    [NSOutlineView.itemDidExpandNotification, NSOutlineView.itemDidCollapseNotification].forEach { name in
+      notificationObservers.append((.default, NotificationCenter.default.addObserver(
+        forName: name, object: outlineView, queue: .main) { [weak self] _ in
+          self?.updateExpandCollapseSegmentState()
+        }))
     }
 
     scrollView.documentView = outlineView
