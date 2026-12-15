@@ -17,6 +17,14 @@ class OSCFloatingView: TranslucentView {
   weak var mainWindow: MainWindowController!
   private let prefObserver = Preference.Observer()
 
+  private var sidebarStatusObserver: NSObjectProtocol?
+
+  deinit {
+    if let sidebarStatusObserver {
+      NotificationCenter.default.removeObserver(sidebarStatusObserver)
+    }
+  }
+
   var oscTopView: NSStackView!
   var oscBottomView: TimeLabelOverflowedStackView!
 
@@ -61,10 +69,10 @@ class OSCFloatingView: TranslucentView {
       setStyle(Preference.liquidGlass(.osc) ? .liquidGlass : .visualEffect)
     }
 
-    NotificationCenter.default
+    sidebarStatusObserver = NotificationCenter.default
       .addObserver(forName: .iinaSidebarStatusChanged, object: nil, queue: .main) { [weak self] _ in
-      self?.initPosition()
-    }
+        self?.initPosition()
+      }
   }
 
   func setupConstraints() {

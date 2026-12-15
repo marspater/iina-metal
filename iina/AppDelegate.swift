@@ -433,7 +433,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
-    NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    NSRunningApplication.current.activate(options: [.activateAllWindows])
 
     NSApplication.shared.servicesProvider = self
 
@@ -1189,7 +1189,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   ///         `defaults write com.colliderli.iina enableRecentDocumentsWorkaround true`
   private func restoreRecentDocuments() {
     guard Preference.bool(for: .enableRecentDocumentsWorkaround),
-          #available(macOS 13, *), Preference.bool(for: .recordRecentFiles),
+          Preference.bool(for: .recordRecentFiles),
           NSDocumentController.shared.recentDocumentURLs.isEmpty,
           let recentDocuments = Preference.array(for: .recentDocuments),
           !recentDocuments.isEmpty else { return }
@@ -1243,7 +1243,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   /// `restoreRecentDocuments` and the issue [#4688](https://github.com/iina/iina/issues/4688) for more
   /// information..
   func saveRecentDocuments() {
-    guard Preference.bool(for: .enableRecentDocumentsWorkaround), #available(macOS 13, *) else { return }
+    guard Preference.bool(for: .enableRecentDocumentsWorkaround) else { return }
     var recentDocuments: [Any] = []
     for document in NSDocumentController.shared.recentDocumentURLs {
       guard let bookmark = try? document.bookmarkData() else {

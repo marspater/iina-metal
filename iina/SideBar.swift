@@ -66,6 +66,14 @@ class SidebarViewController: NSViewController {
   unowned let mainWindow: MainWindowController
   let prefObserver = Preference.Observer()
 
+  private var fullscreenObserver: NSObjectProtocol?
+
+  deinit {
+    if let fullscreenObserver {
+      NotificationCenter.default.removeObserver(fullscreenObserver)
+    }
+  }
+
   let iconConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold)
   let compactIconConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .bold)
 
@@ -187,9 +195,9 @@ class SidebarViewController: NSViewController {
       }
     }
 
-    NotificationCenter.default
-      .addObserver(forName: .iinaFullscreenChanged, object: nil, queue: .main) { [unowned self] n in
-        self.updateTabButtonLayout()
+    fullscreenObserver = NotificationCenter.default
+      .addObserver(forName: .iinaFullscreenChanged, object: nil, queue: .main) { [weak self] n in
+        self?.updateTabButtonLayout()
       }
 
     if useTabView && defaultTab.tag == 0 {

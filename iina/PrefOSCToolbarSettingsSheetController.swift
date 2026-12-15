@@ -35,9 +35,7 @@ class PrefOSCToolbarSettingsSheetController: NSWindowController, PrefOSCToolbarC
     currentItemsView.initItems(fromItems: Preference.oscToolbarButtons)
 
     var allButtonTypes: [Preference.ToolBarButton] = [.settings, .playlist, .pip, .fullScreen, .musicMode, .subTrack, .screenshot, .plugins]
-    if #available(macOS 13, *) {
-      allButtonTypes.append(.liveText)
-    }
+    allButtonTypes.append(.liveText)
     for type in allButtonTypes {
       let itemViewController = PrefOSCToolbarDraggingItemViewController(buttonType: type)
       itemViewController.availableItemsView = availableItemsView
@@ -164,15 +162,13 @@ class PrefOSCToolbarCurrentItemsView: NSStackView, NSDraggingSource {
     let windowPoint = window.convertFromScreen(NSRect(origin: screenPoint, size: .zero)).origin
     let inView = frame.contains(windowPoint)
     session.animatesToStartingPositionsOnCancelOrFail = inView
+    // The disappearing item cursor is what makes the system poof a button dropped outside the sheet.
+    (inView ? NSCursor.arrow : NSCursor.disappearingItem).set()
   }
 
   func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
     if operation == [] || operation == .delete {
-      let diameter = Preference.ToolBarButton.frameSize
-      // Do "poof" animation on item remove
-      NSAnimationEffect.disappearingItemDefault.show(centeredAt: screenPoint, size: NSSize(width: diameter, height: diameter), completionHandler: {
-        self.updateItems()
-      })
+      updateItems()
     }
   }
 

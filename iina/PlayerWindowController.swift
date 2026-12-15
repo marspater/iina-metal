@@ -263,11 +263,12 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       self.updateTitle()
     }
 
-    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [unowned self] _ in
+    let willSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [unowned self] _ in
       if Preference.bool(for: .pauseWhenGoesToSleep) {
         self.player.pause()
       }
     }
+    notificationObservers.append((NSWorkspace.shared.notificationCenter, willSleepObserver))
 
     addObserver(to: .default, forName: NSScreen.colorSpaceDidChangeNotification, object: nil) { [unowned self] noti in
       player.refreshEdrMode()
@@ -280,10 +281,20 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         UserDefaults.standard.removeObserver(self, forKeyPath: key.rawValue)
       }
     }
+    for observer in notificationObservers {
+      observer.center.removeObserver(observer.token)
+    }
   }
 
+  private var notificationObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+  /// Registers a block observer and keeps its token, so `deinit` can remove it again.
+  ///
+  /// The blocks capture `self` unowned and several of the notifications are app-wide, so an observer
+  /// left registered after this controller is gone would call into a deallocated object.
   internal func addObserver(to notificationCenter: NotificationCenter, forName name: Notification.Name, object: Any? = nil, using block: @escaping (Notification) -> Void) {
-    notificationCenter.addObserver(forName: name, object: object, queue: .main, using: block)
+    let token = notificationCenter.addObserver(forName: name, object: object, queue: .main, using: block)
+    notificationObservers.append((notificationCenter, token))
   }
 
   internal func setMaterial(_ theme: Preference.Theme?) {
