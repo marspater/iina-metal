@@ -27,6 +27,14 @@ class InitialWindowController: NSWindowController {
 
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
 
+  private var historyUpdatedObserver: NSObjectProtocol?
+
+  deinit {
+    if let historyUpdatedObserver {
+      NotificationCenter.default.removeObserver(historyUpdatedObserver)
+    }
+  }
+
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
     guard let keyPath, let change else { return }
 
@@ -204,7 +212,7 @@ class InitialWindowController: NSWindowController {
     observedPrefKeys.forEach { key in
       UserDefaults.standard.addObserver(self, forKeyPath: key.rawValue, options: .new, context: nil)
     }
-    NotificationCenter.default.addObserver(forName: .iinaHistoryUpdated, object: nil, queue: .main) { [weak self] _ in
+    historyUpdatedObserver = NotificationCenter.default.addObserver(forName: .iinaHistoryUpdated, object: nil, queue: .main) { [weak self] _ in
       self?.reloadData()
     }
     reloadData()
