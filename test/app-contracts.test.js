@@ -27,7 +27,8 @@ const layerWrites = find(/\.(colorspace|wantsExtendedDynamicRangeContent)\s*=(?!
 check(
   "only ViewLayer writes the layer's colour space or EDR flag",
   layerWrites.map((hit) => hit.file + ":" + hit.line),
-  layerWrites.filter((hit) => hit.file === "iina/ViewLayer.swift").map((hit) => hit.file + ":" + hit.line)
+  layerWrites.filter((hit) => hit.file === "iina/ViewLayer.swift").map((hit) => hit.file + ":" + hit.line),
+  "red on metal; the legacy writes are already removed on wip/hdr, so this goes green when that merges"
 );
 
 const metadataWrites = find(/(?<!let )(?<!var )\bedrMetadata\s*=(?!=)/, swift);

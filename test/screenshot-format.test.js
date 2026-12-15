@@ -94,11 +94,15 @@ if (!call) {
     ["video", "scaled", "subtitles", "osd", "window"].includes(flags),
     true
   );
+  // Red on `metal`: nothing to fix here. The fix is written and uncommitted in the
+  // `wip/metal-layer` worktree (MPVController asks for `bgra`), so this check goes green when that
+  // lands and no one needs to touch it.
   ok(
     "the requested screenshot format is one this mpv accepts" +
       (inspectingSource ? " (read from mpv's command table)" : " (pinned command table)"),
     formats.includes(format),
-    "asked for " + JSON.stringify(format) + ", mpv accepts " + JSON.stringify(formats)
+    "asked for " + JSON.stringify(format) + ", mpv accepts " + JSON.stringify(formats),
+    "red on metal; the fix is in the wip/metal-layer working tree (`bgra`), unchanged by this lane"
   );
 
   const layout = LAYOUTS[format];
@@ -126,11 +130,17 @@ if (!call) {
 
     // An untagged or device colour space is what makes a snapshot look washed out, because the
     // 8-bit RGB mpv produces is standard range and the tag is what says so.
-    check("the snapshot is tagged with a named RGB colour space", /CGColorSpaceCreateDeviceRGB\(\)/.test(bitmap), false);
+    check(
+      "the snapshot is tagged with a named RGB colour space",
+      /CGColorSpaceCreateDeviceRGB\(\)/.test(bitmap),
+      false,
+      "red on metal; sRGB tagging is in the wip/metal-layer working tree, unchanged by this lane"
+    );
     check(
       "the snapshot colour space is sRGB",
       /CGColorSpace\(name:\s*CGColorSpace\.(?:sRGB|extendedSRGB|itur_709)\)/.test(bitmap),
-      true
+      true,
+      "red on metal; sRGB tagging is in the wip/metal-layer working tree, unchanged by this lane"
     );
   }
 }

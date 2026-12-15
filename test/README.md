@@ -1,0 +1,52 @@
+# Repo tests
+
+Contract tests for the app and the two bundled plugins. No build, no player, no lock: they read the
+sources, the deps drop and the project file, and they inspect a built bundle only if one is already
+on disk.
+
+```
+node test/run.js            # suites, then one summary line
+node test/run.js --json     # one JSON line, for a script
+```
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | every check passed |
+| 1 | every suite ran and at least one check failed |
+| 2 | a suite did not finish, so its checks did not run |
+
+A failing check prints the file and line it came from and a `note` line saying where the fix lives.
+`SKIP` is not a pass: a check that could not run says why.
+
+## Suites
+
+| File | What it holds |
+|---|---|
+| `vulkan-bundle.test.js` | The deps drop, `AppDelegate.bundledVulkanICDManifest` and the bundling phase agree on one manifest; the manifest's `library_path` resolves to `Frameworks/libvulkan_kosmickrisp.dylib`; a built bundle (`IINA_APP=/path/to/IINA.app`) contains the manifest and both dylibs as arm64 Mach-O |
+| `app-contracts.test.js` | Only `ViewLayer` writes the layer's colour space or EDR flag; nothing writes the EDR metadata; the OpenGL-era options and preferences are gone; no source reaches for OpenGL, CGL, CVDisplayLink or a Core Display symbol |
+| `screenshot-format.test.js` | The format asked of `screenshot-raw` is in mpv's own command table (parsed from a source tree when one is on disk, else the pinned list); the bitmap built from the reply matches its bytes and keeps a named colour space |
+| `shader-lists.test.js` | The app never writes `glsl-shaders`; both plugins only append and remove single entries; a shader path containing a comma survives the string form of the list; every shader a plan can append is vendored |
+| `plugin-preferences.test.js` | Every preference a plugin reads is on its settings page and every control there is read; each plugin keeps its own identifier |
+
+The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test/run.js` and
+`node bundled-plugins/vr360/test/run.js`.
+
+## Environment
+
+- `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip.
+- `MPV_SOURCE=/path/to/mpv` — read the `screenshot-raw` format list from mpv's command table instead
+  of the pinned one.
+- `deps/vulkan` is gitignored: a checkout without the deps drop skips the drop-level checks.
+
+## For `scripts/verify.sh`
+
+Until that script exists, this is what it should call once the E2 freeze lifts:
+
+```
+node test/run.js --json      # one line, exit 0 green / 1 red / 2 did not finish
+```
+
+It needs no lock and no build, so it can run before, during or after a `build` slot, and it is the
+only check in the suite of checks that a script can read without parsing prose.

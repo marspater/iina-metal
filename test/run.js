@@ -2,9 +2,15 @@
 
 // Repo-level suites for the app and the plugin contracts, in the same shape as the plugins' own
 // `test/run.js`: each suite runs in its own process, so one failure still reports the others. No
-// build and no player is involved; a check that needs a built bundle says so and skips.
+// build, no player and no lock is involved; a check that needs a built bundle says so and skips.
 //
-//   node test/run.js
+//   node test/run.js            suites, then one summary line
+//   node test/run.js --json     one JSON line, for a script
+//
+// Exit codes, so a script can tell a red tree from a broken run:
+//   0  every check passed
+//   1  every suite ran and at least one check failed
+//   2  a suite did not finish (crash, missing file, node error), so its checks did not run
 
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
@@ -17,13 +23,56 @@ const suites = [
   "plugin-preferences.test.js",
 ];
 
-let failed = 0;
+const json = process.argv.includes("--json");
+const totals = { suites: 0, passed: 0, failed: 0, skipped: 0, ran: 0, names: [] };
 
 for (const suite of suites) {
-  console.log(`\n== ${suite}`);
-  const result = spawnSync(process.execPath, [path.join(__dirname, suite)], { stdio: "inherit" });
-  if (result.status !== 0) failed += 1;
+  const result = spawnSync(process.execPath, [path.join(__dirname, suite)], { encoding: "utf8" });
+  const output = (result.stdout || "") + (result.stderr || "");
+  if (!json) console.log(`\n== ${suite}\n` + output.replace(/\n$/, ""));
+
+  totals.suites += 1;
+  const summary = output.match(/^SUMMARY passed=(\d+) failed=(\d+) skipped=(\d+)$/m);
+  if (!summary) {
+    // No summary line means the suite never reached its own report: that is a broken run, not a
+    // failing check, and it must not be counted as a pass.
+    totals.names.push(suite + " (did not finish)");
+    continue;
+  }
+  totals.ran += 1;
+  totals.passed += Number(summary[1]);
+  totals.failed += Number(summary[2]);
+  totals.skipped += Number(summary[3]);
+  if (Number(summary[2]) > 0) totals.names.push(suite);
 }
 
-if (failed) console.error(`\n${failed} of ${suites.length} suites failed`);
-process.exit(failed === 0 ? 0 : 1);
+const unfinished = totals.suites - totals.ran;
+const exit = unfinished > 0 ? 2 : totals.failed > 0 ? 1 : 0;
+
+if (json) {
+  console.log(
+    JSON.stringify({
+      suites: totals.suites,
+      finished: totals.ran,
+      passed: totals.passed,
+      failed: totals.failed,
+      skipped: totals.skipped,
+      failing_suites: totals.names,
+      exit: exit,
+    })
+  );
+} else if (exit === 0) {
+  console.log(`\ntest/run.js: ${totals.suites} suites, ${totals.passed} passed, ${totals.skipped} skipped, all green`);
+} else if (exit === 1) {
+  console.log(
+    `\ntest/run.js: ${totals.suites} suites, ${totals.passed} passed, ${totals.failed} failed, ` +
+      `${totals.skipped} skipped — failing suites: ${totals.names.join(", ")}`
+  );
+} else {
+  console.log(
+    `\ntest/run.js: ${unfinished} of ${totals.suites} suites did not finish, ` +
+      `${totals.passed} passed, ${totals.failed} failed — check the suite output above`
+  );
+}
+
+process.exit(exit);

@@ -110,7 +110,8 @@ const vulkanSection = bundlePhase.slice(bundlePhase.indexOf("${deps}/vulkan") - 
 ok(
   "the copy fails the build when the ICD drop is missing",
   /exit 1/.test(vulkanSection.split("${deps}/lib")[0]),
-  "deps/vulkan is guarded by [[ -d ... ]] and the build carries on; add an `echo ... >&2; exit 1` to that branch"
+  "deps/vulkan is guarded by [[ -d ... ]] and the build carries on; add an `echo ... >&2; exit 1` to that branch",
+  "red on metal and on every branch: the project file is E2's, so the fix is a one-line change on its side"
 );
 
 // ---------------------------------------------------------------------------
