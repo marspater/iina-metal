@@ -95,6 +95,18 @@ class JavascriptPluginInstance {
     return true
   }
 
+  /// Whether a web view of this plugin may load the URL: the plugin's own files, the blank page that simple mode
+  /// loads its HTML into, and the sites in the plugin's domain list.
+  func canNavigate(to url: URL?) -> Bool {
+    guard let url, let plugin else { return false }
+    switch url.scheme?.lowercased() {
+    case "about": return true
+    case "file": return isInsideFolder(url, root: plugin.root)
+    case "http", "https": return canAccess(url: url)
+    default: return false
+    }
+  }
+
   @objc func menuItemAction(_ sender: NSMenuItem) {
     guard let item = sender.representedObject as? JavascriptPluginMenuItem else { return }
     if !item.callAction() {

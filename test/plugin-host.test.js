@@ -48,4 +48,16 @@ ok("http.download writes off main and rejects when the file cannot be written", 
 ok("http completions go back to main", (http.match(/DispatchQueue\.main\.async/g) || []).length >= 2);
 ok("message hub escapes names and payloads", /JSONEncoder\(\)\.encode\(string\)/.test(hub) && !/_emit\(`/.test(hub));
 
+// Web views: WebKit only calls this method when its handler type matches the SDK's
+for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneWindow", "GuideWindowController", "SettingsPagePlugin"]) {
+  ok(name + " declares the navigation policy with the SDK's handler type",
+    /decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable \(WKNavigationActionPolicy\) -> Void\)/.test(read(name + ".swift")));
+}
+const instance = read("JavascriptPluginInstance.swift");
+for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneWindow"]) {
+  ok(name + " allows only what canNavigate accepts", /canNavigate\(to: navigationAction\.request\.url\) == true \? \.allow : \.cancel/.test(read(name + ".swift")));
+}
+ok("canNavigate allows the plugin's files, blank pages and listed sites, and nothing else",
+  /func canNavigate[^]*?case "about": return true\s*case "file": return isInsideFolder\(url, root: plugin\.root\)\s*case "http", "https": return canAccess\(url: url\)\s*default: return false/.test(instance));
+
 finish("PLUGIN HOST CHECKS");

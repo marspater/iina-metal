@@ -757,10 +757,11 @@ fileprivate class PluginDetailsWindow: NSWindow {
 }
 
 extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
-  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
     // don't allow remote pages in settings or about tab
     if currentTab != .help {
       guard let url = navigationAction.request.url else {
+        decisionHandler(.cancel)
         return
       }
       // open local pages

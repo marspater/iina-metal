@@ -76,12 +76,8 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
     }
   }
 
-  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    if let url = navigationAction.request.url, pluginInstance.canAccess(url: url) {
-      decisionHandler(.cancel)
-    } else {
-      decisionHandler(.allow)
-    }
+  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+    decisionHandler(pluginInstance?.canNavigate(to: navigationAction.request.url) == true ? .allow : .cancel)
   }
 
   // MARK: Simple mode

@@ -120,7 +120,7 @@ class GuideWindowController: NSWindowController {
 }
 
 extension GuideWindowController: WKNavigationDelegate {
-  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
     if let url = navigationAction.request.url {
       if url.absoluteString.starts(with: "https://iina.io/highlights/") {
         decisionHandler(.allow)
