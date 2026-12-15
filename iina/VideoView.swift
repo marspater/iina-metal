@@ -450,10 +450,26 @@ extension VideoView {
   /// code value of an 8-bit capture.
   private func displayPeakLuminance() -> Int? {
     guard let screen = window?.screen else { return nil }
-    let headroom = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
-    guard headroom > 1.0 else { return nil }
-    return Int((headroom * VideoView.referenceWhiteLuminance).rounded())
+    let potential = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+    guard potential > 1.0 else { return nil }
+    // The live headroom is what the panel is giving the window right now, and macOS hands out less of
+    // it as the panel's brightness rises; the potential value only says what the panel could do. The
+    // live value also wobbles while a brightness ramp runs, so a new peak is adopted only once it has
+    // moved clear of the last one.
+    let live = screen.maximumExtendedDynamicRangeColorComponentValue
+    let headroom = live > 1.0 ? live : potential
+    let peak = Int((headroom * VideoView.referenceWhiteLuminance).rounded())
+    if let last = VideoView.lastDisplayPeak, abs(peak - last) < VideoView.displayPeakHysteresis {
+      return last
+    }
+    VideoView.lastDisplayPeak = peak
+    return peak
   }
+
+  /// The peak luminance last handed to the renderer, and how far a new reading has to move before it
+  /// replaces it.
+  private static var lastDisplayPeak: Int?
+  private static let displayPeakHysteresis: Int = 100
 
   /// The luminance, in nits, that an extended dynamic range value of 1.0 stands for.
   private static let referenceWhiteLuminance: Double = 500
