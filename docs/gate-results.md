@@ -179,6 +179,41 @@ frame changes the picture by 39-40 dB on the 1.5x captures and all five pixel ha
 That proves the chain renders; it does not prove a frame rate, so no shader row contributes a drop
 count to this gate yet.
 
+### Shader rows at full screen
+
+Measured at the 3420x2148 layer (2.672x from a 1280-wide source), one launch per chain, every row
+clean:
+
+| Row | Scale | Media time advanced | `frame-drop-count` | `vo-delayed-frame-count` | `decoder-frame-drop-count` | `hwdec-current` | Passes naming the chain |
+|---|---|---|---|---|---|---|---|
+| shaders off | 2.672x | 24.08 s in 24.0 s (100.3%) | 0 | 0 | 0 | videotoolbox-copy | none |
+| RAVU zoom AR r3 | 2.672x | 24.08 s (100.3%) | 0 | 0 | 0 | videotoolbox-copy | `RAVU-Zoom-AR (luma, r3)`, four CfL |
+| NNEDI3 nns64 win8x4 | 2.672x | 24.04 s (100.2%) | 0 | 0 | 0 | videotoolbox-copy | `NNEDI3 (double_y, combine_y, double_x, combine_x)` |
+| FSRCNNX x2 16-0-4-1 | 2.672x | 24.08 s (100.3%) | 0 | 0 | 0 | videotoolbox-copy | `feature map 1-4` through `aggregation` |
+| ArtCNN C4F16 | 2.672x | 24.08 s (100.3%) | 0 | 0 | 0 | videotoolbox-copy | `ArtCNN C4F16 (Conv2D)` through `Depth-To-Space` |
+
+Load average ran 3.6 to 14.6 across the first pass and 5.5 to 7.1 in the confirming pass; both passes
+agreed, so the drops are not a quiet-machine artefact. All four chains therefore hold 24 fps with zero
+dropped and zero delayed frames at the scale a full-screen 720p playback actually uses, and each row
+carries its own proof of activation in the same launch.
+
+### What cannot be photographed at full screen
+
+The full-screen layer cannot be captured on this machine, and the limits are worth recording so nobody
+repeats them:
+
+- A native full-screen player moves to its own Space, so a screen-region grab returns whichever Space
+  is visible instead of the video.
+- Per-window capture (`screencapture -l`) fails while the window is full screen.
+- mpv's own `screenshot-to-file … video` writes the frame at the video resolution (1280x534) and
+  `… window` renders it without the user shader chain: all five chains came back byte-identical,
+  checked by hash.
+- `--video-scale-x/y` is ignored by gpu-next on this build: the output stayed 1710 and the frame did
+  not change.
+
+The comparison sheet is therefore built at 1.5x from windowed captures, with the scale stated on the
+sheet, while the numbers above come from the 3420-px layer.
+
 ### Driver findings
 
 - `hwdec-current` differs: KosmicKrisp reports `videotoolbox-copy` on 10-bit HEVC, MoltenVK reports
@@ -196,6 +231,8 @@ Frames for a person to judge; the sheets travel with the checkpoint under the fi
 
 | Sheet | Scale | Content |
 |---|---|---|
+| `hc1-scaler-comparison.png` | 1.5x | the packet: six columns (shaders off, RAVU, NNEDI3, FSRCNNX, ArtCNN, VideoToolbox) across four rows - eye, skin and hair at t=310 s and the end credits at t=600 s - 1:1 crops, scale and pass names in the sheet header |
+| `hc1-soft-480p-t10.png` | 2.0x | the soft-source test: an 854x356 598 kbps source upscaled to 1710x713 against the original at the same size, with PSNR and SSIM per column |
 | `hc1-face-eyes-t310-1p5x.png`, `hc1-face-skin-t310-1p5x.png`, `hc1-face-hair-t310-1p5x.png` | 1.5x | 1:1 pixel crops, eyes re-centred on both eyes, lips and cheek, and hairline: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, VideoToolbox super-resolution. Each sheet carries its scale and each chain's pass names in its header |
 | `hc1-face-eyes-t310.png`, `hc1-face-skin-t310.png`, `hc1-face-hair-t310.png` | 1.5x | the earlier unlabelled crops, kept for comparison |
 | `hc1-credits-text-t600.png` | same six at t=600 s, a text and edge-edge check only: that frame is the end credits, not film texture |
