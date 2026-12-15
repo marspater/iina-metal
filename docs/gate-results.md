@@ -1,5 +1,8 @@
 # Gate results
 
+This branch is based on `644ac236`; `origin/metal` is at `4e2e1563`, so the gate reflects the code at
+the merge-base, not the current tip.
+
 ## S4: reference build
 
 - Scheme `iina`, Debug, arm64, macOS 27.0 deployment target, Xcode 27.0 (27A266a), SDK 27.
@@ -197,22 +200,22 @@ agreed, so the drops are not a quiet-machine artefact. All four chains therefore
 dropped and zero delayed frames at the scale a full-screen 720p playback actually uses, and each row
 carries its own proof of activation in the same launch.
 
-### What cannot be photographed at full screen
+### Photographing the full-screen layer
 
-The full-screen layer cannot be captured on this machine, and the limits are worth recording so nobody
-repeats them:
+Full-screen frames are capturable, but only by grabbing the whole screen while the player is full
+screen and frontmost, then cropping to the letterbox content rectangle: 3420x2224 of screen yields a
+3420x1426 video rectangle, which is 2.672x of a 1280x534 source. The narrower routes all fail and are
+recorded so nobody repeats them:
 
-- A native full-screen player moves to its own Space, so a screen-region grab returns whichever Space
-  is visible instead of the video.
-- Per-window capture (`screencapture -l`) fails while the window is full screen.
-- mpv's own `screenshot-to-file … video` writes the frame at the video resolution (1280x534) and
+- Per-window capture fails while the window is full screen.
+- mpv's own `screenshot-to-file … video` writes the frame at the video resolution (1280x534), and
   `… window` renders it without the user shader chain: all five chains came back byte-identical,
   checked by hash.
 - `--video-scale-x/y` is ignored by gpu-next on this build: the output stayed 1710 and the frame did
   not change.
 
-The comparison sheet is therefore built at 1.5x from windowed captures, with the scale stated on the
-sheet, while the numbers above come from the 3420-px layer.
+Against the shaders-off frame at t=310 s, in that 3420-px rectangle: RAVU 49.92 dB, NNEDI3 49.96 dB,
+FSRCNNX 49.33 dB, ArtCNN 48.50 dB; at t=600 s (credits) 39.87, 40.49, 36.23 and 37.26 dB.
 
 ### Soft source
 
@@ -249,6 +252,7 @@ Frames for a person to judge; the sheets travel with the checkpoint under the fi
 
 | Sheet | Scale | Content |
 |---|---|---|
+| `hc1-scaler-comparison-2p67x.png` | 2.672x | five mpv columns - shaders off, RAVU, NNEDI3, FSRCNNX, ArtCNN - across eye, skin and hair at t=310 s and the credits at t=600 s, 1:1 crops from the 3420x1426 video rectangle |
 | `hc1-scaler-comparison.png` | 1.5x | the packet: six columns (shaders off, RAVU, NNEDI3, FSRCNNX, ArtCNN, VideoToolbox) across four rows - eye, skin and hair at t=310 s and the end credits at t=600 s - 1:1 crops, scale and pass names in the sheet header |
 | `hc1-soft-480p-face.png` | 2.0x | the soft-source test: an 854x356 598 kbps source upscaled to 1710x713 against the original at the same size, with PSNR and SSIM per column |
 | `hc1-face-eyes-t310-1p5x.png`, `hc1-face-skin-t310-1p5x.png`, `hc1-face-hair-t310-1p5x.png` | 1.5x | 1:1 pixel crops, eyes re-centred on both eyes, lips and cheek, and hairline: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, VideoToolbox super-resolution. Each sheet carries its scale and each chain's pass names in its header |
