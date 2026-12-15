@@ -21,8 +21,16 @@ display has headroom, and puts the four options back to their defaults otherwise
 | SDR, any transfer | `no` | default | default | default | default |
 | HDR10 (PQ, BT.2020) | `yes` | `pq` | `bt.2020` | display peak, see below | `auto` |
 | HDR10+ | `yes` | `pq` | `bt.2020` | display peak | `auto`; libdovi turns the dynamic metadata into a per-scene peak |
-| HLG (any primaries) | `yes` | `pq` | `bt.2020` | display peak | `auto`; the driver's HLG expansion happens before the target transform |
+| HLG (any primaries, Dolby Vision profile 8.4 included) | `yes` | `hlg` | `bt.2020` | display peak | `auto` |
 | Dolby Vision profile 5 and 8 | `yes` | `pq` | `bt.2020` | display peak | `auto` |
+
+A HLG file keeps the HLG curve all the way to the layer. The system decoders hand HLG frames to the
+compositor tagged `ITU_R_2100_HLG`: that is the transfer function attachment on the decoder's own
+buffers for the iPhone clips used here, read before any colour conversion. A HLG-tagged layer is
+then shown in that curve, so conforming the picture to PQ on the way out would add a second
+transfer pair and move content QuickTime renders on the HLG curve onto the PQ one. With
+`target-trc=hlg` the layer reads `kCGColorSpaceITUR_2100_HLG` with the EDR flag on. Row 24 of
+`scripts/hdr-check.sh` holds that.
 
 `target-prim` follows the swapchain, never the file. The driver tags the layer from the swapchain,
 and a PQ swapchain is BT.2020, so asking mpv for Display P3 output into a BT.2020-tagged layer
