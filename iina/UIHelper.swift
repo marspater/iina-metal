@@ -226,16 +226,20 @@ class UIHelper {
   ///   this localization has not been sent the key yet, or the key when no table has it.
   static func string(_ key: String, comment: String = "") -> String {
     let value = Bundle.main.localizedString(forKey: key, value: "", table: nil)
-    if !value.isEmpty {
+    if value != key {
       return value
     }
     return developmentLanguageString(forKey: key, table: nil) ?? key
   }
 
+  /// The text of `key` in the development language, or `nil` when that table has no such key.
+  ///
+  /// A lookup that finds nothing returns the key it was given, so a missing key is recognised by
+  /// the reply being the key itself, not by the reply being empty.
   private static func developmentLanguageString(forKey key: String, table: String?) -> String? {
     guard let developmentLanguageBundle else { return nil }
     let value = developmentLanguageBundle.localizedString(forKey: key, value: "", table: table)
-    return value.isEmpty ? nil : value
+    return value == key ? nil : value
   }
 
   class TextFieldWithFixedAlignmentRect: NSTextField {

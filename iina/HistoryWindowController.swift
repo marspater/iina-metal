@@ -108,8 +108,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     window.contentView?.addSubview(scrollView)
     scrollView.padding(.all)
 
-    let emptyHistoryLabel = NSTextField(labelWithString: NSLocalizedString("history_window.no_history",
-                                                                          comment: "No playback history"))
+    let emptyHistoryLabel = NSTextField(labelWithString: UIHelper.shared.localized("history_window.no_history"))
     emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     emptyHistoryLabel.textColor = .tertiaryLabelColor

@@ -28,7 +28,7 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
   }
 
   @objc func menuSavePlaylist(_ sender: NSMenuItem) {
-    Utility.quickSavePanel(title: NSLocalizedString("panel.save_playlist", comment: "Save to playlist panel title"), types: ["m3u8"], sheetWindow: player.currentWindow) { (url) in
+    Utility.quickSavePanel(title: UIHelper.shared.localized("panel.save_playlist"), types: ["m3u8"], sheetWindow: player.currentWindow) { (url) in
       if url.isFileURL {
         var playlist = ""
         self.player.info.$playlist.withLock {
@@ -345,7 +345,7 @@ extension MainMenuActionHandler {
     let currentDir = player.info.currentURL?.deletingLastPathComponent()
     // In addition to subtitle files allow the user to choose video files as mpv will look for and
     // load embedded subtitle streams in the video file.
-    Utility.quickOpenPanel(title: NSLocalizedString("sidebar.load_external_subtitle", comment: "Load external subtitle panel title"), chooseDir: false, dir: currentDir,
+    Utility.quickOpenPanel(title: UIHelper.shared.localized("sidebar.load_external_subtitle"), chooseDir: false, dir: currentDir,
                            sheetWindow: player.currentWindow,
                            allowedFileTypes: Utility.containsSubExt) { url in
       self.player.loadExternalSubFile(url, delay: true)

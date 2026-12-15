@@ -1339,7 +1339,7 @@ class SettingsAccessory {
     }
 
     @objc func chooseFolder(_ sender: AnyObject) {
-      Utility.quickOpenPanel(title: NSLocalizedString("panel.choose_path", comment: "Choose a path panel title"), chooseDir: true, sheetWindow: chooseButton.window) { url in
+      Utility.quickOpenPanel(title: UIHelper.shared.localized("panel.choose_path"), chooseDir: true, sheetWindow: chooseButton.window) { url in
         Preference.set(url.path, for: .screenshotFolder)
         UserDefaults.standard.synchronize()
       }
