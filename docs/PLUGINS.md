@@ -8,7 +8,7 @@ they do upstream.
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
 | Upscaler | `io.github.marspater.upscaler` | 3.0.5 | `main.js` |
-| VR360 | `io.github.marspater.vr360` | 1.0.1 | `src/index.js` |
+| VR360 | `io.github.marspater.vr360` | 1.0.2 | `src/index.js` |
 
 ## How they get into the app
 
