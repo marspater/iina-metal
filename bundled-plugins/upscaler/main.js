@@ -291,6 +291,9 @@
         mpv: plan.mpv,
       });
 
+      // A resize that keeps the chain returns early below, but the sidebar still shows the new scale.
+      if (state.lastPlan) state.lastPlan.meta = plan.meta;
+
       // A shader the user or a script cleared from the list leaves the signature unchanged.
       const listed = safeGetExistingShaders();
       if (!showOSD && planSig === lastPlanSig && ownedShaderPaths.every((p) => listed.includes(p))) {

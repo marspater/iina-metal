@@ -619,4 +619,19 @@ test("switching to a manual mode applies that mode's chain", () => {
   assert.deepEqual(host.properties["glsl-shaders"], []);
 });
 
+test("a resize that keeps the chain still updates the scale in the sidebar", () => {
+  const host = createHost();
+  host.setVideo({
+    width: 720, height: 406, "video-out-params/w": 720, "video-out-params/h": 406, "osd-width": 1656, "osd-height": 934,
+  });
+  host.start();
+  const chain = host.properties["glsl-shaders"].slice();
+  host.setVideo({ "osd-width": 3420, "osd-height": 2148 });
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], chain);
+  const [, shown] = host.sidebarMessages[host.sidebarMessages.length - 1];
+  assert.equal(shown.video.viewportWidth, 3420);
+  assert.equal(shown.meta.scale, 4.75);
+});
+
 console.log(`\nALL ${passed} PLUGIN TESTS PASSED!`);
