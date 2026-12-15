@@ -67,8 +67,8 @@ compared on RGB after cropping to the picture area:
 | SDR 720p, real content | t=330 s | KosmicKrisp vs stock IINA 1.5.2 | captured, sheet only |
 
 80 dB is a difference of one to two code values of an 8-bit capture: no visible divergence, and no
-magenta or green cast on the profile 5 file on either driver. This is the same conclusion Lane K
-reached on the generated pattern clip, now on real Dolby Vision content.
+magenta or green cast on the profile 5 file on either driver. The generated pattern clip gave the same
+conclusion; this is it on real Dolby Vision content.
 
 ### Shader execution, proved per shader
 
@@ -130,10 +130,10 @@ than MoltenVK on the HDR10+ file and about the same on the profile 5 file; on th
 KosmicKrisp was clean for 35 seconds and then took all 24 drops in one burst, which is a stall
 rather than a sustained shortfall. On the 1080p and 720p rows every chain, including the two that
 are several times heavier than the others, holds its source rate with zero drops and zero delayed
-frames. The machine was not quiet during the 4K rows: other lanes were compiling and the player
+frames. The machine was not quiet during the 4K rows: other work was compiling on the machine and the player
 window is small and partly occluded, both of which bias drop counts upward, so those numbers are
 upper bounds. The twenty-minute battery rows that decide this properly happen once, at the gate,
-on the chain Mars picks.
+on the matte chain chosen at the checkpoint.
 
 
 ### Shader rows: what a valid one needs
@@ -181,7 +181,7 @@ gate.
 
 ### Human checkpoint 1 material
 
-Frames for a person to judge, in `~/.capy/artifacts/captain-malicious-puss/renders/META-21/`:
+Frames for a person to judge; the sheets travel with the checkpoint under the file names below:
 
 | Sheet | Content |
 |---|---|
@@ -199,10 +199,9 @@ How each column was made, because the columns must be comparable:
   (frame 7440 at t=310 s, frame 14400 at t=600 s). Apple's scaler offers only 1.5x, 2x and 4x and
   refuses sources wider than 1280 px, so 1.5x is the only factor that compares with these.
 - The QuickTime column is **not in the sheet, by decision**: the checkpoint is the scaler pick, and
-  HDR reference appearance is settled on the panel at the second checkpoint. It is not there because
-  QuickTime is uncapturable. QuickTime is capturable on this machine — Lane K captured it from the
-  same app on the generated HDR pattern — and my grey frames were the wrong window: a 700x270 or
-  1280x135 window is QuickTime's chrome, not a video window. The correct target is its 1710x962
+  HDR reference appearance is settled on the panel at the second checkpoint. QuickTime is capturable on this machine — it was captured from
+  the same app on the generated HDR pattern — and the grey frames from the earlier attempt were the
+  wrong window: a 700x270 or 1280x135 window is QuickTime's chrome, not a video window. The correct target is its 1710x962
   movie window, and the extra wrinkle is that these two files raise QuickTime's "media isn't
   compatible" alert (the profile 5 clip carries 6-channel E-AC-3), which holds the window in its
   loading state until someone presses Continue once.
