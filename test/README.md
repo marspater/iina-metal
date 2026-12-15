@@ -39,7 +39,8 @@ The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test
 
 ## Environment
 
-- `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip. A
+- `IINA_APP=/path/to/IINA.app` — inspect a built bundle; an absolute or a relative path both work,
+  the second resolved against the directory the suite is run from. Without it those checks skip. A
   bundle-dependent check names what it could not find and skips, so a machine with no build in the
   tree is never red for the wrong reason; it is red only when a bundle is there and disagrees with
   the contract. `i18n-fallback.test.js` needs `swiftc` for the same reason and skips without it.

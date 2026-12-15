@@ -11,6 +11,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { check, ok, match, skip, finish } = require("./harness");
 const sources = require("./sources");
 
@@ -123,7 +124,10 @@ ok(
 
 function candidateBundles() {
   const candidates = [];
-  if (process.env.IINA_APP) candidates.push(process.env.IINA_APP);
+  // `IINA_APP` is resolved at the point it is taken, not where it is compared: a relative one used to
+  // leave the expected driver path relative while the manifest's `library_path` resolved to an
+  // absolute one, and the comparison then failed on a perfectly good bundle.
+  if (process.env.IINA_APP) candidates.push(path.resolve(process.env.IINA_APP));
   // The fork builds a product called IINA Metal into .build, so both names and both layouts are
   // candidates: the upstream one keeps a bundle read from an older tree working.
   const layouts = [
@@ -150,7 +154,7 @@ function candidateBundles() {
   } catch (e) {
     // No DerivedData on this machine.
   }
-  return candidates.filter((candidate) => fs.existsSync(candidate));
+  return candidates.map((candidate) => path.resolve(candidate)).filter((candidate) => fs.existsSync(candidate));
 }
 
 const bundle = candidateBundles().find((candidate) => fs.existsSync(candidate));
@@ -159,6 +163,10 @@ if (!bundle) {
   skip(
     "built bundle contains the ICD manifest and the driver",
     "no built IINA.app found; build one and set IINA_APP=/path/to/IINA.app. The copy phase and the app's constant are checked above"
+  );
+  skip(
+    "the bundle checks pass with a relative IINA_APP",
+    "no built IINA.app found to name relatively; this needs the same bundle the checks above read"
   );
 } else {
   const resources = path.join(bundle, "Contents", "Resources");
@@ -177,6 +185,25 @@ if (!bundle) {
     // either fail to open it or pick up a driver the user happens to have installed.
     check("the manifest's library_path exists inside the bundle", fs.existsSync(resolved), true);
     check("the manifest's library_path is the driver in Frameworks", resolved, bundledDriver);
+  }
+
+  // The same checks once more with `IINA_APP` named relatively, which is how a person in the build
+  // directory types it. Guarded so the child does not spawn a third copy.
+  if (process.env.IINA_BUNDLE_RELATIVE_SELF_TEST) {
+    skip("the bundle checks pass with a relative IINA_APP", "this is the relative-path child run");
+  } else {
+    const child = spawnSync(process.execPath, [__filename], {
+      cwd: path.dirname(bundle),
+      env: { ...process.env, IINA_APP: path.basename(bundle), IINA_BUNDLE_RELATIVE_SELF_TEST: "1" },
+      encoding: "utf8",
+    });
+    const output = (child.stdout || "") + (child.stderr || "");
+    check(
+      "the bundle checks pass with a relative IINA_APP",
+      [child.status, /PASS: built bundle contains the ICD manifest/.test(output)],
+      [0, true],
+      output.split("\n").filter((line) => /FAILED|^  \d+\.|    got /.test(line)).slice(0, 4).join(" | ")
+    );
   }
 
   // A copy that keeps x86_64 or an unsigned file is a Mac of a different shape than the one tested.
