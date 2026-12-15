@@ -21,6 +21,7 @@ class OSCToolbarButton {
     toolbarButton.tag = buttonType.rawValue
     toolbarButton.refusesFirstResponder = true
     toolbarButton.toolTip = buttonType.localizedDescription()
+    toolbarButton.setAccessibilityLabel(buttonType.localizedDescription())
     let buttonHeight = Preference.ToolBarButton.frameSize
     let buttonWidth = reducedWidth ? Preference.ToolBarButton.compactFrameWidth : Preference.ToolBarButton.frameSize
     toolbarButton.size(width: buttonWidth, height: buttonHeight)
