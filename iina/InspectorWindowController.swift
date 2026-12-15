@@ -738,6 +738,7 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
     watchTableView.focusRingType = .none
     watchTableView.allowsColumnReordering = false
     watchTableView.autosaveName = "InspectorWatchTable"
+    watchTableView.setAccessibilityLabel(ui.localized("status_watch"))
     watchTableView.delegate = self
     watchTableView.dataSource = self
 

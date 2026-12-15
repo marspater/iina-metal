@@ -140,6 +140,7 @@
 "playlist.loop_off" = "Off";
 "playlist.loop_file" = "Single file";
 "playlist.loop_playlist" = "Playlist";
+"playlist.now_playing" = "Now playing";
 "sidebar.reset_label" = "Reset %@";
 "sidebar.scroll" = "Scroll";
 "settings.help_link" = "Open help page";

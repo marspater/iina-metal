@@ -106,6 +106,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     tableView.doubleAction = #selector(doubleAction)
     tableView.registerForDraggedTypes([.iinaPlaylistItem, .nsFilenames, .nsURL, .string])
     tableView.headerView = nil
+    tableView.setAccessibilityLabel(NSLocalizedString("sidebar.playlist", comment: "playlist"))
     tableView.backgroundColor = .sidebarTableBackground
     tableView.gridStyleMask = [.solidHorizontalGridLineMask]
 
@@ -777,6 +778,8 @@ class PlaylistIsChosenCellView: NSTableCellView {
     super.init(frame: frameRect)
     addSubview(label)
     label.padding(.horizontal(2)).center(.y)
+    // The triangle only marks the playing row; the row says so itself, so keep it out of the tree.
+    label.setAccessibilityElement(false)
   }
   
   required init?(coder: NSCoder) {
@@ -851,6 +854,7 @@ class PlaylistTrackCellView: NSTableCellView {
   }
 
   func update(pane: SidebarPlaylistPane, player: PlayerCore, item: MPVPlaylistItem, row: Int) {
+    setAccessibilityLabel(item.isPlaying ? NSLocalizedString("playlist.now_playing", comment: "now_playing") : nil)
     // file name
     let filename = item.filenameForDisplay
     let displayStr: String = NSString(string: filename).deletingPathExtension
@@ -975,5 +979,7 @@ class PlaylistPrefixButton: NSButton {
 
   private func refresh() {
     self.title = isFolded ? "…" : text
+    // Folded, the title is the ellipsis: name the folder itself instead of announcing the glyph.
+    setAccessibilityLabel(text.isEmpty ? nil : text)
   }
 }
