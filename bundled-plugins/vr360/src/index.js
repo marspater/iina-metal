@@ -383,8 +383,15 @@ function cycleOverride(key, list, noun) {
     return String(option.id);
   });
   var index = ids.indexOf(String(session.state.overrides[key]));
-  var next = ids[(index + 1) % ids.length];
-  chooseOverride(key, next, list, noun);
+  // A choice the shader cannot show would turn VR360 off, and every later press would change nothing.
+  for (var step = 1; step < ids.length; step++) {
+    var next = ids[(index + step) % ids.length];
+    if (session.canShow(key, next)) {
+      chooseOverride(key, next, list, noun);
+      return;
+    }
+  }
+  osd("VR360 " + noun + ": no other one fits this video");
 }
 
 function chooseOverride(key, id, list, noun) {
@@ -414,8 +421,8 @@ function cycleLayout() {
 
 function swapEye() {
   var next = session.state.overrides.eye === "left" ? "right" : "left";
-  session.setOverride("eye", next);
   rememberEye(next);
+  session.setOverride("eye", next);
   updateMenu();
   osd("VR360 — " + session.describe());
 }
@@ -527,8 +534,8 @@ function buildMenu() {
     var item = menu.item(
       id === "left" ? "Left" : "Right",
       function () {
-        session.setOverride("eye", id);
         rememberEye(id);
+        session.setOverride("eye", id);
         updateMenu();
         osd("VR360 — " + session.describe());
       },
@@ -569,6 +576,25 @@ function buildMenu() {
   );
   menu.addItem(viewMenu);
 }
+
+/** Settings changed while a video plays apply to it, the way the menu does. */
+var lastPrefs = "";
+
+function syncPreferences() {
+  if (windowClosed) return;
+  var signature = ["eye", "sampling", "dragToPan", "showHud", "dragSensitivity", "invertDrag", "topSafeArea", "bottomSafeArea"]
+    .map(function (key) { return String(pref(key)); })
+    .join("|");
+  if (signature === lastPrefs) return;
+  lastPrefs = signature;
+  if (!session.state.detected) return;
+  session.setOverride("eye", pref("eye") === "right" ? "right" : "left");
+  session.setSampling(String(pref("sampling")));
+  refreshOverlay();
+  updateMenu();
+}
+
+var prefTimer = setInterval(syncPreferences, 2000);
 
 function updateMenu() {
   if (windowClosed) return;
@@ -678,6 +704,7 @@ session.onChange(function () {
 
 session.onError(function (message) {
   osd(message);
+  if (!session.state.enabled) restoreAspectRatio();
   refreshOverlay();
   updateMenu();
 });
@@ -722,7 +749,10 @@ function stop() {
 }
 event.on("iina.window-will-close", stop);
 // Disabled, reloaded or updated: without this mpv keeps projecting with nothing left to turn it off.
-event.on("iina.plugin-will-unload", stop);
+event.on("iina.plugin-will-unload", function () {
+  clearInterval(prefTimer);
+  stop();
+});
 
 buildMenu();
 

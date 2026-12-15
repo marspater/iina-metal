@@ -7,25 +7,32 @@
  * overshoot check, VR guard, and playlist transition is unit-tested in plain Node.
  */
 
+// `runsAbove` is the output/source ratio a shader's own `//!WHEN` line asks for: below it the file is in
+// mpv's list and does nothing. Checked
+// against mpv's vo-passes.
 const SHADER_FILES = {
   "ravu-zoom-ar-r3": {
     file: "ravu-zoom-ar-r3.hook",
-    shortName: "RAVU-Zoom-AR r3",
+    shortName: "RAVU-Zoom",
+    runsAbove: 1,
     scaleFactor: "window", // scales straight to OUTPUT.w x OUTPUT.h
   },
   "ravu-lite-ar-r4": {
     file: "ravu-lite-ar-r4.hook",
-    shortName: "RAVU-Lite-AR r4",
+    shortName: "RAVU-Lite",
+    runsAbove: 1.415,
     scaleFactor: 2,
   },
   "nnedi3-nns64": {
     file: "nnedi3-nns64-win8x4.hook",
     shortName: "NNEDI3-64",
+    runsAbove: 1.415,
     scaleFactor: 2,
   },
   "FSRCNNX_x2_16": {
     file: "FSRCNNX_x2_16-0-4-1.glsl",
     shortName: "FSRCNNX-16",
+    runsAbove: 1.1,
     scaleFactor: 2,
   },
   "CfL_Prediction": {
@@ -36,11 +43,13 @@ const SHADER_FILES = {
   "SSimDownscaler": {
     file: "SSimDownscaler.glsl",
     shortName: "SSimDownscaler",
+    onlyShrinks: true,
     scaleFactor: 1,
   },
   "ArtCNN_C4F16": {
     file: "ArtCNN_C4F16.glsl",
-    shortName: "ArtCNN C4F16",
+    shortName: "ArtCNN",
+    runsAbove: 1.3,
     scaleFactor: 2,
   },
   "Anime4K_Upscale_VL": {
@@ -168,6 +177,27 @@ function overshootsWindow(videoWidth, videoHeight, viewportWidth, viewportHeight
   return videoWidth * 2 > viewportWidth + 1 || videoHeight * 2 > viewportHeight + 1;
 }
 
+/** The shaders of a chain that their own size condition skips, as { shortName: why }. */
+function idleShaders(shaders, ratio) {
+  const idle = {};
+  if (!(ratio > 0)) return idle;
+  // The downscaler compares the window with the picture a 2x shader before it left.
+  let remaining = ratio;
+  for (const key of shaders) {
+    const { shortName, scaleFactor, runsAbove, onlyShrinks } = SHADER_FILES[key];
+    if (runsAbove && ratio <= runsAbove) idle[shortName] = `idle below ${runsAbove.toFixed(2)}×`;
+    else if (onlyShrinks && remaining >= 1) idle[shortName] = "idle, nothing to shrink";
+    else if (scaleFactor === 2) remaining /= 2;
+  }
+  return idle;
+}
+
+/** Names as shown to the user: a shader that is attached but skipped says so. */
+function describeChain(names, meta) {
+  const idle = (meta && meta.idle) || {};
+  return names.map((name) => (idle[name] ? `${name} (${idle[name]})` : name)).join(" + ");
+}
+
 /**
  * Compute the exact shader list and mpv properties for the current frame & mode.
  *
@@ -202,18 +232,6 @@ function planUpscaling(input) {
     deband: "no",
   };
 
-  if (input.bypassCompare) {
-    return {
-      tier: "compare",
-      mode,
-      shaders: [],
-      shaderFiles: [],
-      shortNames: [],
-      mpv: null,
-      meta: { isHdr: isHdrSource(video), bitDepth: detectBitDepth(video), is8BitSdr: is8BitSdr(video), scale: null },
-    };
-  }
-
   // VR guard: when mpv360.glsl is present in glsl-shaders, append no prescaler and nothing else.
   if (hasMpv360(input.existingShaders)) {
     return {
@@ -230,6 +248,19 @@ function planUpscaling(input) {
   if (mode === "off") {
     return {
       tier: "off",
+      mode,
+      shaders: [],
+      shaderFiles: [],
+      shortNames: [],
+      mpv: null,
+      meta: { isHdr: isHdrSource(video), bitDepth: detectBitDepth(video), is8BitSdr: is8BitSdr(video), scale: null },
+    };
+  }
+
+  // After VR and Off: with no chain of ours there is nothing to compare.
+  if (input.bypassCompare) {
+    return {
+      tier: "compare",
       mode,
       shaders: [],
       shaderFiles: [],
@@ -362,6 +393,7 @@ function planUpscaling(input) {
       isLowRes,
       needsUpscale,
       scale,
+      idle: idleShaders(shaders, hasDims ? Math.min(ow / vw, oh / vh) : 0),
     },
   };
 }
@@ -379,5 +411,6 @@ module.exports = {
   detectBitDepth,
   is8BitSdr,
   hasMpv360,
+  describeChain,
   planUpscaling,
 };

@@ -37,7 +37,7 @@
       preferences.set(key, value);
       preferences.sync();
     } catch (e) {
-      console.warn(`Video Upscaler: failed to save ${key}: ${e}`);
+      console.warn(`Upscaler: failed to save ${key}: ${e}`);
     }
   }
 
@@ -74,7 +74,7 @@
       mpv.set(prop, value);
       return true;
     } catch (e) {
-      console.warn(`Video Upscaler: mpv.set(${prop}, ${value}) skipped: ${e}`);
+      console.warn(`Upscaler: mpv.set(${prop}, ${value}) skipped: ${e}`);
       return false;
     }
   }
@@ -84,7 +84,7 @@
       mpv.command(name, args);
       return true;
     } catch (e) {
-      console.warn(`Video Upscaler: mpv.command(${name}) skipped: ${e}`);
+      console.warn(`Upscaler: mpv.command(${name}) skipped: ${e}`);
       return false;
     }
   }
@@ -133,6 +133,7 @@
     bypassCompare: false,
     lastPlan: null,
     video: null,
+    compareKey: "",
   };
 
   // Track ONLY the shader paths appended by this plugin so we never call `clr` or `set`
@@ -275,11 +276,13 @@
         video,
       });
 
+      if (plan.tier !== "compare") state.bypassCompare = false;
+
       const chain = [];
       for (let i = 0; i < plan.shaderFiles.length; i++) {
         const shaderPath = resolveBundledShaderPath(plan.shaderFiles[i]);
         if (file && typeof file.exists === "function" && !file.exists(shaderPath)) {
-          console.warn(`Video Upscaler: missing vendored shader ${shaderPath}`);
+          console.warn(`Upscaler: missing vendored shader ${shaderPath}`);
           continue;
         }
         chain.push({ path: shaderPath, name: plan.shortNames[i] });
@@ -341,29 +344,30 @@
         failedPlanSig = planSig;
         failedPlanCount = 1;
       }
-      state.lastPlan = Object.assign({}, plan, { activeNames });
+      const partial = activeNames.length < plan.shaderFiles.length;
+      state.lastPlan = Object.assign({}, plan, { activeNames, partial });
 
       if (showOSD) {
         if (plan.tier === "compare") {
           safeOsd("A/B Compare: ORIGINAL (Shaders Off)");
         } else if (plan.tier === "vr-bypass") {
-          safeOsd("Upscaler: VR bypass (mpv360 active)");
-        } else if (chain.length > 0) {
+          safeOsd("Upscaler: paused while VR360 is on");
+        } else if (plan.shaderFiles.length > 0) {
           const debandTag = plan.mpv && plan.mpv.deband === "yes" ? " + Deband" : "";
-          const names = activeNames.length > 0 ? activeNames.join(" + ") : "no shader attached";
-          const partialTag = activeNames.length < chain.length ? " (partial)" : "";
+          const names = activeNames.length > 0 ? planner.describeChain(activeNames, plan.meta) : "no shader attached";
+          const partialTag = partial ? " (partial)" : "";
           safeOsd(`Upscaler: ${names}${debandTag}${partialTag}`);
         } else if (plan.tier === "standby") {
-          safeOsd("Upscaler: Standby (native / 4K)");
+          safeOsd("Upscaler: Standby (window not larger than video)");
         } else {
-          safeOsd("Upscaler: Off (Default mpv Scalers)");
+          safeOsd("Upscaler: Off (mpv’s own scalers)");
         }
       }
 
       updateSidebar();
     } catch (error) {
-      console.error("Video Upscaler: failed to apply plan:", error);
-      if (showOSD) safeOsd("Video Upscaler: error applying shaders");
+      console.error("Upscaler: failed to apply plan:", error);
+      if (showOSD) safeOsd("Upscaler: error applying shaders");
     }
   }
 
@@ -397,6 +401,14 @@
     applyPlan(true);
   }
 
+  function accentColor() {
+    try {
+      return core.getTheme().accentColor;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function updateSidebar() {
     if (windowClosed) return;
     try {
@@ -409,9 +421,12 @@
         bypassCompare: state.bypassCompare,
         video: state.video,
         tier: plan ? plan.tier : "standby",
-        activeNames: plan ? plan.activeNames : [],
+        chain: plan ? planner.describeChain(plan.activeNames, plan.meta) : "",
+        partial: !!plan && plan.partial,
         deband: plan && plan.mpv ? plan.mpv.deband : "no",
         meta: plan ? plan.meta : null,
+        compareKey: state.compareKey,
+        accent: accentColor(),
       });
     } catch (e) {
       // Sidebar not open yet.
@@ -435,6 +450,7 @@
     const sig = prefSignature();
     if (sig === lastPrefSig) return;
     lastPrefSig = sig;
+    state.bypassCompare = false;
     state.mode = loadMode();
     state.hdScaler = loadHdScaler();
     state.lowResScaler = loadLowResScaler();
@@ -511,6 +527,12 @@
         failedPlanCount = 0;
         // Reloading the plugins sends this for a file that already plays, and no video-reconfig follows.
         videoReady = hasVideoParams();
+        if (!videoReady) {
+          // The last file's size and chain are not this one's.
+          state.video = null;
+          state.lastPlan = null;
+          updateSidebar();
+        }
       });
       // Plan at once, so the chain is in place for the first frame. mpv sends this twice for a file, and
       // video-out-params can still hold the previous file's size the first time, so every one counts. It
@@ -559,6 +581,7 @@
     );
 
     const compareKey = pickFreeShortcut(["Alt+Shift+b", "Meta+Alt+b"]);
+    state.compareKey = { "Alt+Shift+b": "⌥⇧B", "Meta+Alt+b": "⌥⌘B" }[compareKey] || "";
     menu.addItem(
       menu.item(
         "A/B Compare Original vs Upscaled",
@@ -573,6 +596,6 @@
   try {
     initializePlugin();
   } catch (error) {
-    console.error("Video Upscaler: failed to initialize:", error);
+    console.error("Upscaler: failed to initialize:", error);
   }
 })();

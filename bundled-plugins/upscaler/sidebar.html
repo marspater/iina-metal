@@ -2,219 +2,188 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Video Upscaler</title>
+    <title>Upscaler</title>
     <style>
+        /* Sizes and the selected card follow the player's own sidebar (SidebarLayoutPane). */
         :root {
-            --bg-color: #1e1e1e;
-            --text-color: #e0e0e0;
-            --btn-bg: #2d2d2d;
-            --btn-border: #444;
-            --btn-hover: #3a3a3a;
-            --btn-active: #007aff;
-            --btn-lowres: #30b0c7;
-            --btn-warn: #ff9f0a;
-            --btn-standby: #3d5a80;
-            --desc-color: #999;
-            --pill-bg: rgba(255, 255, 255, 0.08);
+            color-scheme: light dark;
+            --accent: #007aff;
+            --text: rgba(0, 0, 0, 0.85);
+            --secondary: rgba(0, 0, 0, 0.6);
+            --card: rgba(128, 128, 128, 0.1);
+            --card-hover: rgba(128, 128, 128, 0.2);
+            --border: rgba(0, 0, 0, 0.12);
+            --chosen: rgba(0, 0, 0, 0.35);
+            --error: #c4001a;
         }
 
-        @media (prefers-color-scheme: light) {
+        @media (prefers-color-scheme: dark) {
             :root {
-                --bg-color: #f5f5f5;
-                --text-color: #333;
-                --btn-bg: #ffffff;
-                --btn-border: #d1d1d1;
-                --btn-hover: #e8e8e8;
-                --btn-active: #007aff;
-                --btn-lowres: #0b849e;
-                --btn-warn: #c96a00;
-                --btn-standby: #5c7ea8;
-                --desc-color: #666;
-                --pill-bg: rgba(0, 0, 0, 0.06);
+                --text: rgba(255, 255, 255, 0.85);
+                --secondary: rgba(255, 255, 255, 0.65);
+                --border: rgba(255, 255, 255, 0.12);
+                --chosen: rgba(255, 255, 255, 0.35);
+                --error: #ff6961;
             }
         }
 
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font: 12px/1.35 -apple-system, BlinkMacSystemFont, sans-serif;
             margin: 0;
-            padding: 14px;
-            background-color: var(--bg-color);
-            color: var(--text-color);
-            box-sizing: border-box;
+            padding: 16px;
+            background: transparent;
+            color: var(--text);
+            cursor: default;
+            -webkit-user-select: none;
+            user-select: none;
         }
 
         h2 {
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.6px;
-            margin: 14px 0 8px;
-            font-weight: 600;
-            color: var(--desc-color);
+            font-size: 12px;
+            font-weight: 700;
+            margin: 18px 0 8px;
+            color: var(--secondary);
         }
 
-        h2:first-of-type {
-            margin-top: 0;
+        #scaler-status, button {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 11px;
         }
 
         #scaler-status {
             font-size: 11px;
-            color: var(--text-color);
-            background: var(--pill-bg);
-            border: 1px solid var(--btn-border);
-            border-radius: 8px;
-            padding: 8px 10px;
-            line-height: 1.45;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
+            font-variant-numeric: tabular-nums;
+            -webkit-user-select: text;
+            user-select: text;
         }
 
-        #scaler-status .sub {
-            color: var(--desc-color);
-            display: block;
-            margin-top: 2px;
-            word-break: break-word;
+        #error-log {
+            color: var(--error);
+            font-size: 11px;
         }
 
-        .container {
-            display: flex;
-            flex-direction: column;
-            margin-bottom: 0.4em;
+        .container, .seg2, .seg3 {
+            display: grid;
             gap: 8px;
         }
 
         .seg2 {
-            display: grid;
             grid-template-columns: repeat(2, 1fr);
-            gap: 6px;
         }
 
         .seg3 {
-            display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
+        }
+
+        button {
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
         }
 
         .seg2 button, .seg3 button {
             text-align: center;
             align-items: center;
-            padding: 8px 6px;
-        }
-
-        button {
-            background-color: var(--btn-bg);
-            border: 1px solid var(--btn-border);
-            color: var(--text-color);
-            padding: 10px 12px;
-            border-radius: 8px;
-            cursor: pointer;
-            text-align: left;
-            transition: all 0.15s ease-in-out;
-            outline: none;
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
+            padding: 7px 3px;
         }
 
         button:hover {
-            background-color: var(--btn-hover);
+            background: var(--card-hover);
         }
 
-        button.active {
-            background-color: var(--btn-active);
-            border-color: var(--btn-active);
-            color: #fff;
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
         }
 
-        button.lowres {
-            background-color: var(--btn-lowres);
-            border-color: var(--btn-lowres);
-            color: #fff;
+        /* Chosen, but the file playing now does not use it. */
+        button[aria-pressed="true"] {
+            border-color: var(--chosen);
+            box-shadow: inset 0 0 0 1px var(--chosen);
         }
 
-        button.warn {
-            background-color: var(--btn-warn);
-            border-color: var(--btn-warn);
-            color: #fff;
-        }
-
-        button.standby {
-            background-color: var(--btn-standby);
-            border-color: var(--btn-standby);
-            color: #fff;
-        }
-
-        button.active .desc,
-        button.lowres .desc,
-        button.warn .desc,
-        button.standby .desc {
-            color: rgba(255, 255, 255, 0.88);
+        /* Chosen and in use. */
+        button[aria-pressed="true"].in-use {
+            border-color: var(--accent);
+            box-shadow: inset 0 0 0 1px var(--accent);
+            background: color-mix(in srgb, var(--accent) 10%, transparent);
         }
 
         .label {
             font-weight: 600;
-            font-size: 12px;
         }
 
-        .desc {
-            font-size: 10.5px;
-            color: var(--desc-color);
-            line-height: 1.35;
+        .desc, .sub {
+            font-size: 11px;
+            color: var(--secondary);
         }
 
-        hr {
-            border: 0;
-            border-top: 1px solid var(--btn-border);
-            margin: 3px 0;
+        .sub {
+            margin-top: 2px;
+            overflow-wrap: break-word;
+        }
+
+        /* Three cards need about 100 points each; a narrow sidebar stacks them. */
+        @media (max-width: 345px) {
+            .seg3 {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
 <body>
-    <div id="error-log" style="color: #ff4444; font-family: monospace; font-size: 10px; margin-bottom: 6px;"></div>
-    <h2>Video Upscaler</h2>
-    <div id="scaler-status" role="status">Waiting for video...</div>
+    <div id="error-log" role="alert"></div>
+    <div id="scaler-status" role="status">Waiting for video…</div>
 
     <div class="container">
         <button id="btn-compare">
-            <div class="label">A/B Compare: Original vs Upscaled (⌥⇧B)</div>
-            <div class="desc">Bypass shaders &amp; deband temporarily to check faces &amp; skin tones.</div>
+            <div class="label">Compare with Original</div>
+            <div class="desc">Turns shaders and deband off until you click again.</div>
         </button>
     </div>
 
-    <h2>Mode</h2>
-    <div class="container" id="mode-container"></div>
+    <h2 id="mode-title">Mode</h2>
+    <div class="container" id="mode-container" role="group" aria-labelledby="mode-title"></div>
 
-    <h2>Live-Action Low-Res (≤576p)</h2>
-    <div class="seg3" id="lowres-seg">
+    <h2 id="lowres-title">Live Action: Low-Res (up to 1024×576)</h2>
+    <div class="seg3" id="lowres-seg" role="group" aria-labelledby="lowres-title">
         <button data-scaler="nnedi3-nns64">
             <div class="label">NNEDI3-64</div>
-            <div class="desc">Soft, no block sharpen</div>
+            <div class="desc">Soft edges</div>
         </button>
         <button data-scaler="ravu-zoom-ar-r3">
-            <div class="label">RAVU-Zoom r3</div>
-            <div class="desc">Direct to window</div>
+            <div class="label">RAVU-Zoom</div>
+            <div class="desc">Exact size</div>
         </button>
-        <button data-scaler="nnedi3-ravu">
+        <button data-scaler="nnedi3-ravu" title="NNEDI3 joins when the window is at least twice the video’s size.">
             <div class="label">NNEDI3 + RAVU</div>
-            <div class="desc">Higher GPU load</div>
+            <div class="desc">More GPU load</div>
         </button>
     </div>
 
-    <h2>Live-Action HD (720p–1080p)</h2>
-    <div class="seg2" id="hd-seg">
+    <h2 id="hd-title">Live Action: HD (anything larger)</h2>
+    <div class="seg2" id="hd-seg" role="group" aria-labelledby="hd-title">
         <button data-scaler="ravu-zoom-ar-r3">
             <div class="label">RAVU-Zoom</div>
-            <div class="desc">Direct AR</div>
+            <div class="desc">Exact size</div>
         </button>
         <button data-scaler="FSRCNNX_x2_16">
             <div class="label">FSRCNNX-16</div>
-            <div class="desc">2× CNN</div>
+            <div class="desc">2× neural network</div>
         </button>
         <button data-scaler="ravu-lite-ar-r4">
             <div class="label">RAVU-Lite</div>
-            <div class="desc">2× AR</div>
+            <div class="desc">2×, lightest</div>
         </button>
-        <button data-scaler="nnedi3-ravu">
+        <button data-scaler="nnedi3-ravu" title="NNEDI3 joins when the window is at least twice the video’s size.">
             <div class="label">NNEDI3 + RAVU</div>
-            <div class="desc">Higher GPU load</div>
+            <div class="desc">More GPU load</div>
         </button>
     </div>
 
@@ -222,19 +191,18 @@
     <div class="container">
         <button id="btn-auto-only">
             <div class="label">Only Upscale When Needed</div>
-            <div class="desc">Auto-standby on 4K/native playback to save battery on MacBook Air.</div>
+            <div class="desc">Stands by when the window is not larger than the video, to save power.</div>
         </button>
     </div>
 
     <script>
       try {
         const modes = [
-            { id: "live-action", label: "Live Action (Auto HD / Low-Res)", desc: "Photographic prescalers + CfL Chroma, zero sharpening, 8-bit SDR deband." },
-            { id: "animation", label: "Animation", desc: "ArtCNN C4F16 + CfL Chroma for drawings and anime." },
-            { id: "text", label: "Text / Screen Recording", desc: "CAS-scaled + CfL Chroma for sharp UI and code." },
-            { id: "downscale", label: "Downscale (4K)", desc: "SSimDownscaler + CfL Chroma with Mitchell downscaling." },
-            null,
-            { id: "off", label: "Off (mpv Built-In Scalers)", desc: "Removes plugin shaders and restores deband=no." }
+            { id: "live-action", label: "Live Action", desc: "The scaler chosen below + CfL Chroma, no sharpening. Deband on 8-bit SDR." },
+            { id: "animation", label: "Animation", desc: "ArtCNN + CfL Chroma for drawings and anime. Low-res also gets Anime4K Restore." },
+            { id: "text", label: "Text / Screen Recording", desc: "CAS + CfL Chroma for sharp UI and code." },
+            { id: "downscale", label: "Downscale", desc: "SSimDownscaler + CfL Chroma for video larger than the window." },
+            { id: "off", label: "Off", desc: "Removes the plugin’s shaders and restores your own mpv settings." }
         ];
 
         const modeContainer = document.getElementById("mode-container");
@@ -242,10 +210,6 @@
         const modeButtons = {};
 
         modes.forEach(m => {
-            if (m === null) {
-                modeContainer.appendChild(document.createElement("hr"));
-                return;
-            }
             const btn = document.createElement("button");
             const l = document.createElement("div");
             l.className = "label";
@@ -284,64 +248,63 @@
             const v = msg.video;
             const meta = msg.meta || {};
             if (!v) {
-                statusEl.textContent = "Waiting for video...";
+                statusEl.textContent = "Waiting for video…";
                 return;
             }
             const tierLabel =
-                msg.tier === "compare" ? "A/B ORIGINAL" :
-                msg.tier === "vr-bypass" ? "VR Bypass (mpv360)" :
-                msg.tier === "live-lowres" ? "Live Action Low-Res" :
-                msg.tier === "live-hd" ? "Live Action HD" :
-                msg.tier === "animation" ? "Animation" :
-                msg.tier === "text" ? "Text / Screencast" :
-                msg.tier === "downscale" ? "Downscale" :
-                msg.tier === "standby" ? "Standby" : "Off";
+                msg.tier === "vr-bypass" ? "Paused while VR360 is on" :
+                msg.tier === "live-lowres" ? "Live Action: Low-Res" :
+                msg.tier === "live-hd" ? "Live Action: HD" :
+                (modes.find(m => m.id === msg.tier) || {}).label;
 
             const colorBadge = `${meta.bitDepth || 8}-bit ${meta.isHdr ? "HDR" : "SDR"}`;
-            const scaleTxt = meta.scale ? ` (${meta.scale}×)` : "";
-            const line1 = `${v.width}×${v.height} → ${v.viewportWidth}×${v.viewportHeight}${scaleTxt} · ${colorBadge}`;
+            // The picture's size on screen; the window itself may be wider or taller, with bars.
+            const scale = Math.min(v.viewportWidth / v.width, v.viewportHeight / v.height);
+            const line1 = `${v.width}×${v.height} → ${Math.round(v.width * scale)}×${Math.round(v.height * scale)}`
+                + ` (${Number(scale.toFixed(2))}×) · ${colorBadge}`;
 
-            let line2 = `${tierLabel}`;
+            let line2 = tierLabel;
             if (msg.tier === "compare") {
-                line2 = "Showing untouched original — press ⌥⇧B to restore";
-            } else if (Array.isArray(msg.activeNames) && msg.activeNames.length > 0) {
+                line2 = "Showing the original";
+            } else if (msg.chain || msg.partial) {
                 const deband = msg.deband === "yes" ? " + Deband" : "";
-                line2 = `${tierLabel}: ${msg.activeNames.join(" + ")}${deband}`;
+                line2 = `${tierLabel}: ${msg.chain || "no shader attached"}${deband}${msg.partial ? " (partial)" : ""}`;
             } else if (msg.tier === "standby") {
-                line2 = "Standby — source already fills or exceeds window";
+                line2 = "Standby: the window is not larger than the video";
             }
 
             statusEl.innerHTML = "";
             const d1 = document.createElement("div");
             d1.textContent = line1;
-            const d2 = document.createElement("span");
+            const d2 = document.createElement("div");
             d2.className = "sub";
             d2.textContent = line2;
             statusEl.appendChild(d1);
             statusEl.appendChild(d2);
         }
 
+        function setPressed(btn, pressed, inUse) {
+            btn.setAttribute("aria-pressed", String(pressed));
+            btn.classList.toggle("in-use", pressed && inUse);
+        }
+
         iina.onMessage("update", (msg) => {
             if (!msg) return;
+            if (msg.accent) document.documentElement.style.setProperty("--accent", msg.accent);
+            const comparing = msg.tier === "compare";
             Object.entries(modeButtons).forEach(([id, btn]) => {
-                btn.classList.remove("active", "lowres", "standby");
-                if (id === msg.mode && !msg.bypassCompare) {
-                    if (msg.tier === "standby") btn.classList.add("standby");
-                    else if (msg.tier === "live-lowres") btn.classList.add("lowres");
-                    else btn.classList.add("active");
-                }
+                setPressed(btn, id === msg.mode, !comparing && msg.tier !== "vr-bypass");
             });
             Object.entries(lowResButtons).forEach(([k, btn]) => {
-                btn.classList.toggle("active", k === msg.lowResScaler);
+                setPressed(btn, k === msg.lowResScaler, msg.tier === "live-lowres");
             });
             Object.entries(hdButtons).forEach(([k, btn]) => {
-                btn.classList.toggle("active", k === msg.hdScaler);
+                setPressed(btn, k === msg.hdScaler, msg.tier === "live-hd");
             });
-            compareBtn.classList.toggle("warn", !!msg.bypassCompare);
-            compareBtn.querySelector(".label").textContent = msg.bypassCompare
-                ? "Showing ORIGINAL — Click to Restore (⌥⇧B)"
-                : "A/B Compare: Original vs Upscaled (⌥⇧B)";
-            autoOnlyBtn.classList.toggle("active", !!msg.autoOnlyWhenNeeded);
+            setPressed(compareBtn, comparing, true);
+            compareBtn.querySelector(".label").textContent =
+                (comparing ? "Showing Original" : "Compare with Original") + (msg.compareKey ? ` (${msg.compareKey})` : "");
+            setPressed(autoOnlyBtn, !!msg.autoOnlyWhenNeeded, msg.mode !== "downscale" && msg.mode !== "off");
             renderStatus(msg);
         });
 

@@ -40,15 +40,15 @@
 
       #hud {
         position: absolute;
-        top: 18px;
-        left: 18px;
+        top: 68px;
+        right: 18px;
         display: flex;
         align-items: center;
         gap: 10px;
         padding: 8px 12px;
         border-radius: 10px;
         color: #fff;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(0, 0, 0, 0.6);
         -webkit-backdrop-filter: blur(14px);
         backdrop-filter: blur(14px);
         box-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
@@ -89,7 +89,7 @@
         font-weight: 600;
       }
       #text .sub {
-        opacity: 0.68;
+        opacity: 0.9;
         font-size: 11px;
       }
       .num {
@@ -241,6 +241,8 @@
           }
           conf.aspect = data.aspect > 0 ? data.aspect : window.innerWidth / window.innerHeight;
           surface.style.top = (data.topSafeArea || 0) + "px";
+          // Clear of the title bar, on the side where IINA does not show its own messages.
+          hud.style.top = (data.topSafeArea || 0) + 12 + "px";
           surface.style.bottom = (data.bottomSafeArea || 0) + "px";
           surface.classList.toggle("off", !(data.enabled && data.dragToPan));
           draw();

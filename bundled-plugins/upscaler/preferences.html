@@ -2,11 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Video Upscaler Settings</title>
+    <title>Upscaler Settings</title>
     <style>
       body {
         font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-        padding: 4px 2px 24px;
+        color-scheme: light dark;
       }
       h3 {
         font-size: 13px;
@@ -41,37 +41,37 @@
     <div class="row">
       <label class="name" for="mode">Active mode</label>
       <select id="mode">
-        <option value="live-action">Live Action (Auto HD / Low-Res) — Recommended</option>
-        <option value="animation">Animation (ArtCNN C4F16 + CfL)</option>
-        <option value="text">Text / Screen Recording (CAS + CfL)</option>
-        <option value="downscale">Downscale (SSimDownscaler + CfL)</option>
-        <option value="off">Off (mpv Built-In Scalers)</option>
+        <option value="live-action">Live Action (recommended)</option>
+        <option value="animation">Animation</option>
+        <option value="text">Text / Screen Recording</option>
+        <option value="downscale">Downscale</option>
+        <option value="off">Off</option>
       </select>
     </div>
     <p class="hint">
-      Live Action automatically chooses your Low-Res prescaler for ≤576p videos and HD prescaler for
-      720p–1080p, pairs with CfL Chroma for natural skin tones, never adds sharpening passes, and
-      enables deband only on 8-bit SDR sources.
+      Live Action uses the Low-Res scaler for video up to 1024×576 and the HD scaler for anything
+      larger, adds CfL Chroma for natural skin tones, never sharpens, and turns deband on only for
+      8-bit SDR.
     </p>
 
-    <h3>Live-Action Prescalers</h3>
+    <h3>Live Action</h3>
 
     <div class="row">
-      <label class="name" for="lowResScaler">Low-res (short side ≤576p, long side ≤1024)</label>
+      <label class="name" for="lowResScaler">Low-Res (up to 1024×576)</label>
       <select id="lowResScaler">
-        <option value="nnedi3-nns64">NNEDI3-64 (Recommended — edge-directed, avoids block sharpen)</option>
-        <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Photographic direct-to-window)</option>
-        <option value="nnedi3-ravu">NNEDI3 + RAVU-Zoom (higher GPU load)</option>
+        <option value="nnedi3-nns64">NNEDI3-64 (recommended, soft edges)</option>
+        <option value="ravu-zoom-ar-r3">RAVU-Zoom (exact size)</option>
+        <option value="nnedi3-ravu">NNEDI3 + RAVU (NNEDI3 from 2×, more GPU load)</option>
       </select>
     </div>
 
     <div class="row">
-      <label class="name" for="hdScaler">HD (720p–1080p)</label>
+      <label class="name" for="hdScaler">HD (anything larger)</label>
       <select id="hdScaler">
-        <option value="ravu-zoom-ar-r3">RAVU-Zoom-AR r3 (Recommended — photographic, scales to window)</option>
-        <option value="FSRCNNX_x2_16">FSRCNNX x2 16-0-4-1 (Clean 720p–1080p CNN)</option>
-        <option value="ravu-lite-ar-r4">RAVU-Lite-AR r4 (2× photographic prescaler)</option>
-        <option value="nnedi3-ravu">NNEDI3 + RAVU-Zoom (higher GPU load)</option>
+        <option value="ravu-zoom-ar-r3">RAVU-Zoom (recommended, exact size)</option>
+        <option value="FSRCNNX_x2_16">FSRCNNX-16 (2× neural network)</option>
+        <option value="ravu-lite-ar-r4">RAVU-Lite (2×, lightest)</option>
+        <option value="nnedi3-ravu">NNEDI3 + RAVU (NNEDI3 from 2×, more GPU load)</option>
       </select>
     </div>
 
@@ -79,10 +79,10 @@
 
     <div class="row">
       <input type="checkbox" id="autoOnlyWhenNeeded" />
-      <label for="autoOnlyWhenNeeded">Only run upscaler when source is smaller than window</label>
+      <label for="autoOnlyWhenNeeded">Only Upscale When Needed</label>
     </div>
     <p class="hint">
-      Enters standby automatically on 4K or native-resolution playback so your MacBook Air stays cool.
+      Stands by when the window is not larger than the video, to save power.
     </p>
 
     <script>
@@ -106,7 +106,7 @@
           if (!el) return;
           var type = FIELDS[key];
 
-          preferences.get(key, function (value) {
+          function show(value) {
             if (value === undefined || value === null || value === "") {
               value = DEFAULTS[key];
             }
@@ -115,7 +115,13 @@
             } else {
               el.value = String(value);
             }
-          });
+          }
+          function refresh() {
+            preferences.get(key, show);
+          }
+          refresh();
+          // The sidebar, the menu and the shortcuts change these too while this page is open.
+          window.addEventListener("focus", refresh);
 
           el.addEventListener("change", function () {
             var value = type === "bool" ? el.checked : el.value;

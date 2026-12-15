@@ -290,4 +290,14 @@ test("standby on a source that fills the window leaves mpv options alone", () =>
   assert.equal(plan.mpv, null);
 });
 
+// 14. Each expectation below was read from mpv's vo-passes on a 1280x720 clip in a 1600x960 window
+test("shaders their own size condition skips are reported idle", () => {
+  const idle = (video, options) =>
+    Object.keys(planner.planUpscaling(Object.assign({ mode: "live-action", video }, options)).meta.idle);
+  const video = { width: 1280, height: 720, viewportWidth: 1600, viewportHeight: 960 };
+  assert.deepEqual(idle(video, {}), []);
+  assert.deepEqual(idle(video, { hdScaler: "ravu-lite-ar-r4" }), ["RAVU-Lite", "SSimDownscaler"]);
+  assert.deepEqual(idle(video, { hdScaler: "FSRCNNX_x2_16" }), []);
+});
+
 console.log(`\nALL ${passed} PLANNER TESTS PASSED!`);

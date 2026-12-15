@@ -61,7 +61,7 @@ less, so a cropped 720p film such as 1280x534 takes the HD chain. Both prescaler
 not overshoot the window and finishes with RAVU-Zoom. It is not the default and nothing has been
 measured for it yet.
 
-`Only run upscaler when source is smaller than window` is on by default
+`Only Upscale When Needed` is on by default
 (`preferences.html`), which is what keeps a 4K file from being upscaled into a 1080p window.
 
 **How it applies shaders.** It appends to mpv's `glsl-shaders` list with `change-list
@@ -81,9 +81,11 @@ mpv property vo-passes
 
 The pass names are the shaders' own (`RAVU-Zoom-AR`, `NNEDI3`, `feature map`, `ArtCNN`, `CAS`), and a
 shader that is registered but absent from `vo-passes` means its size condition was false — RAVU needs
-output/source above 1.0, FSRCNNX above 1.1, ArtCNN above 1.3, NNEDI3 above 1.414. The plugin also
-announces itself on the OSD when the chain changes (`Upscaler: RAVU-Zoom-AR`, `Upscaler: Standby
-(native / 4K)`, `Upscaler: Off (Default mpv Scalers)`, `bundled-plugins/upscaler/main.js`).
+output/source above 1.0, FSRCNNX above 1.1, ArtCNN above 1.3, NNEDI3 and RAVU-Lite above 1.414. The
+sidebar marks such a shader as idle. A choice made in the sidebar is also announced on the OSD
+(`Upscaler: RAVU-Zoom + CfL Chroma`, `Upscaler: Standby (window not larger than video)`,
+`bundled-plugins/upscaler/main.js`); changes the plugin makes by itself, on a resize or a new file, are
+shown in the sidebar only.
 
 **Provisional, by the code's own admission.** The two live-action defaults are the candidates a
 measurement was set up to compare — RAVU-Zoom-AR against FSRCNNX for HD, NNEDI3-64 against
@@ -114,11 +116,11 @@ than approximated.
 
 **How to tell it is active.** The OSD says so on the transition — `VR360 on — …`, `VR360 off`,
 `VR360: nothing to flatten — no video loaded` (`bundled-plugins/vr360/src/index.js`) — and
-`glsl-shaders` gains `mpv360.glsl` while it is on. The sidebar and overlay controls come from the
-plugin's own HTML.
+`glsl-shaders` gains `mpv360.glsl` while it is on. The read-out and drag surface over the
+video come from the plugin's own HTML.
 
 **They know about each other.** The Upscaler detects `mpv360.glsl` in the shader list and steps out
-of the way with `Upscaler: VR bypass (mpv360 active)` (`bundled-plugins/upscaler/main.js`),
+of the way, and its sidebar says `Paused while VR360 is on` (`bundled-plugins/upscaler/main.js`),
 because upscaling a reprojected frame is not what its measurements were for.
 
 **Untested by me:** the VR side on 360° sources. The 180° side-by-side path is the one that has been
