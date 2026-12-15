@@ -564,14 +564,20 @@ def main():
 main()
 PY
 
-# Under the bench lock no other player may run, so an exclusive run can point this at its own file
-# and skip the crew-wide queue.
-play_lock="${HDR_CHECK_PLAY_LOCK:-$root/scratch/locks/play.lock}"
+play_lock="$root/scratch/locks/play.lock"
 mkdir -p "$(dirname "$play_lock")"
 touch "$play_lock"
 
-# One player at a time across the machine: every launch queues on the shared play lock.
-player() { lockf -k "$play_lock" python3 "$run/player.py" "$@"; }
+# One player at a time across the machine: every launch queues on the shared play lock. Run through
+# scripts/lock.sh and that lock is already held (it exports IINA_LOCK_HELD), so the launch goes
+# straight in instead of taking it a second time.
+player() {
+  if [[ -n "${IINA_LOCK_HELD:-}" ]]; then
+    python3 "$run/player.py" "$@"
+  else
+    lockf -t 900 -k "$play_lock" python3 "$run/player.py" "$@"
+  fi
+}
 
 fields_of() {
   python3 -c '
@@ -969,7 +975,7 @@ check_endurance() {  # row 17
     return
   fi
   local json="$run/endurance.json"
-  "$root/scripts/lock.sh" bench lockf -k "$play_lock" bash -c \
+  "$(dirname "$0")/lock.sh" --prio 2 bench bash -c \
     "python3 '$run/player.py' probe '$binary' '$run/endurance.mpvlog' '$media/hdr10-4k.mp4' --mpv-length=1200 > '$json'" \
     2>"$run/endurance.err"
   local drops delayed
