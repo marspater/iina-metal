@@ -88,10 +88,25 @@ ln -s <main-checkout>/deps/plugins    ../wt/app/<topic>/deps/plugins
 Linking `deps/include` as well silently creates `deps/include/include` pointing back at the main
 checkout, because the directory is already there.
 
-`deps/vulkan` is the one people forget, because everything builds without it. It is also the one
-that decides whether the app has a driver at run time: without it the app launches and then fails
-with `VK_ERROR_INCOMPATIBLE_DRIVER`, which reads like a driver fault and is not one. The README's
-first troubleshooting entry has the exact lines. `scripts/lock.sh`, the build and bench lock, is committed with the tree, so a worktree has it and
+One symlink per library works too, and is what a fresh checkout gets when the drop itself ships links
+or when the wiring is scripted file by file:
+
+```console
+mkdir -p ../wt/app/<topic>/deps/lib
+for library in deps/lib/*.dylib; do ln -s "$PWD/$library" "../wt/app/<topic>/deps/lib/$(basename "$library")"; done
+```
+
+That form exercises **Copy Dylib Symlinks**, the phase that used to copy each link verbatim: the bundle
+then held symlinks pointing at this checkout, `codesign --verify --deep --strict` refused it with
+"invalid destination for symbolic link in bundle", and the app was loading its libraries from wherever
+it was built. The phase now resolves the links (`cp -RL`), so `Contents/Frameworks` ends up with real
+signed dylibs either way and both wirings seal. On a commit before that change, use a directory symlink
+as above or a real copy — a bundle built from per-file links there cannot be sealed.
+
+`deps/vulkan` is the one people forget. It decides whether the app has a driver at all, and a build
+without it stops in **Bundle Metal Deps** with an error that names the directory, rather than producing
+an app that launches and fails with `VK_ERROR_INCOMPATIBLE_DRIVER` — which reads like a driver fault
+and is not one. The README's first troubleshooting entry has the exact lines. `scripts/lock.sh`, the build and bench lock, is committed with the tree, so a worktree has it and
 nothing has to be copied in.
 
 ## 4. Building
