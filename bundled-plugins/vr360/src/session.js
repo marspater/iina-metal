@@ -161,8 +161,8 @@ function detach() {
   } catch (e) {
     console.error("VR360: cannot detach the shader: " + e);
   }
-  state.attached = false;
-  lastParams = null;
+  state.attached = isAttached();
+  if (!state.attached) lastParams = null;
 }
 
 /** The full parameter string for the current view and plan. */
@@ -182,8 +182,13 @@ function push() {
   if (!state.attached || !state.plan || !state.plan.supported) return;
   var value = currentParams();
   if (value === lastParams) return;
+  try {
+    mpv.command("change-list", ["glsl-shader-opts", "add", value]);
+  } catch (e) {
+    console.error("VR360: cannot set the shader parameters: " + e);
+    return;
+  }
   lastParams = value;
-  mpv.command("change-list", ["glsl-shader-opts", "add", value]);
 }
 
 function notify() {

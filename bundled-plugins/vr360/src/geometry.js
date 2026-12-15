@@ -86,10 +86,19 @@ function clampView(view, source, aspect) {
  */
 function applyDrag(view, drag, sensitivity, aspect) {
   var scale = sensitivity == null ? 1 : sensitivity;
-  var ratio = aspect || drag.width / drag.height;
+  // The overlay is the only source of these, and one message with no extent in it would divide the
+  // whole view into NaN, which every later frame inherits.
+  var width = Number(drag && drag.width);
+  var height = Number(drag && drag.height);
+  if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return view;
+  var dx = Number(drag.dx);
+  var dy = Number(drag.dy);
+  if (!isFinite(dx)) dx = 0;
+  if (!isFinite(dy)) dy = 0;
+  var ratio = aspect || width / height;
   return {
-    yaw: view.yaw - (drag.dx / drag.width) * view.fov * scale,
-    pitch: view.pitch + (drag.dy / drag.height) * verticalFov(view.fov, ratio) * scale,
+    yaw: view.yaw - (dx / width) * view.fov * scale,
+    pitch: view.pitch + (dy / height) * verticalFov(view.fov, ratio) * scale,
     fov: view.fov,
   };
 }
@@ -99,10 +108,12 @@ function applyDrag(view, drag, sensitivity, aspect) {
  * whether you are wide open or zoomed right in.
  */
 function applyZoom(view, notches) {
+  var n = Number(notches);
+  if (!isFinite(n) || n === 0) return view;
   return {
     yaw: view.yaw,
     pitch: view.pitch,
-    fov: clamp(view.fov * Math.pow(1.1, notches), MIN_FOV, MAX_FOV),
+    fov: clamp(view.fov * Math.pow(1.1, n), MIN_FOV, MAX_FOV),
   };
 }
 

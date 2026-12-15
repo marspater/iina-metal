@@ -28,6 +28,9 @@ function createHost(options = {}) {
   const sidebarMessages = [];
   const store = Object.assign({ mode: "live-action", autoOnlyWhenNeeded: true }, options.preferences || {});
   const timers = [];
+  // mpv can refuse a command while it rebuilds its filters; `failRemoves` makes the first N shader
+  // removals fail so that path is exercised.
+  let failRemoves = options.failRemoves || 0;
 
   const properties = Object.assign(
     {
@@ -97,6 +100,10 @@ function createHost(options = {}) {
         const [, action, value] = args;
         if (action === "append") properties["glsl-shaders"].push(value);
         else if (action === "remove") {
+          if (failRemoves > 0) {
+            failRemoves -= 1;
+            throw new Error("change-list refused: mpv is busy");
+          }
           properties["glsl-shaders"] = properties["glsl-shaders"].filter((entry) => entry !== value);
         } else throw new Error(`unexpected glsl-shaders action: ${action}`);
       }
@@ -329,6 +336,62 @@ test("a shader notification that changes nothing issues no further commands", ()
   host.emit("mpv.glsl-shaders.changed");
   host.emit("mpv.glsl-shaders.changed");
   assert.equal(host.commands.length, settled);
+});
+
+test("a removal mpv refuses is retried instead of the shader being forgotten", () => {
+  // mpv can refuse a change-list command while it swaps filters. Dropping the path from the owned
+  // set on that failure left our own shader looking like somebody else's, so it was never removed
+  // again and the next plan appended a second copy on top of it.
+  const host = createHost({ failRemoves: 2 });
+  host.start();
+  const ours = host.appended();
+  assert.equal(ours.length, 2);
+
+  host.events["sidebar:toggleCompare"]();
+  host.flush();
+  assert.deepEqual(host.properties["glsl-shaders"], ours, "the refused removals leave the list as it was");
+
+  host.events["sidebar:toggleCompare"]();
+  host.flush();
+  assert.deepEqual(host.properties["glsl-shaders"].slice().sort(), ours.slice().sort());
+  assert.equal(host.properties["glsl-shaders"].length, ours.length, "no duplicate entries");
+});
+
+test("an option a later plan introduces is still handed back on unload", () => {
+  // The first capture only knew the keys the first plan named. An HDR source asks for no deband, so
+  // its plan never names the deband keys; the 8-bit clip after it does, and those values were then
+  // never taken, so unload handed back everything except them.
+  const deband = { "deband-iterations": 4, "deband-threshold": 48, "deband-range": 20, "deband-grain": 16 };
+  const host = createHost({
+    video: {
+      width: 1920,
+      height: 1080,
+      "video-out-params/w": 1920,
+      "video-out-params/h": 1080,
+      "video-params/hw-pixelformat": "p010",
+      "video-params/gamma": "pq",
+      "video-params/sig-peak": 10,
+    },
+    properties: deband,
+  });
+  host.start();
+  assert.equal(host.sets.some(([prop]) => prop === "deband-iterations"), false, "HDR asks for no deband");
+  assert.equal(host.properties["deband-iterations"], 4);
+
+  host.setVideo({
+    "video-params/hw-pixelformat": "",
+    "video-params/pixelformat": "yuv420p",
+    "video-params/gamma": "bt.1886",
+    "video-params/sig-peak": 1.0,
+  });
+  host.emit("mpv.video-params.changed");
+  assert.equal(host.properties["deband-iterations"], 1, "the 8-bit plan asks for its own deband");
+
+  host.emit("iina.window-will-close");
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(deband).map((key) => [key, host.properties[key]])),
+    deband
+  );
 });
 
 test("switching to a manual mode applies that mode's chain", () => {

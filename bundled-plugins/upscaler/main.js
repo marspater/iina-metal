@@ -181,10 +181,13 @@
   }
 
   function removeOwnedShaders() {
+    const remaining = [];
     for (const shaderPath of ownedShaderPaths) {
-      safeMpvCommand("change-list", ["glsl-shaders", "remove", shaderPath]);
+      if (!safeMpvCommand("change-list", ["glsl-shaders", "remove", shaderPath])) {
+        remaining.push(shaderPath);
+      }
     }
-    ownedShaderPaths = [];
+    ownedShaderPaths = remaining;
   }
 
   // The player's own values for every property the plugin touches, captured before the first write
@@ -192,9 +195,9 @@
   let originalMpv = null;
 
   function captureOriginalMpv(opts) {
-    if (originalMpv !== null) return;
-    originalMpv = {};
+    if (originalMpv === null) originalMpv = {};
     for (const key of Object.keys(opts)) {
+      if (Object.prototype.hasOwnProperty.call(originalMpv, key)) continue;
       try {
         originalMpv[key] = mpv.getNative(key);
       } catch (e) {
@@ -276,7 +279,9 @@
           newlyOwned.push(shaderPath);
         }
       }
-      ownedShaderPaths = newlyOwned;
+      // Anything the removal step could not take out is still in the list and still ours, so it has
+      // to stay in the set we try to remove next time.
+      ownedShaderPaths = ownedShaderPaths.concat(newlyOwned);
       lastPlanSig = planSig;
 
       if (showOSD) {

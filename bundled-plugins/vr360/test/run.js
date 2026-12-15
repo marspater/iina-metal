@@ -298,6 +298,27 @@ check(
 );
 
 // ---------------------------------------------------------------------------
+// Frustum maths
+// ---------------------------------------------------------------------------
+
+/*
+ * The drag and zoom messages come from the overlay page and are the only
+ * untrusted input the plugin has. A message with no extent to it used to divide
+ * the view into NaN, and because clamp() compares instead of checking, NaN then
+ * survived every clamp and every frame after it.
+ */
+var VIEW = { yaw: 0, pitch: 0, fov: 105 };
+
+check("a drag moves the view", geometry.applyDrag(VIEW, { dx: 100, dy: 0, width: 1000, height: 1000 }, 1, 16 / 9).yaw !== 0, true);
+check("a drag with no extent leaves the view alone", geometry.applyDrag(VIEW, { dx: 100, dy: 100, width: 0, height: 0 }, 1, 16 / 9), VIEW);
+check("a drag with no extent at all leaves the view alone", geometry.applyDrag(VIEW, {}, 1, 16 / 9), VIEW);
+check("a drag with a non-numeric offset still moves nothing", geometry.applyDrag(VIEW, { dx: "x", dy: NaN, width: 100, height: 100 }, 1, 16 / 9), VIEW);
+check("zoom notches are finite", geometry.applyZoom(VIEW, undefined), VIEW);
+check("a zoom of no notches changes nothing", geometry.applyZoom(VIEW, 0), VIEW);
+checkNear("a zoom in widens the angle by one notch", geometry.applyZoom(VIEW, -1).fov, 105 / 1.1, 0.01);
+checkNear("a zoom out widens the field of view", geometry.applyZoom(VIEW, 1).fov, 105 * 1.1, 0.01);
+
+// ---------------------------------------------------------------------------
 // Shader parameters
 // ---------------------------------------------------------------------------
 
