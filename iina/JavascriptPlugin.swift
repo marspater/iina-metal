@@ -181,6 +181,15 @@ class JavascriptPlugin: NSObject {
     UserDefaults.standard.set((values ?? plugins).map({ $0.identifier }), forKey: "PluginOrder")
   }
 
+  /// Defaults key prefix marking a bundled default plugin as installed once on this installation.
+  static let installedDefaultPluginKey = "DefaultPluginInstalled."
+
+  /// Defaults key prefix marking a bundled default plugin as removed by the user.
+  ///
+  /// The install step skips an identifier carrying this mark, so a plugin the user removed stays
+  /// removed while a plugin that a later build starts bundling still installs.
+  static let removedDefaultPluginKey = "DefaultPluginRemoved."
+
   /// The identifier a plugin package declares, read without unpacking the package.
   ///
   /// - Parameter url: The `.iinaplgz` package to read.
