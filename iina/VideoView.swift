@@ -40,6 +40,17 @@ class VideoView: NSView {
 
   private lazy var hdrSubsystem = Logger.makeSubsystem("hdr\(player.playerNumber)", ["circle.righthalf.filled"])
 
+  // HDR decision state, kept per view so that each player window decides for itself.
+
+  /// The screen-parameter and occlusion observers, removed in `uninit()`.
+  private var hdrObservers: [NSObjectProtocol] = []
+  /// When the HDR target was last engaged, or the window last came back into view.
+  private var hdrEngagedAt: Date?
+  /// Whether the live headroom took HDR away, so the next explicit trigger knows to try again.
+  private var suspendedForHeadroom = false
+  /// The peak luminance last handed to the renderer.
+  private var lastDisplayPeak: Int?
+
   lazy var subsystem = Logger.makeSubsystem("video\(player.playerNumber)", ["film"])
 
   static let SRGB = CGColorSpaceCreateDeviceRGB()
@@ -88,6 +99,10 @@ class VideoView: NSView {
     $isUninited.withWriteLock() { isUninited in
       guard !isUninited else { return }
       isUninited = true
+
+      // Stop the HDR observers first, so no notification reaches a view that is being torn down.
+      hdrObservers.forEach { NotificationCenter.default.removeObserver($0) }
+      hdrObservers.removeAll()
 
       player.mpv.mpvUninitRendering()
     }
@@ -282,16 +297,30 @@ class VideoView: NSView {
 
 extension VideoView {
   func refreshEdrMode() {
+    applyEdrDecision(allowResumeAfterSuspend: true)
+  }
+
+  /// Decide the target colour space from the file and the display's headroom.
+  ///
+  /// - Parameter allowResumeAfterSuspend: whether this trigger may bring HDR back after the live
+  ///     headroom took it away. Reloading a file, changing a preference or moving the window all
+  ///     pass true; the brightness notifications pass false, so a display that has lost its
+  ///     headroom cannot oscillate.
+  private func applyEdrDecision(allowResumeAfterSuspend: Bool) {
     guard player.mainWindow.loaded, player.info.state.loaded, let displayId = currentDisplay else { return }
-    if let screen = self.window?.screen {
-      NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
-                      screen, subsystem: hdrSubsystem)
-    }
+    observeScreenParameters()
+    let screen = self.window?.screen
+    if allowResumeAfterSuspend { suspendedForHeadroom = false }
+    NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
+                    screen, subsystem: hdrSubsystem)
     let edrEnabled: Bool?
-    if isHDRVideo() {
+    if isHDRVideo(), let screen, headroomAllowsHDR(on: screen, allowResume: allowResumeAfterSuspend) {
       edrEnabled = requestEdrMode()
       setToneMappingForHDR()
     } else {
+      if isHDRVideo() {
+        logHDR("HDR video with no headroom left on this display; tone mapping to the SDR target")
+      }
       edrEnabled = false
       setToneMappingForSDR()
     }
@@ -341,36 +370,142 @@ extension VideoView {
 
     guard player.info.hdrEnabled else { return nil }
 
-    guard let primaries = mpv.getString(MPVProperty.videoParamsPrimaries) else { return false }
-    let name: CFString
-    switch primaries {
-    case "display-p3":
-      name = CGColorSpace.displayP3_PQ
-
-    case "bt.2020":
-      name = CGColorSpace.itur_2100_PQ
-
-    default:
-      // Since isHDRVideo checked the primaries this should not occur.
-      logHDR("Unsupported color space: primaries=\(primaries)", level: .error)
-      return false
+    // The driver owns the layer's colour space and its extended dynamic range metadata: it tags
+    // them from the swapchain, so the app only tells mpv what the display can show. A PQ swapchain
+    // is BT.2020, which is why the target primaries follow the swapchain and not the file.
+    // A HLG file keeps its own transfer: the system decoders hand HLG frames to the compositor, so
+    // converting them to PQ on the way to the layer changes the curve the display is calibrated for.
+    // PQ files go out as PQ.
+    let transfer = hdrTransfer()
+    if !hdrTargetEngaged() {
+      hdrEngagedAt = Date()
+      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
+        self?.screenParametersChanged()
+      }
     }
-
-    logHDR("Using HDR color space instead of ICC profile")
-
-    videoLayer.wantsExtendedDynamicRangeContent = true
-    videoLayer.colorspace = CGColorSpace(name: name)
-#if USE_ICC_PROFILE_AUTO // See setICCProfile.
-    mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
-#else
-    mpv.setString(MPVOption.GPURendererOptions.iccProfile, "")
-#endif
-    mpv.setString(MPVOption.GPURendererOptions.targetPrim, primaries)
-    // PQ videos will be display as it was, HLG videos will be converted to PQ
-    mpv.setString(MPVOption.GPURendererOptions.targetTrc, "pq")
+    logHDR("Asking mpv for a BT.2020 \(transfer.uppercased()) target")
+    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, true)
+    mpv.setString(MPVOption.GPURendererOptions.targetPrim, "bt.2020")
+    mpv.setString(MPVOption.GPURendererOptions.targetTrc, transfer)
     return true
   }
 
+  /// Whether the display has headroom for HDR right now.
+  ///
+  /// macOS lowers the live headroom as the panel's brightness rises and restores it when the
+  /// brightness drops, so the decision has to follow the live value rather than the potential one.
+  /// The return needs a little more headroom than the drop does, otherwise a display that sits on
+  /// the threshold flaps. Whether HDR is engaged is read from the target transfer mpv is using,
+  /// because an extension cannot add a stored property to the view.
+  private func headroomAllowsHDR(on screen: NSScreen, allowResume: Bool) -> Bool {
+    let live = screen.maximumExtendedDynamicRangeColorComponentValue
+    let engaged = hdrTargetEngaged()
+    if engaged {
+      // macOS grants live headroom only once an extended range layer is on screen, so a reading of
+      // 1.0 taken right after the HDR target was engaged says nothing yet. A re-check is scheduled
+      // for the end of that delay.
+      if live <= 1.0, let since = hdrEngagedAt,
+         Date().timeIntervalSince(since) < VideoView.headroomGrantDelay {
+        return true
+      }
+      // macOS gives no headroom to a window it is not showing, so a covered or hidden window reads
+      // 1.0 whatever the panel can do. The decision waits until the window is visible again.
+      if let window, !window.occlusionState.contains(.visible) {
+        return true
+      }
+      let allowed = live > 1.0
+      if !allowed {
+        suspendedForHeadroom = true
+        logHDR("Live headroom is 1.0; dropping to the SDR target")
+      }
+      return allowed
+    }
+    guard suspendedForHeadroom else { return true }
+    guard allowResume else { return false }
+    // macOS reports no headroom at all while nothing asks for extended range, so this panel cannot
+    // tell HDR to come back on its own: the resume happens on the next explicit trigger, or as soon
+    // as another app puts the display back into extended range.
+    if live > VideoView.headroomResumeThreshold {
+      suspendedForHeadroom = false
+      return true
+    }
+    return false
+  }
+
+  /// The HDR transfer the frames reaching the renderer carry.
+  ///
+  /// It is read after the filter chain, because `video-params` is the chain's input: a filter that
+  /// changes the transfer, such as stripping Dolby Vision from a profile 8.4 file to leave its HLG
+  /// base layer, shows only in `video-out-params`, which is set once the renderer is configured.
+  private func hdrTransfer() -> String {
+    let gamma = player.mpv.getString("video-out-params/gamma") ?? player.mpv.getString(MPVProperty.videoParamsGamma)
+    return gamma == "hlg" ? "hlg" : "pq"
+  }
+
+  /// Whether mpv is rendering to an HDR transfer rather than the SDR one.
+  private func hdrTargetEngaged() -> Bool {
+    let target = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
+    return target == "pq" || target == "hlg"
+  }
+
+  /// Live headroom that brings HDR back after it dropped out at 1.0.
+  private static let headroomResumeThreshold: Double = 1.05
+
+  /// How long macOS gets to grant headroom after the HDR target is engaged, or after the window
+  /// comes back into view, before a live reading of 1.0 counts as no headroom.
+  private static let headroomGrantDelay: TimeInterval = 1.5
+
+  /// Recompute when the display's parameters change, which includes brightness, and when this
+  /// view's window comes back into view. Each view registers once and removes both observers in
+  /// `uninit()`.
+  ///
+  /// The screen notification arrives at a high rate while a brightness ramp runs, so the handler
+  /// only acts when the decision itself would flip.
+  private func observeScreenParameters() {
+    guard hdrObservers.isEmpty, !isUninited else { return }
+    let center = NotificationCenter.default
+    hdrObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                           object: nil, queue: .main) { [weak self] _ in
+      guard let self, !self.isUninited else { return }
+      self.screenParametersChanged()
+    })
+    hdrObservers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                           object: nil, queue: .main) { [weak self] notification in
+      guard let self, !self.isUninited, let window = notification.object as? NSWindow,
+            window === self.window, window.occlusionState.contains(.visible) else { return }
+      self.windowBecameVisible()
+    })
+  }
+
+  /// A window that comes back into view asks for HDR again: while it was covered or opened behind
+  /// another window, macOS reported no headroom for it and the SDR target may have been chosen.
+  private func windowBecameVisible() {
+    guard player.mainWindow.loaded, player.info.state.loaded else { return }
+    if isHDRVideo() && !hdrTargetEngaged() {
+      applyEdrDecision(allowResumeAfterSuspend: true)
+    } else if hdrTargetEngaged() {
+      // Give macOS the same time to grant headroom as after engaging, then decide.
+      hdrEngagedAt = Date()
+      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
+        self?.screenParametersChanged()
+      }
+    }
+  }
+
+  private func screenParametersChanged() {
+    guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
+          let screen = window?.screen else { return }
+    let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
+    let hasHDR = hdrTargetEngaged()
+    let transferStale = wantsHDR && hasHDR &&
+      hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
+    if wantsHDR != hasHDR || transferStale {
+      applyEdrDecision(allowResumeAfterSuspend: false)
+    }
+  }
+
+  /// Return the peak luminance of the display the window is on, in nits.
+  ///
   /// macOS reports the headroom of a display over its reference white but neither end of that
   /// scale in nits, and it reports it only for displays that can show extended dynamic range
   /// content at all. The reference white an extended dynamic range value of 1.0 stands for is
@@ -379,10 +514,24 @@ extension VideoView {
   /// code value of an 8-bit capture.
   private func displayPeakLuminance() -> Int? {
     guard let screen = window?.screen else { return nil }
-    let headroom = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
-    guard headroom > 1.0 else { return nil }
-    return Int((headroom * VideoView.referenceWhiteLuminance).rounded())
+    let potential = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+    guard potential > 1.0 else { return nil }
+    // The live headroom is what the panel is giving the window right now, and macOS hands out less of
+    // it as the panel's brightness rises; the potential value only says what the panel could do. The
+    // live value also wobbles while a brightness ramp runs, so a new peak is adopted only once it has
+    // moved clear of the last one.
+    let live = screen.maximumExtendedDynamicRangeColorComponentValue
+    let headroom = live > 1.0 ? live : potential
+    let peak = Int((headroom * VideoView.referenceWhiteLuminance).rounded())
+    if let last = lastDisplayPeak, abs(peak - last) < VideoView.displayPeakHysteresis {
+      return last
+    }
+    lastDisplayPeak = peak
+    return peak
   }
+
+  /// How far a new peak reading has to move before it replaces the one last handed to the renderer.
+  private static let displayPeakHysteresis: Int = 100
 
   /// The luminance, in nits, that an extended dynamic range value of 1.0 stands for.
   private static let referenceWhiteLuminance: Double = 500
@@ -435,6 +584,10 @@ extension VideoView {
   /// Otherwise these options will be set to their default values.
   private func setToneMappingForSDR() {
     guard let mpv = player.mpv else { return }
+    // Back to the defaults, so the driver negotiates the target on its own.
+    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, false)
+    mpv.setString(MPVOption.GPURendererOptions.targetTrc, "auto")
+    mpv.setString(MPVOption.GPURendererOptions.targetPrim, "auto")
     guard Preference.bool(for: .enableToneMapping) else {
       // Reset options to their defaults.
       mpv.setStringToDefault(MPVOption.GPURendererOptions.targetPeak)
