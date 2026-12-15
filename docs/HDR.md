@@ -32,6 +32,12 @@ transfer pair and move content QuickTime renders on the HLG curve onto the PQ on
 driver for that layer colour space; row 24 of `scripts/hdr-check.sh` checks the tag and the EDR flag
 it produces, and that row has not yet run against the app.
 
+A HLG-base Dolby Vision profile 8.4 file does not exercise that path: mpv reads such a file through
+its Dolby Vision record, so the source presents as `dolbyvision/bt.2020/pq` and the target is PQ like
+any other PQ file. The iPhone clips from this camera are profile 8.4 with
+`dv_bl_signal_compatibility_id=4`, which is why they are used for brightness and colour comparison
+only, and a plain HLG file carries the HLG claim.
+
 `target-prim` follows the swapchain, never the file. The driver tags the layer from the swapchain,
 and a PQ swapchain is BT.2020, so asking mpv for Display P3 output into a BT.2020-tagged layer
 would make macOS shift the colours. `target-colorspace-hint-strict` stays at its default (on), so a

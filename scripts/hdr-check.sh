@@ -63,6 +63,16 @@ if [[ -z "$binary" || ! -x "$binary" ]]; then
   echo "hdr-check: no app binary in $app (build the app first, or pass --app)" >&2
   exit 2
 fi
+
+# The rows test the app: it is the component that picks the target options and, through the layer
+# view, the EDR flag. A standalone player is only usable for a row that compares renders.
+app_side=0
+file -b "$binary" 2>/dev/null | grep -q 'Mach-O' && app_side=1
+require_app() {
+  [[ $app_side -eq 1 ]] && return 0
+  skipping "$1: needs the app, because the app is what sets the target and the layer"
+  return 1
+}
 for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4 sdr-1080p.mp4; do
   [[ -f "$media/$clip" ]] || { echo "hdr-check: missing $media/$clip" >&2; exit 2; }
 done
@@ -306,6 +316,17 @@ EDR_WORDS = r"(?:on|yes|true|enabled|active)"
 COLOURSPACE_WORDS = r"(?:bt\.?2020|itur_?2100|p3|hlg|pq)"
 
 
+def passes(player):
+    """The renderer passes the VO reported, by name."""
+    data = player.try_get("vo-passes") or {}
+    names = set()
+    for key in ("fresh", "redraw"):
+        for entry in data.get(key) or []:
+            if entry.get("desc"):
+                names.add(entry["desc"])
+    return sorted(names)
+
+
 def layer_state(log, since=0):
     """The last layer-state reading: pixel format, colour space and EDR flag.
 
@@ -378,6 +399,65 @@ def emit(payload):
 def main():
     action = sys.argv[1]
     sock = tempfile.mktemp(prefix="iina-ipc-", suffix=".sock")
+    if action in ("upscale", "edrsweep"):
+        # One launch drives the whole row: toggles and screenshots both happen inside it.
+        if action == "upscale":
+            binary, log, prefix, shaders, clip = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+            player = Player(binary, [clip], sock, log)
+            out = {"off": prefix + "-off.png", "on": prefix + "-on.png"}
+            try:
+                player.wait_for("video-target-params")
+                player.resolve_log()
+                time.sleep(3.0)
+                player.command("set_property", "fullscreen", "yes")
+                time.sleep(4.0)
+                out["fullscreen"] = bool(player.try_get("fullscreen"))
+                player.command("set_property", "screenshot-high-bit-depth", "yes")
+                player.command("set_property", "screenshot-tag-colorspace", "yes")
+                player.command("screenshot-to-file", out["off"], "video", timeout=40)
+                out["passes_off"] = passes(player)
+                for path in [p for p in shaders.split(",") if p]:
+                    player.command("change-list", "glsl-shaders", "append", path)
+                    time.sleep(2.0)
+                player.command("seek", "2", "absolute+exact", timeout=20)
+                time.sleep(2.0)
+                player.command("screenshot-to-file", out["on"], "video", timeout=40)
+                out["passes_on"] = passes(player)
+                out["layer"] = layer_state(player.log)
+                out["log_path"] = player.log
+                out["clip"] = clip
+                print(json.dumps(out))
+            finally:
+                player.quit()
+            return
+        # edrsweep: brightness at 100% and 50% with the exact level saved and restored.
+        binary, log, helper, png100, png50, clip = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
+        before = subprocess.run([helper, "read"], capture_output=True, text=True).stdout.strip()
+        saved = subprocess.run([helper, "save"], capture_output=True, text=True).stdout.strip()
+        player = Player(binary, [clip], sock, log)
+        out = {"before": before, "saved": saved, "png100": png100, "png50": png50}
+        try:
+            player.wait_for("video-target-params")
+            player.resolve_log()
+            time.sleep(3.0)
+            out["frames"] = {}
+            for level, png in (("1.0", png100), ("0.5", png50)):
+                subprocess.run([helper, "set", level], capture_output=True)
+                time.sleep(3.0)
+                out["frames"][level] = player.try_get("frame-drop-count") is not None and (
+                    player.try_get("estimated-frame-number") or player.try_get("time-pos"))
+                subprocess.run(["screencapture", "-x", "-o", png], capture_output=True)
+            subprocess.run([helper, "restore"], capture_output=True)
+            after = subprocess.run([helper, "read"], capture_output=True, text=True).stdout.strip()
+            out["after"] = after
+            out["restored"] = after == before
+            out["layer"] = layer_state(player.log)
+            out["log_path"] = player.log
+            print(json.dumps(out))
+        finally:
+            subprocess.run([helper, "restore"], capture_output=True)
+            player.quit()
+        return
     if action in ("probe", "screenshot", "modes", "hold"):
         binary, log = sys.argv[2], sys.argv[3]
         rest = sys.argv[4:]
@@ -451,8 +531,6 @@ def main():
             sys.exit(1)
     elif action == "playlist":
         rest = sys.argv[2:]
-        policy = "--app-policy" in rest
-        rest = [a for a in rest if a != "--app-policy"]
         binary, log = rest[0], rest[1]
         files = rest[2:]
         player = Player(binary, files, sock, log)
@@ -548,9 +626,8 @@ def main():
                 return False
 
             def apply_policy():
-                """Emulate what the app does per file: set or reset the target options."""
-                if not policy:
-                    return
+                """Nothing to emulate: the app under test sets its own target options per file."""
+                return
                 try:
                     current = player.get("filename") or ""
                 except RuntimeError:
@@ -669,7 +746,8 @@ mean_of() {
 }
 
 check_hdr() {  # rows 10, 11, 14
-  local clip="$1" expect="$2" label="$3" peaks="${4:-yes}"
+  local clip="$1" transfer="$2" label="$3" peaks="${4:-yes}"
+  require_app "$label" || return
   local json="$run/$label.json"
   player probe "$binary" "$run/$label.mpvlog" "$media/$clip" >"$json" 2>"$run/$label.err"
   if [[ ! -s "$json" ]]; then
@@ -686,11 +764,16 @@ check_hdr() {  # rows 10, 11, 14
     no "$label: no layer-state reading in $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("log") or "the player log")' "$json" 2>/dev/null || echo "the player log")"
     return
   fi
-  if [[ "$expect" == "hdr" ]]; then
-    [[ "$tgamma" == "pq" && "$tprim" == "bt.2020" ]] ||
-      { no "$label: target is $tprim/$tgamma, want bt.2020/pq"; return; }
+  if [[ "$transfer" == "pq" || "$transfer" == "hlg" ]]; then
+    # One rule everywhere: the target transfer follows the source's own transfer, and the layer's
+    # colour space follows the target. The EDR flag is our ViewLayer's job, so it is asserted here
+    # because these rows run against the app.
+    [[ "$tgamma" == "$transfer" && "$tprim" == "bt.2020" ]] ||
+      { no "$label: target is $tprim/$tgamma, want bt.2020/$transfer"; return; }
+    [[ "${cs^^}" == *"${transfer^^}"* ]] ||
+      { no "$label: layer colour space '$cs' is not the $transfer one"; return; }
     [[ "$edr" == "on" ]] || { no "$label: EDR flag reads '$edr' in the layer-state line, want on"; return; }
-    ok "$label: target bt.2020/pq and the EDR flag on"
+    ok "$label: source $vgamma, target bt.2020/$transfer, layer $cs, EDR on"
     local passes
     passes=$(passes_of "$json")
     if [[ "$peaks" == "no" ]]; then
@@ -705,13 +788,15 @@ check_hdr() {  # rows 10, 11, 14
       no "$label: no peak detection pass in vo-passes ($passes)"
     fi
   else
-    [[ "$tgamma" != "pq" ]] || { no "$label: an SDR clip has a PQ target"; return; }
+    [[ "$tgamma" != "pq" && "$tgamma" != "hlg" ]] || { no "$label: an SDR clip has a $tgamma target"; return; }
+    [[ "${cs^^}" != *"2100"* ]] || { no "$label: layer colour space '$cs' is an HDR one for an SDR clip"; return; }
     [[ "$edr" != "on" ]] || { no "$label: EDR flag is on for an SDR clip"; return; }
-    ok "$label: target $tprim/$tgamma and the EDR flag off"
+    ok "$label: target $tprim/$tgamma, layer $cs, EDR off"
   fi
 }
 
 check_patches() {  # row 13
+  require_app "patch clip" || return
   local png="$run/hdr10-patches.png"
   player screenshot "$binary" "$run/patches.mpvlog" --sw "$png" "$media/hdr10-patches.mp4" \
     >"$run/patches.json" 2>"$run/patches.err"
@@ -766,8 +851,9 @@ PY
 }
 
 check_transitions() {  # row 12
+  require_app "playlist transitions" || return
   local json="$run/transitions.json"
-  player playlist "$binary" "$run/transitions.mpvlog" --app-policy \
+  player playlist "$binary" "$run/transitions.mpvlog" \
     "$media/hdr10-patches.mp4" "$media/sdr-1080p.mp4" \
     "$media/hdr10-4k.mp4" "$media/sdr-1080p.mp4" >"$json" 2>"$run/transitions.err"
   if [[ ! -s "$json" ]]; then
@@ -820,6 +906,7 @@ PY2
 }
 
 check_psnr() {  # row 15
+  require_app "PSNR against mpv" || return
   local clip name app_png mpv_png psnr
   for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4; do
     name="${clip%.mp4}"
@@ -846,7 +933,8 @@ check_psnr() {  # row 15
 }
 
 check_upscaler() {  # row 16
-  local plain="$run/upscaler-off.png" scaled="$run/upscaler-on.png"
+  require_app "upscaler" || return
+  local prefix="$run/upscaler" json="$run/upscaler.json"
   local list
   list=$(python3 - "$shaders" <<'PY'
 import os, sys
@@ -861,25 +949,47 @@ PY
     skipping "upscaler: no shader list ($shaders)"
     return
   fi
-  player screenshot "$binary" "$run/upscaler-off.mpvlog" "$plain" "$media/hdr10-patches.mp4" \
-    >/dev/null 2>"$run/upscaler-off.err"
-  player screenshot "$binary" "$run/upscaler-on.mpvlog" --set "glsl-shaders=$list" "$scaled" \
-    "$media/hdr10-patches.mp4" >/dev/null 2>"$run/upscaler-on.err"
-  if [[ ! -s "$plain" || ! -s "$scaled" ]]; then
-    no "upscaler: could not take both screenshots (off: $(tail -2 "$run/upscaler-off.err" 2>/dev/null | head -1), on: $(tail -2 "$run/upscaler-on.err" 2>/dev/null | head -1))"
+  player upscale "$binary" "$run/upscaler.mpvlog" "$prefix" "$list" "$media/hdr10-4k.mp4" \
+    >"$json" 2>"$run/upscaler.err"
+  if [[ ! -s "$json" ]]; then
+    no "upscaler: no reading ($(tail -2 "$run/upscaler.err" 2>/dev/null | head -1))"
+    return
+  fi
+  local result status
+  result=$(python3 - "$json" "$list" 2>&1 <<'PY'
+import json, sys
+
+d = json.load(open(sys.argv[1]))
+want = [p.split("/")[-1].split(".")[0] for p in sys.argv[2].split(",") if p]
+if not d.get("fullscreen"):
+    sys.exit("the window was not full screen, so the layer is not the one the shader runs on")
+on = "; ".join(d.get("passes_on") or [])
+missing = [name for name in want if name.lower() not in on.lower()]
+if missing:
+    sys.exit("vo-passes does not name %s; it lists %s" % (", ".join(missing), on or "nothing"))
+layer = d.get("layer") or {}
+print("full screen, vo-passes on: %s, layer %s edr=%s" % (
+    on, layer.get("colorspace"), layer.get("edr")))
+PY
+)
+  status=$?
+  if [[ $status -ne 0 ]]; then no "upscaler: $result"; return; fi
+  if [[ ! -s "$prefix-off.png" || ! -s "$prefix-on.png" ]]; then
+    no "upscaler: no screenshots (off: $prefix-off.png, on: $prefix-on.png)"
     return
   fi
   local a b
-  a=$(mean_of "$plain")
-  b=$(mean_of "$scaled")
+  a=$(mean_of "$prefix-off.png")
+  b=$(mean_of "$prefix-on.png")
   if python3 -c "import sys; a, b = float('$a'), float('$b'); sys.exit(0 if abs(a - b) / max(a, b, 1) * 100 <= 2 else 1)"; then
-    ok "upscaler: mean luminance $a with the shader list and $b without, within 2%"
+    ok "upscaler: $result; mean luminance $a without and $b with, within 2%"
   else
-    no "upscaler: mean luminance $a with the shader list and $b without, more than 2% apart"
+    no "upscaler: mean luminance $a without and $b with, more than 2% apart ($result)"
   fi
 }
 
 check_window_modes() {  # row 18
+  require_app "window modes" || return
   local json="$run/modes.json"
   player modes "$binary" "$run/modes.mpvlog" "$media/hdr10-4k.mp4" >"$json" 2>"$run/modes.err"
   if [[ ! -s "$json" ]]; then
@@ -956,19 +1066,31 @@ func services() -> (GetFn, SetFn)? {
   switch args.count > 1 ? args[1] : "read" {
   case "read":
     print(String(format: "potential=%.4f live=%.4f", potential, live))
+  case "save":
+    guard let (get, _) = services() else { print("DisplayServices unavailable"); exit(3) }
+    var level: Float = 0
+    _ = get(id, &level)
+    let path = args.count > 2 ? args[2] : "brightness.saved"
+    try? String(format: "%.6f", level).write(toFile: path, atomically: true, encoding: .utf8)
+    print(String(format: "%.6f", level))
+  case "restore":
+    guard let (_, set) = services() else { print("DisplayServices unavailable"); exit(3) }
+    let path = args.count > 2 ? args[2] : "brightness.saved"
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8),
+          let level = Float(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+      print("no saved level in \(path)")
+      exit(3)
+    }
+    _ = set(id, level)
+    print(String(format: "%.6f", level))
   case "set":
-    guard let (get, set) = services() else { print("DisplayServices unavailable"); exit(3) }
-    var original: Float = 0
-    _ = get(id, &original)
-    if args.count > 2, args[2] == "restore" {
-      _ = set(id, original == 0 ? 0.5 : original)
-      print(String(format: "restored to %.3f", original))
-    } else if args.count > 2, let level = Float(args[2]) {
+    guard let (_, set) = services() else { print("DisplayServices unavailable"); exit(3) }
+    if args.count > 2, let level = Float(args[2]) {
       _ = set(id, level)
       print(String(format: "brightness %.3f", level))
     }
   default:
-    print("usage: edr [read|set <level>|set restore]")
+    print("usage: edr [read|save <file>|restore <file>|set <level>]")
     exit(64)
   }
 }
@@ -981,6 +1103,7 @@ SWIFT
 }
 
 check_brightness() {  # row 23
+  require_app "brightness sweep" || return
   local helper
   helper=$(display_helper)
   if [[ ! -x "$helper" ]]; then
@@ -991,30 +1114,25 @@ check_brightness() {  # row 23
     skipping "brightness sweep: headroom values are unavailable on this machine"
     return
   fi
-
-  player hold "$binary" "$run/brightness.mpvlog" 30 "$media/hdr10-4k.mp4" >/dev/null 2>"$run/brightness.err" &
-  local holder=$!
-  sleep 8
-  local png100="$run/bright-100.png" png50="$run/bright-50.png"
-  "$helper" set 1.0 >/dev/null
-  sleep 2
-  "$helper" read | sed 's/^/      brightness 100%: /'
-  screencapture -x -o "$png100" 2>/dev/null
-  "$helper" set 0.5 >/dev/null
-  sleep 2
-  "$helper" read | sed 's/^/      brightness 50%: /'
-  screencapture -x -o "$png50" 2>/dev/null
-  "$helper" set restore >/dev/null
-  local after_restore
-  after_restore=$("$helper" read)
-  wait $holder 2>/dev/null
-
-  if [[ ! -s "$png100" || ! -s "$png50" ]]; then
-    skipping "brightness sweep: screen capture unavailable (Screen Recording permission)"
+  local json="$run/brightness.json"
+  player edrsweep "$binary" "$run/brightness.mpvlog" "$helper" \
+    "$run/bright-100.png" "$run/bright-50.png" "$media/hdr10-4k.mp4" \
+    >"$json" 2>"$run/brightness.err"
+  if [[ ! -s "$json" ]]; then
+    no "brightness sweep: no reading ($(tail -2 "$run/brightness.err" 2>/dev/null | head -1))"
     return
   fi
-  if python3 - "$png100" "$png50" <<'PY'
-import subprocess, sys
+  local verdict
+  verdict=$(python3 - "$json" "$run/bright-100.png" "$run/bright-50.png" 2>&1 <<'PY'
+import json, subprocess, sys
+
+d = json.load(open(sys.argv[1]))
+if not d.get("restored"):
+    sys.exit("the display brightness did not come back to %s (now %s); the panel was left changed"
+             % (d.get("before"), d.get("after")))
+frames = d.get("frames") or {}
+if not all(frames.values()):
+    sys.exit("the player was not rendering through every leg: %s" % (frames,))
 
 
 def mean(png):
@@ -1024,23 +1142,26 @@ def mean(png):
     return raw[0] if raw else 0
 
 
-a, b = mean(sys.argv[1]), mean(sys.argv[2])
+a, b = mean(sys.argv[2]), mean(sys.argv[3])
+if not a or not b:
+    sys.exit("no screen capture; Screen Recording permission is missing")
 delta = abs(a - b) / max(a, b, 1) * 100.0
-print("brightness 100%% mean %d, 50%% mean %d, difference %.1f%%" % (a, b, delta), end=" ")
-sys.exit(0 if delta <= 10.0 else 1)
+if delta > 10.0:
+    sys.exit("picture changed by %.1f%% between 100%% and 50%% brightness" % delta)
+layer = d.get("layer") or {}
+print("100%% mean %d, 50%% mean %d, difference %.1f%%, layer %s edr=%s, brightness restored to %s"
+      % (a, b, delta, layer.get("colorspace"), layer.get("edr"), d.get("before")))
 PY
-  then
-    ok "HDR at 100% and at 50% display brightness: tone-mapped, not crushed (within 10%)"
-  else
-    no "HDR at 100% and at 50% display brightness: picture changed by more than 10%"
-  fi
-  note "      headroom after restoring brightness: $after_restore"
+)
+  if [[ $? -eq 0 ]]; then ok "HDR at 100% and at 50% display brightness: $verdict"; else no "brightness sweep: $verdict"; fi
 }
 
 check_hlg() {  # row 24
-  local clip="$media/hlg-1080p.mp4" name="hlg-1080p"
-  local iphone="$media/user/IMG_8960.MOV"
-  if [[ -f "$iphone" ]]; then clip="$iphone"; name="IMG_8960.MOV"; fi
+  require_app "HLG passthrough" || return
+  # The transfer claim is made on a plain HLG file: an HLG-base Dolby Vision file is read as PQ with
+  # the DV record applied, so it never exercises the HLG target. The iPhone clips are used for the
+  # brightness legs only.
+  local clip="$media/hlg-1080p.mp4" name="hlg-1080p.mp4"
   local json="$run/hlg-transfer.json"
   player probe "$binary" "$run/hlg-transfer.mpvlog" "$clip" >"$json" 2>"$run/hlg-transfer.err"
   if [[ ! -s "$json" ]]; then
@@ -1068,39 +1189,41 @@ if "HLG" not in cs.upper():
 edr = (layer.get("edr") or "").lower()
 if edr in ("", "off", "no", "false", "disabled"):
     sys.exit("the EDR flag reads %r on an HLG layer" % (layer.get("edr"),))
-print("HLG stays HLG: target bt.2020/hlg, layer %s, EDR %s" % (cs, layer.get("edr")))
+print("HLG stays HLG: source hlg, target bt.2020/hlg, layer %s, EDR %s" % (cs, layer.get("edr")))
 PY3
 )
   status=$?
   if [[ $status -eq 0 ]]; then ok "$name: $result"; else no "HLG passthrough, $name: $result"; fi
 
+  local iphone="$media/user/IMG_8960.MOV"
+  if [[ ! -f "$iphone" ]]; then
+    skipping "HLG at 100% and 50% brightness: no iPhone clip in $media/user"
+    return
+  fi
   local helper
   helper=$(display_helper)
   if [[ ! -x "$helper" ]] || ! "$helper" read >/dev/null 2>&1; then
     skipping "HLG at 100% and 50% brightness: the display brightness helper is unavailable"
     return
   fi
-  player hold "$binary" "$run/hlg-brightness.mpvlog" 30 "$clip" >/dev/null 2>"$run/hlg-brightness.err" &
-  local holder=$!
-  sleep 8
-  local png100="$run/hlg-bright-100.png" png50="$run/hlg-bright-50.png"
-  "$helper" set 1.0 >/dev/null
-  sleep 2
-  "$helper" read | sed 's/^/      brightness 100%: /'
-  screencapture -x -o "$png100" 2>/dev/null
-  "$helper" set 0.5 >/dev/null
-  sleep 2
-  "$helper" read | sed 's/^/      brightness 50%: /'
-  screencapture -x -o "$png50" 2>/dev/null
-  "$helper" set restore >/dev/null
-  wait $holder 2>/dev/null
-  if [[ ! -s "$png100" || ! -s "$png50" ]]; then
-    skipping "HLG at 100% and 50% brightness: screen capture unavailable (Screen Recording permission)"
+  local sweep="$run/hlg-brightness.json"
+  player edrsweep "$binary" "$run/hlg-brightness.mpvlog" "$helper" \
+    "$run/hlg-bright-100.png" "$run/hlg-bright-50.png" "$iphone" >"$sweep" 2>"$run/hlg-brightness.err"
+  if [[ ! -s "$sweep" ]]; then
+    no "HLG at 100% and 50% brightness: no reading ($(tail -2 "$run/hlg-brightness.err" 2>/dev/null | head -1))"
     return
   fi
   local measured
-  if measured=$(python3 - "$png100" "$png50" <<'PY3'
-import subprocess, sys
+  measured=$(python3 - "$sweep" "$run/hlg-bright-100.png" "$run/hlg-bright-50.png" 2>&1 <<'PY3'
+import json, subprocess, sys
+
+d = json.load(open(sys.argv[1]))
+if not d.get("restored"):
+    sys.exit("the display brightness did not come back to %s (now %s); the panel was left changed"
+             % (d.get("before"), d.get("after")))
+frames = d.get("frames") or {}
+if not all(frames.values()):
+    sys.exit("the player was not rendering through every leg: %s" % (frames,))
 
 
 def mean(png):
@@ -1110,16 +1233,18 @@ def mean(png):
     return raw[0] if raw else 0
 
 
-a, b = mean(sys.argv[1]), mean(sys.argv[2])
+a, b = mean(sys.argv[2]), mean(sys.argv[3])
+if not a or not b:
+    sys.exit("no screen capture; Screen Recording permission is missing")
 delta = abs(a - b) / max(a, b, 1) * 100.0
-print("100%% mean %d, 50%% mean %d, difference %.1f%%" % (a, b, delta))
-sys.exit(0 if delta <= 10.0 else 1)
+if delta > 10.0:
+    sys.exit("picture changed by %.1f%% between 100%% and 50%% brightness" % delta)
+layer = d.get("layer") or {}
+print("100%% mean %d, 50%% mean %d, difference %.1f%%, layer %s edr=%s, brightness restored to %s"
+      % (a, b, delta, layer.get("colorspace"), layer.get("edr"), d.get("before")))
 PY3
-); then
-    ok "$name at 100% and at 50% display brightness: $measured"
-  else
-    no "$name at 100% and at 50% display brightness: picture changed by more than 10% ($measured)"
-  fi
+)
+  if [[ $? -eq 0 ]]; then ok "IMG_8960.MOV at 100% and at 50% display brightness: $measured"; else no "HLG brightness: $measured"; fi
 }
 
 check_endurance() {  # row 17
@@ -1153,9 +1278,9 @@ note "clips: $media"
 note "session: $run"
 note
 
-want hdr10-patches && check_hdr hdr10-patches.mp4 hdr hdr10-patches
-want hdr10-4k && check_hdr hdr10-4k.mp4 hdr hdr10-4k
-want hlg && check_hdr hlg-1080p.mp4 hdr hlg-1080p no
+want hdr10-patches && check_hdr hdr10-patches.mp4 pq hdr10-patches
+want hdr10-4k && check_hdr hdr10-4k.mp4 pq hdr10-4k
+want hlg && check_hdr hlg-1080p.mp4 hlg hlg-1080p no
 want sdr && check_hdr sdr-1080p.mp4 sdr sdr-1080p
 want patches && check_patches
 want transitions && check_transitions
