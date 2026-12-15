@@ -399,6 +399,11 @@ class MainWindowController: PlayerWindowController {
   }()
 
   private var videoViewConstraints: [NSLayoutConstraint.Attribute: NSLayoutConstraint] = [:]
+
+  /// Insets the video view had against its container when a full-screen animation started, and the
+  /// frame it was measured at. Non-nil only while an animation's size is being held.
+  private var heldVideoFrame: NSRect?
+  private var heldVideoInsets = NSEdgeInsets()
   private var videoContainerConstraints: [NSLayoutConstraint.Attribute: NSLayoutConstraint] = [:]
 
   override var mouseActionDisabledViews: [NSView?] {
@@ -1311,6 +1316,9 @@ class MainWindowController: PlayerWindowController {
 
     let isLegacyFullScreen = notification.name == .iinaLegacyFullScreen
     fsState.startAnimatingToFullScreen(legacy: isLegacyFullScreen, priorWindowedFrame: window!.frame)
+    if !isLegacyFullScreen {
+      holdVideoForFullScreenAnimation()
+    }
     setWindowToolbar()
     fadeableViews.update()
   }
@@ -1325,6 +1333,7 @@ class MainWindowController: PlayerWindowController {
   func windowDidEnterFullScreen(_ notification: Notification) {
     log("Entered full screen mode")
     fsState.finishAnimating()
+    releaseVideoAfterFullScreenAnimation()
 
     titleTextField?.alphaValue = 1
     for view in standardWindowButtons {
@@ -1401,6 +1410,7 @@ class MainWindowController: PlayerWindowController {
       setWindowFloatingOnTop(isOntop, updateOnTopStatus: false)
     }
 
+    releaseVideoAfterFullScreenAnimation()
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
 
@@ -1436,6 +1446,9 @@ class MainWindowController: PlayerWindowController {
     additionalInfoView.isHidden = true
 
     fsState.startAnimatingToWindow()
+    if notification.name != .iinaLegacyFullScreen {
+      holdVideoForFullScreenAnimation()
+    }
     fadeableViews.update()
   }
 
@@ -1468,6 +1481,7 @@ class MainWindowController: PlayerWindowController {
       log("AppKit exited full screen mode without informing IINA", level: .warning)
       fsState.startAnimatingToWindow()
     }
+    releaseVideoAfterFullScreenAnimation()
 
     liveText.requestAnalysis()
 
@@ -1552,11 +1566,70 @@ class MainWindowController: PlayerWindowController {
 
     additionalInfoView.update()
 
+    releaseVideoAfterFullScreenAnimation()
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
 
     if player.info.state.active {
       updateWindowParametersForMPV()
+    }
+  }
+
+  /// Take the video view off its constraints for the duration of a native full-screen animation.
+  ///
+  /// While held, `trackHeldVideoFrameInContainer` moves the view with the container on each window
+  /// resize, so the picture keeps filling the window, and `ViewLayer.inLiveResize` keeps the layer's
+  /// content gravity at `.resize` so the last drawable is stretched to the layer instead of waiting
+  /// for a frame at the new size.
+  ///
+  /// The layer therefore still takes a new size on every animation frame, and each size is a
+  /// swapchain rebuild: the driver rewrites `drawableSize` and `pixelFormat` on the layer and
+  /// invalidates a pool of three drawables, and the video output waits in `nextDrawable` until new
+  /// ones exist (`wsi_common_metal.c:905-908`, `:65-66`, `:601-607`). The per-size rebuild is not
+  /// collapsed by this; the only mechanism here that avoids a redraw per frame is the stretched
+  /// drawable above. Whether any of it lowers the dropped-frame count is unproven and is measured by
+  /// the full-screen rows, not argued here.
+  private func holdVideoForFullScreenAnimation() {
+    guard heldVideoFrame == nil, let container = videoViewContainer, videoView.superview === container else { return }
+    heldVideoFrame = videoView.frame
+    let containerBounds = container.bounds
+    heldVideoInsets = NSEdgeInsets(top: containerBounds.maxY - videoView.frame.maxY,
+                                   left: videoView.frame.minX - containerBounds.minX,
+                                   bottom: videoView.frame.minY - containerBounds.minY,
+                                   right: containerBounds.maxX - videoView.frame.maxX)
+    videoViewConstraints.values.forEach { $0.isActive = false }
+    videoView.translatesAutoresizingMaskIntoConstraints = true
+    videoView.autoresizingMask = []
+    videoView.videoLayer.inLiveResize = true
+    trackHeldVideoFrameInContainer()
+  }
+
+  /// Move the held video view with its container, so the picture tracks the animation.
+  private func trackHeldVideoFrameInContainer() {
+    guard heldVideoFrame != nil, let container = videoViewContainer else { return }
+    var frame = container.bounds
+    frame.origin.x += heldVideoInsets.left
+    frame.origin.y += heldVideoInsets.bottom
+    frame.size.width -= heldVideoInsets.left + heldVideoInsets.right
+    frame.size.height -= heldVideoInsets.top + heldVideoInsets.bottom
+    videoView.frame = frame
+  }
+
+  /// Give the video view back to the window's layout once a full-screen animation has finished.
+  ///
+  /// The floating control bar positions itself against `videoViewContainer` (`OSCFloatingView`), not
+  /// against the video view, so this re-anchor is not repairing a stale pin; it is here so the bar is
+  /// placed against the settled container in the same pass that restores the layout.
+  private func releaseVideoAfterFullScreenAnimation() {
+    guard heldVideoFrame != nil else { return }
+    heldVideoFrame = nil
+    videoView.videoLayer.inLiveResize = false
+    videoView.translatesAutoresizingMaskIntoConstraints = false
+    videoViewConstraints.values.forEach { $0.isActive = true }
+    videoView.needsLayout = true
+    videoView.layoutSubtreeIfNeeded()
+    if oscPosition == .floating {
+      oscFloatingView.updatePosition()
     }
   }
 
@@ -1728,6 +1801,9 @@ class MainWindowController: PlayerWindowController {
 
   func windowDidResize(_ notification: Notification) {
     guard loaded, let window else { return }
+    if heldVideoFrame != nil {
+      trackHeldVideoFrameInContainer()
+    }
     if !window.inLiveResize {
       liveText.requestAnalysis()
     }
