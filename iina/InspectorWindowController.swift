@@ -167,6 +167,21 @@ class InspectorTabController: NSTabViewController {
   }
 }
 
+extension NSGridView {
+  /// Tie each value in the second column to the prompt beside it, so a screen reader reads the pair as
+  /// one control instead of an unlabelled value after an unrelated label.
+  func linkPromptsToValues() {
+    guard numberOfColumns >= 2 else { return }
+    for row in 0..<numberOfRows {
+      guard let prompt = cell(atColumnIndex: 0, rowIndex: row).contentView as? CommonField,
+            let value = cell(atColumnIndex: 1, rowIndex: row).contentView as? CommonField
+      else { continue }
+      value.setAccessibilityTitleUIElement(prompt)
+    }
+  }
+}
+
+
 class CommonField: NSTextField {
   enum Style {
     case header
@@ -283,6 +298,7 @@ class GeneralVC: NSViewController, InspectorTabUpdating {
     videoGridView.addRow(with: [CommonField(ui.localized("video_bitrate"), style: .prompt), videoBitRate])
     videoGridView.addRow(with: [CommonField(ui.localized("video_fps"), style: .prompt), videoFPS])
 
+    videoGridView.linkPromptsToValues()
     view.addSubview(videoGridView)
     videoGridView.spacing(.top(12), to: videoSectionHeader)
     videoGridView.leadingAnchor.constraint(equalTo: videoSectionHeader.leadingAnchor).isActive = true
@@ -310,6 +326,7 @@ class GeneralVC: NSViewController, InspectorTabUpdating {
     audioGridView.addRow(with: [CommonField(ui.localized("audio_bitrate"), style: .prompt), audioBitRate])
     audioGridView.addRow(with: [CommonField(ui.localized("audio_sample_rate"), style: .prompt), audioSampleRate])
 
+    audioGridView.linkPromptsToValues()
     view.addSubview(audioGridView)
     audioGridView.spacing(.top(12), to: audioSectionHeader)
     audioGridView.leadingAnchor.constraint(equalTo: videoSectionHeader.leadingAnchor).isActive = true
@@ -699,6 +716,7 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
     gridView.addRow(with: [CommonField(ui.localized("status_estimated_output_fps"), style: .prompt), estimatedOutputFPS])
     gridView.addRow(with: [CommonField(ui.localized("status_estimated_display_fps"), style: .prompt), estimatedDisplayFPS])
 
+    gridView.linkPromptsToValues()
     view.addSubview(gridView)
     gridView.padding(topPadding, leadingPadding)
 
