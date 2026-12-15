@@ -546,10 +546,12 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
     let files = {
       self.player.info.$playlist.withLock { playlist in
         self.selectedRows!.enumerated().map { (_, i) in
-          URL(fileURLWithPath: playlist[i].filename)
+          playlist[i].filename
         }}
     }()
-    PlayerCore.newPlayerCore.openURLs(files, shouldAutoLoad: false)
+    Utility.whenVolumesRespond(to: files) {
+      PlayerCore.newPlayerCore.openURLs(files.map { URL(fileURLWithPath: $0) }, shouldAutoLoad: false)
+    }
   }
 
   @IBAction func contextMenuRemove(_ sender: NSMenuItem) {

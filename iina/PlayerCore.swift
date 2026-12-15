@@ -498,7 +498,9 @@ class PlayerCore: NSObject {
   }
 
   func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
-    openURLs([url], shouldAutoLoad: shouldAutoLoad)
+    Utility.whenVolumesRespond(to: [url.path]) { [self] in
+      openURLs([url], shouldAutoLoad: shouldAutoLoad)
+    }
   }
 
   func openURLString(_ str: String) {
@@ -507,7 +509,9 @@ class PlayerCore: NSObject {
       return
     }
     if str.first == "/" {
-      openURL(URL(fileURLWithPath: str))
+      Utility.whenVolumesRespond(to: [str]) { [self] in
+        openURLs([URL(fileURLWithPath: str)])
+      }
     } else {
       // The URL initializer percent encodes characters itself on every macOS version this app runs
       // on, so the string must not be encoded again before it is handed over.
@@ -2076,7 +2080,7 @@ class PlayerCore: NSObject {
 
     info.currentURL = path.contains("://") ?
       URL(string: path.addingPercentEncoding(withAllowedCharacters: .urlAllowed) ?? path) :
-      URL(fileURLWithPath: path)
+      Utility.fileURL(path)
     if let url = info.currentURL {
       info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     }

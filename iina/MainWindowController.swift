@@ -1975,6 +1975,10 @@ class MainWindowController: PlayerWindowController {
     if player.info.isNetworkResource {
       window?.representedURL = nil
       window?.title = player.getMediaTitle()
+    } else if player.info.isRemoteFile {
+      // AppKit reads the represented file, on main, and the title can change while the volume does not respond.
+      window?.representedURL = nil
+      window?.title = player.info.currentURL?.lastPathComponent ?? ""
     } else {
       window?.representedURL = player.info.currentURL
       // Workaround for issue #3543, IINA crashes reporting:

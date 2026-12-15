@@ -434,6 +434,7 @@
 "alert.custom" = "%@";
 
 "alert.nothing_to_open" = "Nothing to open.";
+"alert.volume_not_responding" = "The drive with “%@” is not responding. Check its connection and try again.";
 
 "alert.no_video_track" = "There is no video track.";
 

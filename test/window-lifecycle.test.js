@@ -59,4 +59,25 @@ ok("subtitles are not looked for on a remote volume, next to the video or in a s
   /isOnRemoteVolume\(currentFolder\.path\) \? \[\] :/.test(subtitleSearch) &&
   /isOnRemoteVolume\(pathURL[^\n]*\{ continue \}[\s\S]*contentsOfDirectory/.test(subtitleSearch));
 
+// Nearly every call that takes a path blocks while a volume does not respond, so each way to open a file asks the
+// volume first, in the background.
+const before = (file, func, call) => {
+  const body = src.functionBody(src.read(file) || "", "func " + func) || "";
+  const guard = body.indexOf("whenVolumesRespond(");
+  return guard >= 0 && guard < body.indexOf(call);
+};
+ok("every way to open a file waits for its volume in the background", [
+  ["iina/PlayerCore.swift", "openURL(_ url", "openURLs("],
+  ["iina/PlayerCore.swift", "openURLString(", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "applicationDidFinishLaunching(", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "handleOpenFile()", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "openFile(_ sender", "noteNewRecentDocumentURL"],
+  ["iina/HistoryWindowController.swift", "playAction(", "openURLs("],
+  ["iina/HistoryWindowController.swift", "playInNewWindowAction(", "openURLs("],
+  ["iina/SidebarPlaylistPane.swift", "contextMenuPlayInNewWindow(", "URL(fileURLWithPath"],
+].every((entry) => before(...entry)));
+ok("the title of a remote file does not make AppKit read it",
+  /isRemoteFile \{[\s\S]*?representedURL = nil/.test(src.functionBody(src.read("iina/MainWindowController.swift") || "", "override func updateTitle()") || "") &&
+  /isRemoteFile \? url\.lastPathComponent/.test(src.functionBody(src.read("iina/Titlebar.swift") || "", "func updateTitle()") || ""));
+
 finish("WINDOW LIFECYCLE CHECKS");

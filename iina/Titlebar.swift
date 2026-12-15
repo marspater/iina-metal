@@ -280,13 +280,17 @@ class Titlebar: NSView {
     titleTextField.stringValue = if info.isNetworkResource {
       mainWindow.player.getMediaTitle()
     } else if let url = info.currentURL {
-      FileManager.default.displayName(atPath: url.path)
+      info.isRemoteFile ? url.lastPathComponent : FileManager.default.displayName(atPath: url.path)
     } else {
       ""
     }
 
     let filename = window.representedFilename
-    docIcon.image = filename.isEmpty ? nil : NSWorkspace.shared.icon(forFile: filename)
+    docIcon.image = if info.isRemoteFile, let url = info.currentURL {
+      Utility.icon(for: url)
+    } else {
+      filename.isEmpty ? nil : NSWorkspace.shared.icon(forFile: filename)
+    }
   }
 
   override func rightMouseDown(with event: NSEvent) {
@@ -312,7 +316,9 @@ class Titlebar: NSView {
   override func rightMouseUp(with event: NSEvent) {}
 
   private func showPathMenu() {
-    guard let filename = mainWindow.window?.representedFilename else { return }
+    // A remote file is not the window's represented file, see `MainWindowController.updateTitle`.
+    let info = mainWindow.player.info
+    guard let filename = info.isRemoteFile ? info.currentURL?.path : mainWindow.window?.representedFilename else { return }
 
     let menu = NSMenu()
     menu.autoenablesItems = false

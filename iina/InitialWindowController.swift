@@ -336,7 +336,7 @@ extension InitialWindowController: NSTableViewDelegate, NSTableViewDataSource {
     let available = isAvailable(entry)
     let isFile = entry.url.isFileURL
     if isFile {
-      cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.url.path)
+      cell.imageView?.image = Utility.icon(for: entry.url)
     } else {
       cell.imageView?.image = .sf("network")
     }

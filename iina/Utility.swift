@@ -592,6 +592,37 @@ class Utility {
     !url.isFileURL || isOnRemoteVolume(url.path) || FileManager.default.fileExists(atPath: url.path)
   }
 
+  /// Runs `body` on main once the remote volumes that hold the files have answered, or shows an alert instead.
+  ///
+  /// On a volume that has stopped responding nearly every call that takes a path blocks for as long as the volume
+  /// does, AppKit's included and even `URL(fileURLWithPath:)`. So this must come before any of them. Without a remote
+  /// file `body` runs at once.
+  static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) {
+    let remotePaths = paths.filter(isOnRemoteVolume)
+    guard let first = remotePaths.first else { return body() }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let answered = DispatchSemaphore(value: 0)
+      // A thread of its own, because it stays blocked until the volume comes back.
+      Thread.detachNewThread {
+        remotePaths.forEach { access($0, F_OK) }
+        answered.signal()
+      }
+      let responds = answered.wait(timeout: .now() + 10) == .success
+      DispatchQueue.main.async {
+        if responds {
+          body()
+        } else {
+          showAlert("volume_not_responding", arguments: [(first as NSString).lastPathComponent])
+        }
+      }
+    }
+  }
+
+  /// A file URL made without asking a remote volume whether the path is a folder, which could block.
+  static func fileURL(_ path: String) -> URL {
+    isOnRemoteVolume(path) ? URL(fileURLWithPath: path, isDirectory: false) : URL(fileURLWithPath: path)
+  }
+
   /// Make sure the block is executed on the main thread. Be careful since it uses `sync`. Keep the block minimal.
   @discardableResult
   static func executeOnMainThread<T>(block: () -> T) -> T {
