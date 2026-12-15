@@ -430,24 +430,45 @@ def main():
             finally:
                 player.quit()
             return
-        # edrsweep: brightness at 100% and 50% with the exact level saved and restored.
+        # edrsweep: brightness at 100% and 50% with the exact level saved and restored, and the
+        # video window captured rather than the whole screen.
         binary, log, helper, png100, png50, clip = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
         before = subprocess.run([helper, "read"], capture_output=True, text=True).stdout.strip()
-        saved = subprocess.run([helper, "save"], capture_output=True, text=True).stdout.strip()
+        saved = subprocess.run([helper, "save", os.path.join(os.path.dirname(png100), "brightness.saved")],
+                               capture_output=True, text=True).stdout.strip()
         player = Player(binary, [clip], sock, log)
         out = {"before": before, "saved": saved, "png100": png100, "png50": png50}
         try:
             player.wait_for("video-target-params")
             player.resolve_log()
-            time.sleep(3.0)
+            time.sleep(4.0)
+            window = subprocess.run([helper, "window"], capture_output=True, text=True).stdout.strip()
+            out["window"] = window
+            fields = dict(part.split("=", 1) for part in window.split() if "=" in part)
+            pid = int(fields.get("pid", "0") or 0)
+            number = fields.get("window", "")
+            if not pid or number in ("", "none"):
+                raise SystemExit("no app window to measure: " + window)
+            out["pid"] = pid
             out["frames"] = {}
+            previous = None
             for level, png in (("1.0", png100), ("0.5", png50)):
                 subprocess.run([helper, "set", level], capture_output=True)
                 time.sleep(3.0)
-                out["frames"][level] = player.try_get("frame-drop-count") is not None and (
-                    player.try_get("estimated-frame-number") or player.try_get("time-pos"))
-                subprocess.run(["screencapture", "-x", "-o", png], capture_output=True)
-            subprocess.run([helper, "restore"], capture_output=True)
+                try:
+                    os.kill(pid, 0)
+                    alive = True
+                except OSError:
+                    alive = False
+                frame = player.try_get("estimated-frame-number")
+                if frame is None:
+                    frame = player.try_get("time-pos")
+                advancing = previous is None or (frame is not None and previous is not None and frame >= previous)
+                previous = frame
+                out["frames"][level] = bool(alive and advancing)
+                subprocess.run(["screencapture", "-x", "-o", "-l" + str(number), png], capture_output=True)
+            subprocess.run([helper, "restore", os.path.join(os.path.dirname(png100), "brightness.saved")],
+                           capture_output=True)
             after = subprocess.run([helper, "read"], capture_output=True, text=True).stdout.strip()
             out["after"] = after
             out["restored"] = after == before
@@ -455,7 +476,8 @@ def main():
             out["log_path"] = player.log
             print(json.dumps(out))
         finally:
-            subprocess.run([helper, "restore"], capture_output=True)
+            subprocess.run([helper, "restore", os.path.join(os.path.dirname(png100), "brightness.saved")],
+                           capture_output=True)
             player.quit()
         return
     if action in ("probe", "screenshot", "modes", "hold"):
@@ -1089,8 +1111,29 @@ func services() -> (GetFn, SetFn)? {
       _ = set(id, level)
       print(String(format: "brightness %.3f", level))
     }
+  case "window":
+    // The app's own window, so a capture measures the video and not the desktop around it.
+    let bundle = args.count > 2 ? args[2] : "io.github.marspater.iina-metal"
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+    guard let app = apps.first else { print("no running app for \(bundle)"); exit(3) }
+    let pid = app.processIdentifier
+    let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                              kCGNullWindowID) as? [[String: Any]]) ?? []
+    var best: (area: Double, number: Int, width: Int, height: Int)?
+    for entry in windows {
+        guard (entry[kCGWindowOwnerPID as String] as? Int32) == pid,
+              let number = entry[kCGWindowNumber as String] as? Int,
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { continue }
+        let area = width * height
+        if best == nil || area > best!.area {
+            best = (area, number, Int(width), Int(height))
+        }
+    }
+    guard let window = best else { print("pid=\(pid) window=none"); exit(4) }
+    print("pid=\(pid) window=\(window.number) size=\(window.width)x\(window.height)")
   default:
-    print("usage: edr [read|save <file>|restore <file>|set <level>]")
+    print("usage: edr [read|save <file>|restore <file>|set <level>|window <bundle>]")
     exit(64)
   }
 }
