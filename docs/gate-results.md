@@ -135,6 +135,25 @@ window is small and partly occluded, both of which bias drop counts upward, so t
 upper bounds. The twenty-minute battery rows that decide this properly happen once, at the gate,
 on the chain Mars picks.
 
+
+### Shader rows: what a valid one needs
+
+A shader row is evidence only if it proves the chain was active. Two attempts here failed that test
+and their drop counts are not results:
+
+1. First batch: shaders passed to `set_property glsl-shaders` as one comma-joined string. mpv opened
+   that string as a single filename, logged `Cannot open file`, and rendered with the built-in
+   scaler; the window was 640x360 points, so nothing was upscaled either.
+2. Second batch: shaders appended one at a time with `change-list glsl-shaders append` in a
+   full-screen player. The rows are clean (0 drops, 0 delayed on all five) but `vo-passes` came back
+   empty because the reader looked for a `groups` key that this mpv does not emit; it returns a map
+   of group name to pass list. Until `vo-passes` names the shader, a row is a fail, not a result.
+
+The reader is fixed and the re-run is queued. What does exist as proof that each chain renders
+correctly is the capture work: same frame, shader off against shader on, one launch per chain, each
+chain changing the picture by 39-40 dB against the shaders-off frame with all five pixel hashes
+distinct. That proves the chain renders; it does not prove a frame rate.
+
 ### Driver findings
 
 - `hwdec-current` differs: KosmicKrisp reports `videotoolbox-copy` on 10-bit HEVC, MoltenVK reports
