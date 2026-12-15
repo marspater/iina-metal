@@ -227,7 +227,7 @@ class Player:
         env.setdefault("IINA_METAL_LAYER_LOG", log)
         if is_mpv(binary):
             argv = [binary] + list(args) + [
-                "--focus-on=never", "--ontop=no", "--geometry=640x360-0-0", "--mute=yes",
+                "--focus-on=never", "--ontop=no", "--geometry=640x360-0-0", "--mute=yes", "--volume=0",
                 "--log-file=" + log, "--msg-level=all=info," + MPV_LAYER_LOG_LEVEL,
                 ipc_flag(binary) + sock,
             ]
@@ -244,7 +244,7 @@ class Player:
                     "pid %d %s" % entry for entry in running))
             self.bundle = bundle
             argv = ["open", "-g", "-n", bundle, "--args"] + list(args) + [
-                "--mpv-mute=yes", ipc_flag(binary) + sock]
+                "--mpv-mute=yes", "--mpv-volume=0", ipc_flag(binary) + sock]
             LIVE.append(self)
             opened = subprocess.run(argv, capture_output=True, env=env)
             own = os.path.join(bundle, "Contents", "MacOS", "IINA Metal")
@@ -264,7 +264,7 @@ class Player:
             sys.stderr.write("player: launched pid %d %s\n" % (self.pid, own))
         else:
             # A stand-in used to exercise this harness is a script, not the app: run it directly.
-            argv = [binary] + list(args) + ["--mpv-mute=yes", ipc_flag(binary) + sock]
+            argv = [binary] + list(args) + ["--mpv-mute=yes", "--mpv-volume=0", ipc_flag(binary) + sock]
             self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.PIPE, env=env)
         self.log_root = None if is_mpv(binary) else iina_log_root(binary)
@@ -288,11 +288,15 @@ class Player:
         self.buf = b""
         self.rid = 0
         self.events = []
-        # Every run is silent: the flag went in above, and this makes sure the player took it
-        # before anything is measured.
+        # Every run is silent: the flags went in above, and this makes sure the player took both
+        # before anything is measured. A row without this reading is not evidence.
         self.command("set_property", "mute", True)
-        if self.try_get("mute") is not True:
-            raise SystemExit("the player did not accept mute")
+        self.command("set_property", "volume", 0)
+        self.audio = {"mute": self.try_get("mute"), "volume": self.try_get("volume")}
+        sys.stderr.write("player: audio mute=%s volume=%s\n" % (self.audio["mute"], self.audio["volume"]))
+        if self.audio["mute"] is not True or self.audio["volume"] != 0:
+            raise SystemExit("the player is not silent: mute=%s volume=%s" % (self.audio["mute"], self.audio["volume"]))
+        AUDIO["state"] = self.audio
 
     def resolve_log(self):
         """For the app, find the log file the layer state is written to."""
@@ -532,6 +536,7 @@ PROPS = ("video-target-params", "video-params", "video-out-params", "hwdec-curre
 
 
 FRONTMOST = {"seconds": 0.0}
+AUDIO = {}
 
 
 def emit(payload):
@@ -539,6 +544,7 @@ def emit(payload):
     payload["layer"] = layer_state(log)
     payload["log"] = log
     payload["frontmost_seconds"] = round(FRONTMOST["seconds"], 1)
+    payload["audio"] = AUDIO.get("state")
     print(json.dumps(payload))
 
 
@@ -590,6 +596,7 @@ def main():
                 out["layer"] = layer_state(player.log)
                 out["log_path"] = player.log
                 out["clip"] = clip
+                out["audio"] = player.audio
                 print(json.dumps(out))
             finally:
                 player.quit()
@@ -641,6 +648,7 @@ def main():
                            capture_output=True)
             after = subprocess.run([helper, "read"], capture_output=True, text=True).stdout.strip()
             out["after"] = after
+            out["audio"] = player.audio
             out["restored"] = after == before
             out["layer"] = layer_state(player.log)
             out["log_path"] = player.log
@@ -711,6 +719,7 @@ def main():
                 time.sleep(3.0)
                 readings["windowed again"] = {"target": player.wait_for_value("video-target-params"),
                                               "layer": layer_state(player.log)}
+                readings["audio"] = player.audio
                 print(json.dumps(readings))
             elif action == "hold":
                 end = time.time() + seconds
@@ -742,9 +751,22 @@ def main():
                 player.command("loadfile", files[0], "replace", timeout=30)
             for path in files[1:]:
                 player.command("loadfile", path, "append", timeout=30)
+            # The app adds the clip's neighbours to the playlist shortly after a file loads unless
+            # playlistAutoAdd is off; give it time to do so, so the read-back below would catch it.
+            time.sleep(3.0)
             listed = [os.path.realpath(entry.get("filename", "")) for entry in player.get("playlist") or []]
             if listed != [os.path.realpath(path) for path in files]:
                 raise RuntimeError("playlist reads back %s" % [os.path.basename(p) for p in listed])
+            # Each file loops until the row moves on, so a short clip never advances the playlist by
+            # itself between two readings.
+            player.command("set_property", "loop-file", "inf")
+            previous_front = None
+            if os.environ.get("IINA_ACTIVATE") == "1":
+                previous_front = subprocess.run(
+                    ["osascript", "-e", 'tell application "System Events" to get unix id of '
+                     'first process whose frontmost is true'], capture_output=True, text=True).stdout.strip()
+                FRONTMOST["since"] = time.time()
+                player.activate(seconds=8.0)
             time.sleep(3.0)
             # The first file is already playing: read it before any switch, so its readings do not
             # depend on a reload.
@@ -804,6 +826,11 @@ def main():
                         seen = re.findall(r"EDR headroom: current ([0-9.]+), maximum potential ([0-9.]+)",
                                           handle.read())
                         headroom = seen[-1][0] if seen else None
+                    if headroom is None:
+                        with open(player.log, errors="replace") as handle:
+                            seen = re.findall(r"EDR headroom: current ([0-9.]+), maximum potential ([0-9.]+)",
+                                              handle.read())
+                            headroom = seen[-1][0] if seen else None
                 except OSError:
                     pass
                 return driver, headroom
@@ -821,7 +848,7 @@ def main():
                     return want.upper() in cs and "2100" in cs
                 return "2100" not in cs and "2020" not in cs
 
-            def layer_after(mark, want=None, timeout=25.0):
+            def layer_after(mark, want=None, timeout=12.0):
                 """The layer's own state for the file now playing.
 
                 The driver writes it once the swapchain has been rebuilt, and a switch writes an
@@ -837,6 +864,12 @@ def main():
                         if want is None or layer_matches(seen, want):
                             return seen
                     time.sleep(0.5)
+                if state is None:
+                    # No new line since the switch: the layer was not reconfigured, so its state is
+                    # the last one the log holds.
+                    state = layer_state(player.log)
+                    if state:
+                        state = dict(state, carried=True)
                 return state
 
             def wait_for_file(expected, timeout=40.0):
@@ -892,6 +925,7 @@ def main():
                 "pos": player.try_get("playlist-pos"),
             })
             readings[-1]["driver"], readings[-1]["headroom"] = session_proof(0)
+            readings[-1]["audio"] = player.audio
             for index, path in enumerate(files[1:], start=1):
                 expected = os.path.basename(path)
                 mark = layer_mark()
@@ -916,11 +950,18 @@ def main():
                     "pos": player.try_get("playlist-pos"),
                 })
                 readings[-1]["driver"], readings[-1]["headroom"] = session_proof(mark)
+                readings[-1]["audio"] = player.audio
         except Exception as error:
             sys.stderr.write("player error: %s\n" % error)
             player.quit()
             sys.exit(1)
+        finally:
+            if FRONTMOST.get("since"):
+                sys.stderr.write("player: frontmost for %.1f s\n" % (time.time() - FRONTMOST["since"]))
         player.quit()
+        if previous_front and previous_front.isdigit():
+            subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of '
+                            '(first process whose unix id is %s) to true' % previous_front], capture_output=True)
         print(json.dumps(readings))
     else:
         raise SystemExit("unknown action " + action)
@@ -1122,6 +1163,10 @@ import json, sys
 readings = json.load(open(sys.argv[1]))
 if len(readings) < 4:
     sys.exit("only %d of 4 files read" % len(readings))
+for reading in readings:
+    audio = reading.get("audio") or {}
+    if audio.get("mute") is not True or audio.get("volume") != 0:
+        sys.exit("%s: audio state not silent or not recorded (%s)" % (reading["file"], audio))
 for reading, want_hdr in zip(readings, [True, False, True, False]):
     layer = reading.get("layer") or {}
     cs = (layer.get("colorspace") or "").lower()
@@ -1361,8 +1406,9 @@ func services() -> (GetFn, SetFn)? {
     // sits on another Space, so look at every window of that process and give it a moment to appear.
     var best: (area: Double, number: Int, width: Int, height: Int)?
     for attempt in 0..<20 {
-        for options in [[CGWindowListOption.optionOnScreenOnly, .excludeDesktopElements],
-                        [CGWindowListOption.optionAll, .excludeDesktopElements]] {
+        let optionSets: [CGWindowListOption] = [[.optionOnScreenOnly, .excludeDesktopElements],
+                                                [.optionAll, .excludeDesktopElements]]
+        for options in optionSets {
             let windows = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
             for entry in windows {
                 guard (entry[kCGWindowOwnerPID as String] as? Int32) == pid,
@@ -1390,7 +1436,8 @@ func services() -> (GetFn, SetFn)? {
 
 MainActor.assumeIsolated { run() }
 SWIFT
-    xcrun swiftc -O -suppress-warnings -framework AppKit "$run/edr.swift" -o "$helper" 2>/dev/null
+    xcrun swiftc -O -framework AppKit "$run/edr.swift" -o "$helper" >"$run/edr.build.log" 2>&1 ||
+      echo "hdr-check: the display helper did not compile, see $run/edr.build.log" >&2
   fi
   printf '%s' "$helper"
 }
