@@ -194,14 +194,33 @@ class UIHelper {
 
   func localized(_ key: String, _ args: String...) -> String {
     let key = if let scope { "\(scope).\(key)" } else { key }
-    let val = String(format: NSLocalizedString(key, tableName: table, comment: key), arguments: args)
+    var val = NSLocalizedString(key, tableName: table, comment: key)
     if val == key {
       let verbatimVal = NSLocalizedString(key, tableName: "VerbatimStrings", comment: key)
       if verbatimVal != key {
         return verbatimVal
       }
+      val = UIHelper.developmentLanguageString(forKey: key, table: table) ?? key
     }
-    return val
+    return String(format: val, arguments: args)
+  }
+
+  /// The bundle holding the strings of the development language.
+  ///
+  /// A localization only has the keys that existed in the last version sent to its translators, so a
+  /// key added since then is missing from every table but the development language's. Looking up a
+  /// missing key returns the key itself, which puts a lookup key such as `settings.$PluginUpToDate`
+  /// on screen, so a missing translation falls back to the development language's text instead.
+  private static let developmentLanguageBundle: Bundle? = {
+    let language = Bundle.main.object(forInfoDictionaryKey: "CFBundleDevelopmentRegion") as? String
+    guard let path = Bundle.main.path(forResource: language ?? "en", ofType: "lproj") else { return nil }
+    return Bundle(path: path)
+  }()
+
+  private static func developmentLanguageString(forKey key: String, table: String?) -> String? {
+    guard let developmentLanguageBundle else { return nil }
+    let value = developmentLanguageBundle.localizedString(forKey: key, value: "", table: table)
+    return value.isEmpty ? nil : value
   }
 
   class TextFieldWithFixedAlignmentRect: NSTextField {
