@@ -425,7 +425,8 @@ def hdr_layer(state):
 
 
 PROPS = ("video-target-params", "video-params", "video-out-params", "hwdec-current",
-         "vo-passes", "frame-drop-count", "vo-delayed-frame-count", "current-gpu-context")
+         "vo-passes", "frame-drop-count", "vo-delayed-frame-count", "current-gpu-context",
+         "path", "playlist-count")
 
 
 FRONTMOST = {"seconds": 0.0}
@@ -437,6 +438,20 @@ def emit(payload):
     payload["log"] = log
     payload["frontmost_seconds"] = round(FRONTMOST["seconds"], 1)
     print(json.dumps(payload))
+
+
+def guard_file(player, rest):
+    """IINA restores the previous playlist on launch, so an older entry can append itself and become
+    the current file before the reading is taken. Keep only the clip this row asked for."""
+    wanted = next((a for a in rest if not a.startswith("-")), None)
+    if not wanted:
+        return
+    wanted = os.path.realpath(wanted)
+    player.command("playlist-clear", timeout=10)
+    current = player.try_get("path", timeout=5)
+    if not current or os.path.realpath(str(current)) != wanted:
+        player.command("loadfile", wanted, "replace", timeout=30)
+        player.wait_for("video-target-params")
 
 
 def main():
@@ -454,6 +469,7 @@ def main():
                     FRONTMOST["seconds"] = player.activate()
                 player.wait_for("video-target-params")
                 player.resolve_log()
+                guard_file(player, [clip])
                 time.sleep(3.0)
                 player.command("set_property", "fullscreen", "yes")
                 time.sleep(4.0)
@@ -490,6 +506,7 @@ def main():
                 FRONTMOST["seconds"] = player.activate()
             player.wait_for("video-target-params")
             player.resolve_log()
+            guard_file(player, [clip])
             time.sleep(4.0)
             window = subprocess.run([helper, "window"], capture_output=True, text=True).stdout.strip()
             out["window"] = window
@@ -555,6 +572,7 @@ def main():
                 FRONTMOST["seconds"] = player.activate()
             player.wait_for("video-target-params")
             player.resolve_log()
+            guard_file(player, rest)
             time.sleep(4.0)
             if action == "probe":
                 out = {"props": {}, "log_path": player.log}
@@ -831,6 +849,9 @@ check_hdr() {  # rows 10, 11, 14
   local tprim tgamma vprim vgamma fmt cs edr md
   read -r tprim tgamma vprim vgamma fmt cs edr md <<<"$(fields_of "$json")"
   note "      $label: source $vprim/$vgamma, target $tprim/$tgamma, layer $fmt $cs edr=$edr metadata=${md:-none}"
+  local measured
+  measured=$(python3 -c 'import json,os,sys; d=json.load(open(sys.argv[1])); print(os.path.basename(str(d["props"].get("path") or "?")))' "$json" 2>/dev/null)
+  [[ "$measured" == "$clip" ]] || { no "$label: the reading came from '$measured', not $clip"; return; }
   if [[ -n "$md" && "$md" == *"0.000000"* && "$transfer" == "sdr" ]]; then
     note "      $label: the driver left zero-nit extended range metadata on an SDR layer, as recorded"
   fi
