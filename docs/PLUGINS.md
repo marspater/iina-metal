@@ -49,7 +49,7 @@ the plugin and no network access. Permissions: `show-osd`, `file-system`.
 
 | Mode | Chain |
 |---|---|
-| Live Action | RAVU-Zoom-AR r3 for 720p–1080p, NNEDI3-64 for low-resolution sources, with CfL chroma protection |
+| Live Action | NNEDI3-64 up to 1024×576, RAVU-Zoom (AR r3) for anything larger, with CfL chroma protection |
 | Animation | ArtCNN C4F16 (Anime4K restore on low-resolution sources) with CfL |
 | Text / screen recording | CAS with CfL |
 | Downscale | SSimDownscaler with CfL |

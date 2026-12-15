@@ -2732,7 +2732,8 @@ class MainWindowController: PlayerWindowController {
       osc.speedLabelRight.isHidden = speed < 1
       let fmt = NumberFormatter()
       fmt.numberStyle = .decimal
-      fmt.maximumSignificantDigits = 3
+      // The label has room for four characters and the "x".
+      fmt.maximumFractionDigits = 2
       (speed < 1 ? osc.speedLabelLeft : osc.speedLabelRight).stringValue = fmt.string(for: speed)! + "x"
     }
   }
