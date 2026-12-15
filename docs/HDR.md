@@ -28,9 +28,9 @@ A HLG file keeps the HLG curve all the way to the layer. The system decoders han
 compositor tagged `ITU_R_2100_HLG`: that is the transfer function attachment on the decoder's own
 buffers for the iPhone clips used here, read before any colour conversion. A HLG-tagged layer is
 then shown in that curve, so conforming the picture to PQ on the way out would add a second
-transfer pair and move content QuickTime renders on the HLG curve onto the PQ one. With
-`target-trc=hlg` the layer reads `kCGColorSpaceITUR_2100_HLG` with the EDR flag on. Row 24 of
-`scripts/hdr-check.sh` holds that.
+transfer pair and move content QuickTime renders on the HLG curve onto the PQ one. `target-trc=hlg` asks the
+driver for that layer colour space; row 24 of `scripts/hdr-check.sh` checks the tag and the EDR flag
+it produces, and that row has not yet run against the app.
 
 `target-prim` follows the swapchain, never the file. The driver tags the layer from the swapchain,
 and a PQ swapchain is BT.2020, so asking mpv for Display P3 output into a BT.2020-tagged layer
