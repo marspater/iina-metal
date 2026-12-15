@@ -752,6 +752,8 @@ fileprivate class PluginDetailsWindow: NSWindow {
 
   @objc func dismissSheet() {
     plugin.syncPreferences()
+    // The content controller retains its handler, which is this window.
+    webView.configuration.userContentController.removeScriptMessageHandler(forName: "iina")
     window.endSheet(self)
   }
 }
