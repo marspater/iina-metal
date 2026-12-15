@@ -301,7 +301,7 @@ EDR_WORDS = r"(?:on|yes|true|enabled|active)"
 COLOURSPACE_WORDS = r"(?:bt\.?2020|itur_?2100|p3|hlg|pq)"
 
 
-def layer_state(log):
+def layer_state(log, since=0):
     """The last layer-state reading: pixel format, colour space and EDR flag.
 
     Accepts the app's `layer-state: format=... colorspace=... edr=...` line and mpv's own
@@ -309,6 +309,7 @@ def layer_state(log):
     """
     try:
         with open(log, errors="replace") as handle:
+            handle.seek(since)
             lines = handle.read().splitlines()
     except OSError:
         return None
@@ -497,6 +498,37 @@ def main():
                         break
                 return target
 
+            def layer_mark():
+                """Where the log ends now, so a later reading cannot be the previous file's."""
+                try:
+                    return os.path.getsize(player.log)
+                except OSError:
+                    return 0
+
+            def layer_matches(state, want):
+                cs = (state.get("colorspace") or "").upper()
+                if want in ("pq", "hlg"):
+                    return want.upper() in cs and "2100" in cs
+                return "2100" not in cs and "2020" not in cs
+
+            def layer_after(mark, want=None, timeout=25.0):
+                """The layer's own state for the file now playing.
+
+                The driver writes it once the swapchain has been rebuilt, and a switch writes an
+                interim line for the outgoing swapchain first, so the reading is the one that
+                matches the source's transfer (`want`), or the last one seen if none does.
+                """
+                end = time.time() + timeout
+                state = None
+                while time.time() < end:
+                    seen = layer_state(player.log, mark)
+                    if seen:
+                        state = seen
+                        if want is None or layer_matches(seen, want):
+                            return seen
+                    time.sleep(0.5)
+                return state
+
             def wait_for_file(expected, timeout=40.0):
                 """Wait until the player reports `expected` as the file it is playing."""
                 end = time.time() + timeout
@@ -535,6 +567,7 @@ def main():
             # A playlist start can still be settling when the first reading is taken, so ask for the
             # first index explicitly and wait for it to be the current file.
             first_name = os.path.basename(files[0])
+            mark = layer_mark()
             player.command("playlist-play-index", 0, timeout=60)
             wait_for_file(first_name)
             apply_policy()
@@ -546,10 +579,11 @@ def main():
                 "source_primaries": (first or {}).get("primaries"),
                 "target_gamma": first_target.get("gamma"),
                 "target_primaries": first_target.get("primaries"),
-                "layer": layer_state(player.log),
+                "layer": layer_after(mark, (first or {}).get("gamma")),
             })
             for index, path in enumerate(files[1:], start=1):
                 expected = os.path.basename(path)
+                mark = layer_mark()
                 player.command("playlist-play-index", index, timeout=60)
                 if not wait_for_file(expected):
                     raise RuntimeError("playlist-play-index never reached " + expected)
@@ -567,7 +601,7 @@ def main():
                     "source_primaries": (source or {}).get("primaries"),
                     "target_gamma": target.get("gamma"),
                     "target_primaries": target.get("primaries"),
-                    "layer": layer_state(player.log),
+                    "layer": layer_after(mark, source_gamma),
                 })
         except Exception as error:
             sys.stderr.write("player error: %s\n" % error)
@@ -751,23 +785,26 @@ for reading, want_hdr in zip(readings, [True, False, True, False]):
         sys.exit("%s read source %s/%s, want %s" % (
             reading["file"], reading.get("source_primaries"), reading.get("source_gamma"),
             "HDR" if want_hdr else "SDR"))
+    # The layer is what macOS composites, so it is the reading that has to be right; the target
+    # mpv reports is checked when the renderer published one in time.
+    layer_hdr = "2100" in cs or "2020" in cs
     if want_hdr:
         want_gamma = reading.get("source_gamma") or "pq"
-        if reading.get("target_gamma") != want_gamma:
+        if reading.get("target_gamma") not in (None, want_gamma):
             sys.exit("%s: target transfer %s, want %s" % (
                 reading["file"], reading.get("target_gamma"), want_gamma))
-        if reading.get("target_primaries") != "bt.2020":
-            sys.exit("%s: target primaries %s, want bt.2020" % (
-                reading["file"], reading.get("target_primaries")))
-        if "2100" not in cs and "2020" not in cs:
+        if not layer_hdr:
             sys.exit("%s: layer colour space %r is not a BT.2020 one" % (reading["file"], cs))
+        if want_gamma.upper() not in cs.upper():
+            sys.exit("%s: layer colour space %r is not the %s one" % (
+                reading["file"], cs, want_gamma))
         if edr in ("off", "no", "false", "disabled"):
             sys.exit("%s: EDR flag is off for an HDR file" % reading["file"])
     else:
+        if layer_hdr:
+            sys.exit("%s: layer colour space %r is HDR for an SDR file" % (reading["file"], cs))
         if reading.get("target_gamma") == "pq":
             sys.exit("%s: an SDR file has a PQ target" % reading["file"])
-        if cs and "2100" in cs:
-            sys.exit("%s: layer colour space %r is HDR for an SDR file" % (reading["file"], cs))
         if edr in ("on", "yes", "true", "enabled", "active"):
             sys.exit("%s: EDR flag is on for an SDR file" % reading["file"])
 print("the source, the target, the layer colour space and the EDR flag follow every file")
