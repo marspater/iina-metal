@@ -72,9 +72,11 @@ const transferExpr = (hdrArm.match(/let transfer = ([^\n]+)/) || [])[1] || "";
 const helperName = (transferExpr.match(/^([A-Za-z_]\w*)\(\)/) || [])[1];
 const transferSource = helperName ? src.functionBody(video, "func " + helperName + "()") || "" : hdrArm;
 const transferMap = (transferSource.match(/==\s*"(\w+)"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/) || []).slice(1);
-const sdrPrim = (sdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
-const sdrTrc = (sdrArm.match(/targetTrc,\s*"([^"]+)"/) || [])[1];
-const sdrHintOff = /targetColorspaceHint,\s*false/.test(sdrArm);
+// The SDR arm writes one of two targets: [wide gamut, everything else].
+const sdrPrims = (sdrArm.match(/targetPrim,\s*wideGamut \? "([^"]+)" : "([^"]+)"/) || []).slice(1);
+const sdrTrcs = (sdrArm.match(/targetTrc,\s*wideGamut \? "([^"]+)" : "([^"]+)"/) || []).slice(1);
+const [sdrPrim, sdrTrc] = [sdrPrims[1], sdrTrcs[1]];
+const sdrHintOff = /targetColorspaceHint,\s*wideGamut\)/.test(sdrArm);
 
 check("the HDR arm asks for the swapchain's primaries, not the file's", hdrPrim, "bt.2020", OWNER);
 check("the HDR arm turns the colour-space hint on", hdrHint, true, OWNER);
@@ -87,6 +89,30 @@ check(
 );
 check("the SDR arm returns the target to auto", [sdrPrim, sdrTrc], ["auto", "auto"], OWNER);
 check("the SDR arm turns the colour-space hint off", sdrHintOff, true, OWNER);
+
+const wideGamut = src.functionBody(video, "private func wantsWideGamutTarget()") || "";
+check("a wide gamut SDR file gets a Display P3 target", [sdrPrims[0], sdrTrcs[0]], ["display-p3", "srgb"], OWNER);
+check(
+  "only wide gamut SDR primaries on a P3 display take it",
+  [
+    (wideGamut.match(/\[([^\]]+)\]\.contains\(primaries\)/) || [])[1],
+    /canRepresent\(\.p3\)/.test(wideGamut),
+    /gamma != "pq", gamma != "hlg"/.test(wideGamut),
+    /let wideGamut = !hdrVideo && wantsWideGamutTarget\(\)/.test(sdrArm),
+  ],
+  ['"display-p3", "dci-p3", "bt.2020"', true, true, true],
+  "bt.709 keeps the target it had; on an sRGB display mpv's gamut mapping beats macOS clipping"
+);
+check(
+  "the P3 target uses the piecewise sRGB curve and both arms hand it back",
+  [
+    /if wideGamut \{[^}]*treatSrgbAsPower22,\s*"no"/.test(sdrArm),
+    /resetWideGamutTransfer\(\)/.test(sdrArm),
+    /resetWideGamutTransfer\(\)[\s\S]*targetPrim/.test(hdrArm),
+  ],
+  [true, true, true],
+  "mpv's power 2.2 default lifts the shadows; the reset reads target-prim, so it runs before that is written"
+);
 
 /** The transfer the HDR arm would ask for, applied to a reported gamma, from the map read above. */
 function trcFor(gamma) {

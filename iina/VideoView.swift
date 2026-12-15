@@ -398,6 +398,7 @@ extension VideoView {
       }
     }
     logHDR("Asking mpv for a BT.2020 \(transfer.uppercased()) target")
+    resetWideGamutTransfer()
     mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, true)
     mpv.setString(MPVOption.GPURendererOptions.targetPrim, "bt.2020")
     mpv.setString(MPVOption.GPURendererOptions.targetTrc, transfer)
@@ -582,6 +583,23 @@ extension VideoView {
     mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
+  /// Whether this SDR file has colours outside sRGB that the window's display can show.
+  ///
+  /// mpv's automatic SDR target is sRGB, which squeezes such a file before macOS sees it. On a display
+  /// that is not P3 that is still the better result: mpv maps the gamut where macOS would clip it.
+  private func wantsWideGamutTarget() -> Bool {
+    guard window?.screen?.canRepresent(.p3) == true,
+          let gamma = player.mpv.getString(MPVProperty.videoParamsGamma), gamma != "pq", gamma != "hlg",
+          let primaries = player.mpv.getString(MPVProperty.videoParamsPrimaries) else { return false }
+    return ["display-p3", "dci-p3", "bt.2020"].contains(primaries)
+  }
+
+  /// Hand the sRGB curve back to mpv after a wide gamut file, leaving a value the user set alone otherwise.
+  private func resetWideGamutTransfer() {
+    guard player.mpv.getString(MPVOption.GPURendererOptions.targetPrim) == "display-p3" else { return }
+    player.mpv.setStringToDefault(MPVOption.GPURendererOptions.treatSrgbAsPower22)
+  }
+
   /// The tone mapping algorithm and its parameter the user chose in Settings.
   private func toneMappingCurve() -> (algorithm: String, param: String) {
     let algorithm = Preference.enum(for: .toneMappingAlgorithm) as Preference.ToneMappingAlgorithmOption
@@ -601,10 +619,19 @@ extension VideoView {
   /// With tone mapping disabled these options will be set to their default values.
   private func setToneMappingForSDR(hdrVideo: Bool) {
     guard let mpv = player.mpv else { return }
-    // Back to the defaults, so the driver negotiates the target on its own.
-    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, false)
-    mpv.setString(MPVOption.GPURendererOptions.targetTrc, "auto")
-    mpv.setString(MPVOption.GPURendererOptions.targetPrim, "auto")
+    let wideGamut = !hdrVideo && wantsWideGamutTarget()
+    if wideGamut {
+      logHDR("Asking mpv for a Display P3 target")
+      // macOS decodes a Display P3 layer with the piecewise sRGB curve. Encoding it as a pure power
+      // of 2.2, mpv's default, lifts the shadows.
+      mpv.setString(MPVOption.GPURendererOptions.treatSrgbAsPower22, "no")
+    } else {
+      resetWideGamutTransfer()
+    }
+    // Otherwise back to the defaults, so the driver negotiates the target on its own.
+    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, wideGamut)
+    mpv.setString(MPVOption.GPURendererOptions.targetTrc, wideGamut ? "srgb" : "auto")
+    mpv.setString(MPVOption.GPURendererOptions.targetPrim, wideGamut ? "display-p3" : "auto")
     guard Preference.bool(for: .enableToneMapping) else {
       // Reset options to their defaults.
       mpv.setStringToDefault(MPVOption.GPURendererOptions.targetPeak)
