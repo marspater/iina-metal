@@ -23,8 +23,14 @@ debug level, so logging has to be on before they appear.
 ### How is the video drawn at all — is there a render loop in the app?
 
 No. The video output draws into the layer and paces itself; the app hands it a `CAMetalLayer`
-(`iina/ViewLayer.swift:47`) and nothing else. There is no render loop, no display link and no redraw
-call in the app: a resize or a scale change reaches the video output without its help.
+(`iina/ViewLayer.swift:47`) and nothing else. There is no render loop, no display link object and no
+redraw call in the app: a resize or a scale change reaches the video output without its help.
+
+One method still carries the old name. `VideoView.updateDisplayLink()` starts nothing and links
+nothing: it writes the rate of the display the window is on into mpv's `display-fps-override`
+(`iina/VideoView.swift:229-260`), because mpv paces its own frames and only needs to be told the
+rate. Three call sites use it when the window changes screen (`iina/PlayerWindowController.swift:619`,
+`iina/MainWindowController.swift:640`, `iina/VideoPIPViewController.swift:41`).
 
 ### Why does the last frame stay stretched in the right proportions while I drag a window edge?
 

@@ -10,7 +10,9 @@
 # (seconds, default 900) and names what it waited on when it gives up (exit 75);
 # the command itself is not bounded, so a long rebuild is safe under the timeout.
 #
-# --prio 1 (M1 path, I1-I3), 2 (K), 3 (P), 4 (C, default). Every run publishes a
+# --prio names what the run is worth against everything else waiting: 1 what the next
+# human checkpoint waits on, 2 other open release work, 3 re-runs and cleanup, 4
+# non-blocking work (the default). Every run publishes a
 # marker in scratch/locks/queue/<pid> until it exits. A waiter stands aside for a
 # marker with a lower number that needs a lock it needs too. A marker whose pid
 # is gone is deleted.

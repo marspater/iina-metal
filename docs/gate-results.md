@@ -1,17 +1,39 @@
 # Gate results
 
-This branch is based on `644ac236`; `origin/metal` is at `4e2e1563`, so the gate reflects the code at
-the merge-base, not the current tip.
+**A dated snapshot, not the current state.** Everything below was measured on 14–15 December 2026
+against `644ac236`, which was the merge base of the branch the gate ran on; `origin/metal` was
+`4e2e1563` then and has moved a long way since. These are the numbers that build produced, left as
+they were. What has been proven since is in [`HDR.md`](HDR.md), in `scripts/verify.sh` for the checks
+that can be scripted, and in [`UPSTREAM-SYNC.md`](UPSTREAM-SYNC.md) for the suite.
+
+The one figure that is maintained rather than snapshotted is the deprecation count, because it is a
+ceiling rather than a measurement: see *Deprecation baseline* below.
 
 ## Reference build
 
 - Scheme `iina`, Debug, arm64, macOS 27.0 deployment target, Xcode 27.0 (27A266a), SDK 27.
-- Clean build log: 0 errors, 42 unique warnings, of which **32 are deprecation warnings** (`deprecated` or `obsoleted`). This is the baseline; no change may raise it, and `ViewLayer.swift` and `VideoView.swift` must contribute none after they are rewritten.
-- Count command, run on a clean build's log:
-  `grep -E 'warning:.*(deprecated|obsoleted)' build.log | sort -u | wc -l`
+- Clean build log at `644ac236`: 0 errors, 42 unique warnings, of which 32 were deprecation warnings
+  (`deprecated` or `obsoleted`), counted with
+  `grep -E 'warning:.*(deprecated|obsoleted)' build.log | sort -u | wc -l`. That definition counts
+  unique warning lines, the toolchain's grouped notes among them.
 - Build command:
   `xcodebuild -project iina.xcodeproj -scheme iina -configuration Debug -derivedDataPath <worktree>/.build clean build`
-- Dependencies come from `other/download_libs.sh --arch arm64`. The script only runs from a directory named `iina`, so it is invoked through a symlink named `iina` that points at the checkout.
+- Dependencies for these measurements came from `other/download_libs.sh --arch arm64`, run through a
+  symlink named `iina`. That script fetches upstream's published dylibs, which carry no KosmicKrisp
+  and no ICD manifest, so it cannot produce a drop this fork runs on: the fork's drop comes from
+  `package.sh` in the dependency repo ([`BUILD.md`](BUILD.md)).
+
+### Deprecation baseline
+
+The number that is enforced is the one `scripts/verify.sh` counts, from a build log:
+
+```console
+grep -cE 'warning:.*deprecat' build.log
+```
+
+On `metal` `44f8c77c` that reads **2 lines, 1 distinct site** (`iina/LegacyMigration.swift:63`,
+`NSUnarchiver`), against a crew ceiling of 10 lines. The 32 above is the older definition on an older
+commit and is not comparable with it; it is history, not a target.
 
 ## Smoke checks (macOS 27.3, Xcode 27.0)
 
@@ -35,8 +57,9 @@ the merge-base, not the current tip.
 ## Gate measurements: standalone mpv, KosmicKrisp against MoltenVK (macOS 27.3)
 
 Everything below was measured on this machine's built-in panel with standalone Homebrew mpv 0.42.0
-(libplacebo 7.387.0), not with the fork: no merged drop carries the maclayer context yet, so every
-in-app row is pending. Two drivers are compared: KosmicKrisp from Homebrew Mesa 26.3.2
+(libplacebo 7.387.0), not with the fork: at the time, no merged drop carried the maclayer context, so
+every in-app row was pending. They have since been run — the first frame in the fork at `2609e114` and
+the HDR batch on `b34dbf6d` — and those results are in [`HDR.md`](HDR.md), not here. Two drivers are compared: KosmicKrisp from Homebrew Mesa 26.3.2
 (`VK_DRIVER_FILES=$(brew --prefix mesa)/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json`) and
 MoltenVK 1.4.2 (`/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json`). Note the KosmicKrisp manifest
 is under `share/`, not `etc/`; the `etc/` directory holds only MoltenVK.

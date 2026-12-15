@@ -33,6 +33,7 @@ Temporary Items
 ## Build generated
 build/
 DerivedData/
+.build/
 
 ## Xcode generated
 */project.xcworkspace/xcshareddata/*

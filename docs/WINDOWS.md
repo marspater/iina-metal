@@ -81,7 +81,8 @@ swapchain in a Metal trace — not a redraw call in the app.
 ### What it costs
 
 On this machine, windowed playback of a 1080p clip held 0 dropped frames over 60 s. Entering full
-screen dropped about 41 frames in standard range. **The cause is not confirmed.** A plausible reading
+screen dropped about 27 frames in standard range on `4e2e1563` (41 on `2609e114`, before the Metal
+layer was rewritten). **The cause is not confirmed.** A plausible reading
 is drawable starvation — KosmicKrisp's `nextDrawable` can hold the video-output thread for up to a
 second while the display mode changes — and the thing that would settle it is `sample` on the process
 during a transition. Until then, treat the number as real and the explanation as a guess.

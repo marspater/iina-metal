@@ -16,11 +16,12 @@ they do upstream.
    `Info.json` into `deps/plugins/<identifier>.iinaplgz`. A directory without one — the shared
    `bundled-plugins/shaders/` collection, for example — is skipped (`scripts/pack-plugins.sh:1-25`).
 2. The Xcode build phase **Pack Plugins** runs that script
-   (`iina.xcodeproj/project.pbxproj:2235-2251`), and a separate phase copies the archives into
-   `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj:2212`).
+   (`iina.xcodeproj/project.pbxproj:2231-2252`), and a separate phase copies the archives into
+   `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj:2191-2209`). Both fail the build
+   rather than warning when the plugin tree or its archive set is missing.
 3. At every launch the app installs the packages it has not installed yet, keyed on the set of bundled
    packages and on a per-plugin record of whether it was installed or removed by the user
-   (`iina/AppDelegate.swift:278-325`). That is what makes a plugin added to a later build install on the
+   (`iina/AppDelegate.swift:291-341`). That is what makes a plugin added to a later build install on the
    next launch, while a plugin you removed stays removed.
 
 An installed copy takes precedence over the bundled one, and the bundled `.iinaplgz` is only read when

@@ -339,6 +339,21 @@ else
       fail "the bundle carries the upscaler and the VR plugin" "missing:$bundled"
     fi
 
+    # A plugin archive is installed into the user's library, so its tests and dev tooling belong in the
+    # repository rather than in the package the app hands the user.
+    stray=""
+    for package in "$app/Contents/Resources/plugins/io.github.marspater."*.iinaplgz; do
+      [[ -e "$package" ]] || continue
+      if unzip -l "$package" 2>/dev/null | grep -qE ' (test|tools)/| (package|jsconfig)\.json$'; then
+        stray="$stray $(basename "$package")"
+      fi
+    done
+    if [[ -z "$stray" ]]; then
+      pass "the plugin packages carry no test or dev files"
+    else
+      fail "the plugin packages carry no test or dev files" "stray files in:$stray"
+    fi
+
     if codesign --verify --deep --strict "$app" 2>/dev/null; then
       pass "codesign --verify --deep --strict"
     else

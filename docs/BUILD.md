@@ -93,15 +93,22 @@ xcodebuild -project iina.xcodeproj -scheme iina -configuration Debug -derivedDat
 open ".build/Build/Products/Debug/IINA Metal.app"
 ```
 
-Two build phases do work you would otherwise do by hand:
+Three build phases do work you would otherwise do by hand:
 
-- **Copy libraries and manifests** — copies every `deps/lib/*.dylib` into `Contents/Frameworks`,
-  ad-hoc signs each one, and copies `deps/vulkan` to `Contents/Resources/vulkan`
-  (`iina.xcodeproj/project.pbxproj:2224-2233`).
 - **Pack Plugins** — runs `scripts/pack-plugins.sh`, which packs each directory under
   `bundled-plugins/` that holds an `Info.json` into `deps/plugins/<identifier>.iinaplgz`
-  (`scripts/pack-plugins.sh:1-25`), and those archives are bundled into `Contents/Resources/plugins`
-  and installed on first run (see [`PLUGINS.md`](PLUGINS.md)).
+  (`scripts/pack-plugins.sh:1-25`), before the phase below copies the archives into
+  `Contents/Resources/plugins` and they install on first run (see [`PLUGINS.md`](PLUGINS.md))
+  (`iina.xcodeproj/project.pbxproj:2231-2252`).
+- **Copy Default Plugins** — copies every `deps/plugins/*.iinaplgz` into
+  `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj:2191-2209`).
+- **Bundle Metal Deps** — copies every `deps/lib/*.dylib` into `Contents/Frameworks`, ad-hoc signs
+  each one, and copies `deps/vulkan` to `Contents/Resources/vulkan`
+  (`iina.xcodeproj/project.pbxproj:2210-2230`).
+
+The last two fail the build rather than warning when their drop is missing or empty, so a bundle
+that cannot select its driver or carries no default plugins is not something you can build by
+accident.
 
 The product is **IINA Metal**, `io.github.marspater.iina-metal` (`Configs/Fork.xcconfig:1-4`),
 `arm64` only, deployment target 27.0, signed ad hoc with the hardened runtime

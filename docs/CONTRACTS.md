@@ -6,8 +6,8 @@ Interface contracts between the app, the driver bundle and the dependency build.
 
 A contract describes the design. This section says which branch carries it, so a reader never has to
 check out a branch to know what the binary does. `metal` means integrated; anything else names the
-branch and the commit that implements it. As of `metal` b34dbf6d every row below holds on `metal`, so
-there is nothing left to check out.
+branch and the commit that implements it. Every row below holds on the current `metal`; the commits
+named are the ones that introduced the behaviour, not a claim that the tip is at that commit.
 
 ### C1: embedding
 

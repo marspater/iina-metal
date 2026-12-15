@@ -49,9 +49,12 @@ for plugin_dir in "$source_root"/*/; do
 
   # The build runs this script on every build, so an archive whose contents have not changed is
   # left alone: same bytes, same timestamp, and the copy into Contents/Resources/plugins is skipped.
+  # What goes into the archive is part of the fingerprint, so a change to the packing rules repacks a
+  # plugin whose files did not change.
   archive="$output_dir/$identifier.iinaplgz"
   stamp="$output_dir/.$identifier.fingerprint"
-  fingerprint="$(cd "$plugin_dir" && find . -type f ! -name '.DS_Store' -print0 | sort -z |
+  rules="$(shasum -a 256 "$0" | cut -d ' ' -f 1)"
+  fingerprint="$rules-$(cd "$plugin_dir" && find . -type f ! -name '.DS_Store' -print0 | sort -z |
     xargs -0 shasum -a 256 | shasum -a 256 | cut -d ' ' -f 1)"
   if [[ -f "$archive" && -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]]; then
     echo "pack-plugins: $identifier ${version:-unknown} unchanged"
@@ -59,7 +62,11 @@ for plugin_dir in "$source_root"/*/; do
   fi
 
   rm -f "$archive"
-  (cd "$plugin_dir" && zip -qr -X "$archive" . -x '.DS_Store' -x '*/.*')
+  # An archive is installed into the user's plugin library, so only what the plugin loads at runtime
+  # goes in: Info.json, its entry and modules, its UI pages, its shaders and its licence. Its tests
+  # and dev tooling stay in the repository.
+  (cd "$plugin_dir" && zip -qr -X "$archive" . \
+    -x '.DS_Store' -x '*/.*' -x 'test/*' -x 'tools/*' -x 'package.json' -x 'jsconfig.json')
   printf '%s\n' "$fingerprint" >"$stamp"
   echo "pack-plugins: $identifier ${version:-unknown} -> ${archive#"$repo_root"/}"
   packed=$((packed + 1))

@@ -159,7 +159,7 @@ moves whenever a lane teaches a suite to find something real. Measured on 2026-1
 Two things in those rows are stable and worth understanding even though the totals are not.
 
 **A bundle in `.build` decides whether some checks exist.**
-`test/vulkan-bundle.test.js:127-135` looks for a product in `.build/Build/Products/{Debug,Release}`
+`test/vulkan-bundle.test.js:127-140` looks for a product in `.build/Build/Products/{Debug,Release}`
 under either product name, so a checkout that has never been built silently skips the bundle's checks
 and still prints a clean summary.
 
@@ -167,7 +167,7 @@ and still prints a clean summary.
 translation-fallback suite's bundle block skips, because it wants `IINA_APP` and not a guess
 (`test/i18n-fallback.test.js:84`). That is why the third row is the only one where nothing is hidden:
 `scripts/verify.sh` sets `IINA_APP` to `.build/Build/Products/Debug/IINA Metal.app` when that directory
-exists and prints a note when it does not (`scripts/verify.sh:120-127`). That is the run to do before a
+exists and prints a note when it does not (`scripts/verify.sh:122-128`). That is the run to do before a
 merge, and the number it prints is the one to compare against the number you wrote down yourself.
 
 ### The two reds, and why they were red

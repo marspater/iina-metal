@@ -22,7 +22,8 @@
 # standalone mpv from mpv's own layer log, which this script captures to a file per run.
 #
 # usage: scripts/hdr-check.sh [options]
-#   --app <path>      IINA Metal.app (default: $IINA_APP, else build/Build/Products/Debug/IINA Metal.app)
+#   --app <path>      IINA Metal.app (default: $IINA_APP, else the .build of the checkout this script
+#                     lives in)
 #   --media <dir>     clip directory (default: $IINA_METAL_ROOT/scratch/media)
 #   --only <names>    hdr10-patches,hdr10-4k,hlg,sdr,patches,transitions,brightness,psnr,
 #                     upscaler,windowmodes,endurance,hlg-iphone
@@ -36,7 +37,10 @@
 set -uo pipefail
 
 root="${IINA_METAL_ROOT:-$HOME/Projects/iina-metal}"
-app="${IINA_APP:-$root/wt/app/hdr/build/Build/Products/Debug/IINA Metal.app}"
+# The app and the shaders come from the checkout this script is in, so a worktree checks its own
+# build. Clips are not in the repo; they stay under the root, where every lane keeps them.
+checkout="$(cd "$(dirname "$0")/.." && pwd)"
+app="${IINA_APP:-$checkout/.build/Build/Products/Debug/IINA Metal.app}"
 media="$root/scratch/media"
 shaders="${UPSCALER_SHADERS:-}"
 only=""
@@ -78,8 +82,13 @@ for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4 sdr-1080p.mp4; do
 done
 
 if [[ -z "$shaders" ]]; then
-  shader_dir="$root/wt/app/hdr/bundled-plugins/upscaler/shaders"
-  [[ -d "$shader_dir" ]] || shader_dir="$(dirname "$binary")/../Resources/shaders"
+  shader_dir="$checkout/bundled-plugins/upscaler/shaders"
+  for shader in FSR.glsl AdaptiveSharpen.glsl; do
+    [[ -f "$shader_dir/$shader" ]] || {
+      echo "hdr-check: no $shader_dir/$shader; row 16 needs the upscaler's shaders (pass --shaders)" >&2
+      exit 2
+    }
+  done
   shaders="$shader_dir/FSR.glsl,$shader_dir/AdaptiveSharpen.glsl"
 fi
 

@@ -9,6 +9,9 @@
 CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES
 CODE_SIGN_ENTITLEMENTS = $(TARGET_NAME)/IINA.entitlements
 COMBINE_HIDPI_IMAGES = YES
+// PIP.framework — Picture in Picture's controller — is a private framework and no public framework
+// exports it, so this path is load-bearing: drop it and the link fails with
+// "ld: framework 'PIP' not found". CoreDisplay was the other user and it is gone.
 FRAMEWORK_SEARCH_PATHS = $(inherited) $(SYSTEM_LIBRARY_DIR)/PrivateFrameworks
 GENERATE_INFOPLIST_FILE = YES
 HEADER_SEARCH_PATHS = $(inherited) $(SRCROOT)/deps/include

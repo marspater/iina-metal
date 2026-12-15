@@ -119,12 +119,13 @@ needs the drop before anything builds.
    provisioning profile, nothing to configure. If you copy a build to another Mac, clear
    `com.apple.quarantine` on it first or Gatekeeper will refuse it.
 
-   You can also open `iina.xcodeproj` in Xcode and run the `iina` scheme. The build phase bundles
-   `deps/vulkan` into `Contents/Resources/vulkan`, copies every `deps/lib/*.dylib` into
-   `Contents/Frameworks` and ad-hoc signs each one
-   (`iina.xcodeproj/project.pbxproj:2224-2233`). Nothing has to be dragged into the project by hand,
-   and a missing `deps/vulkan` produces an app that builds and then fails at the first video — see
-   the first troubleshooting entry.
+   You can also open `iina.xcodeproj` in Xcode and run the `iina` scheme. The build phases pack the
+   plugins (`iina.xcodeproj/project.pbxproj:2231-2252`), copy them into `Contents/Resources/plugins`
+   (`:2191-2209`), and bundle `deps/vulkan` into `Contents/Resources/vulkan` while copying every
+   `deps/lib/*.dylib` into `Contents/Frameworks` and ad-hoc signing each one (`:2210-2230`). Nothing
+   has to be dragged into the project by hand. A build with no `deps/vulkan`, or with a drop that
+   carries no manifest, stops in that phase instead of producing an app that cannot draw — see the
+   first troubleshooting entry.
 
 3. Check that the driver is the one you think it is. With *Enable logging* on, the session log
    (`~/Library/Logs/io.github.marspater.iina-metal/<timestamp>_<code>/mpv.log`) contains:
@@ -136,12 +137,41 @@ needs the drop before anything builds.
 
    and mpv's property `current-gpu-context` reads `maclayer`.
 
+4. Run the gate on that build:
+
+   ```console
+   scripts/verify.sh --build-log build.log
+   ```
+
+   It runs the repo suites, the source and linkage bans, the script self-checks and the bundle's
+   layout — the ICD manifest and the driver it names, the plugin packages, and `codesign --verify
+   --deep --strict` — and exits non-zero on any failure. `--source-only` gates a checkout with no
+   build. Two more scripts are worth knowing: `scripts/guard-tests.sh` runs the two copy phases
+   outside Xcode and proves they fail on a missing drop, and `scripts/lock-test.sh` checks the lock
+   script in ten seconds. The HDR rows a person has to watch are `scripts/hdr-check.sh`.
+
 ## Troubleshooting
+
+### The build stops in *Bundle Metal Deps*, with `error: …/deps/vulkan is missing`
+
+The phase refuses to build an app that could not select a driver:
+
+```
+error: /Users/you/iina-metal/deps/vulkan is missing, so this bundle would carry no Vulkan ICD
+manifest and the app would fall back to a driver outside itself. Build the deps drop and link it
+as deps/vulkan.
+```
+
+Put `deps/vulkan` in place from the drop and build again. A `deps/vulkan` that exists but carries
+no `*.json` manifest fails the same phase with a different message, which means the drop is
+incomplete rather than missing. *Copy Default Plugins* behaves the same way for `deps/plugins`.
 
 ### The window opens but no video appears, and the log says `VK_ERROR_INCOMPATIBLE_DRIVER`
 
-The app builds and launches, the window comes up with its controls, audio may even play, and no
-video is ever drawn. The log has:
+A bundle that was built correctly can still lose its manifest: one copied with
+`Contents/Resources/vulkan` left behind, or an `IINA_VK_DRIVER_FILES` pointing at a manifest that
+has since moved. The app then launches, the window comes up with its controls, audio may even play,
+and no video is ever drawn. The log has:
 
 ```
 [iina][w] No Vulkan ICD manifest at /Applications/IINA Metal.app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json
@@ -155,12 +185,10 @@ Failed initializing any suitable GPU context!
 ```
 
 This is not a driver fault: the app found no ICD manifest to point the Vulkan loader at, so there
-was no driver to load (`iina/AppDelegate.swift:210-212`). It means the build had no `deps/vulkan`
-when it was made, and the bundling phase had nothing to copy. Restore `deps/vulkan` from the drop,
-rebuild, and confirm the manifest exists inside the app bundle before launching it again.
-
-The same message appears if `IINA_VK_DRIVER_FILES` points at a manifest that does not exist — for
-example after moving a build. Either unset it, or point it at a manifest that is really there.
+was no driver to load (`iina/AppDelegate.swift:210-212`). Unset `IINA_VK_DRIVER_FILES`, or point it
+at a manifest that is really there, and confirm the manifest is inside the app bundle before
+launching it again. A build cannot reach this state through a missing drop any more: it stops in
+*Bundle Metal Deps* instead, as the entry above describes.
 
 ### Playback works but the CPU stays busy and `hwdec-current` reads `no`
 
