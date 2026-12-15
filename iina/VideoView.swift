@@ -375,6 +375,22 @@ extension VideoView {
     return true
   }
 
+  /// macOS reports the headroom of a display over its reference white but neither end of that
+  /// scale in nits, and it reports it only for displays that can show extended dynamic range
+  /// content at all. The reference white an extended dynamic range value of 1.0 stands for is
+  /// 500 nits on Apple's built-in panels. On the built-in panel of an M5 MacBook Air the result
+  /// is 1000 nits, which reproduces QuickTime Player's rendering of the same frame to within one
+  /// code value of an 8-bit capture.
+  private func displayPeakLuminance() -> Int? {
+    guard let screen = window?.screen else { return nil }
+    let headroom = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+    guard headroom > 1.0 else { return nil }
+    return Int((headroom * VideoView.referenceWhiteLuminance).rounded())
+  }
+
+  /// The luminance, in nits, that an extended dynamic range value of 1.0 stands for.
+  private static let referenceWhiteLuminance: Double = 500
+
   /// Set the mpv tone mapping options appropriately for a HDR video.
   ///
   /// If tone mapping is enabled then this method will set the following mpv options based on IINA's tone mapping settings:
@@ -394,30 +410,13 @@ extension VideoView {
     var targetPeak = "auto"
     if Preference.bool(for: .enableToneMappingTargetPeakOverride) {
       targetPeak = String(Preference.integer(for: .toneMappingTargetPeakOverride))
+    } else if let peak = displayPeakLuminance() {
+      logHDR("Display peak luminance: \(peak) nits")
+      targetPeak = String(peak)
     } else {
-      // In auto mode mpv will use the target display's peak brightness, if available. Otherwise
-      // mpv will apply an appropriate value based on the transfer characteristics of the display.
-      // However, mpv is currently missing code for querying the display under macOS. So IINA
-      // attempts to determine peak brightness of the display itself and only uses mpv auto mode
-      // if unable to obtain the display's brightness.
-      if let displayInfo = CoreDisplay_DisplayCreateInfoDictionary(currentDisplay!)?.takeRetainedValue()
-          as? [String: AnyObject] {
-        logHDR("Successfully obtained information about the display")
-        // Apple Silicon Macs use the key NonReferencePeakHDRLuminance.
-        if let hdrLuminance = displayInfo["NonReferencePeakHDRLuminance"] as? Int {
-          logHDR("Found NonReferencePeakHDRLuminance: \(hdrLuminance)")
-          targetPeak = String(hdrLuminance)
-        } else if let hdrLuminance = displayInfo["DisplayBacklight"] as? Int {
-          // Intel Macs use the key DisplayBacklight.
-          logHDR("Found DisplayBacklight: \(hdrLuminance)")
-          targetPeak = String(hdrLuminance)
-        } else {
-          logHDR("Didn't find NonReferencePeakHDRLuminance or DisplayBacklight, using mpv auto mode")
-          logHDR("Display info dictionary:" + displayInfo.toStringForLog(), level: .verbose)
-        }
-      } else {
-        logHDR("Unable to obtain display information, using mpv auto mode", level: .warning)
-      }
+      // mpv has no way of querying the display under macOS, so auto mode falls back to the peak
+      // implied by the target transfer function.
+      logHDR("Unable to determine the display peak luminance, using mpv auto mode", level: .warning)
     }
     let algorithm = String(describing: Preference.enum(for: .toneMappingAlgorithm) as
                            Preference.ToneMappingAlgorithmOption)

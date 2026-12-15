@@ -6,12 +6,16 @@
 //  Copyright © 2025 lhc. All rights reserved.
 //
 
+import AppKit
 import Foundation
 
 fileprivate let rateFormatter = RateFormatter()
 
 /// A display discovered using
 /// [CGGetActiveDisplayList](https://developer.apple.com/documentation/coregraphics/cggetactivedisplaylist(_:_:_:)).
+///
+/// The information here comes only from public Core Graphics and AppKit APIs. The EDR headroom values are the ones
+/// the HDR path uses to decide whether the display can show HDR content and how much headroom it has right now.
 struct Display: CustomStringConvertible {
 
   /// A description of this display suitable to include in a log message.
@@ -20,9 +24,6 @@ struct Display: CustomStringConvertible {
     var attributes: [String] = []
     if isBuiltin {
       attributes.append("builtin")
-    }
-    if isVirtual {
-      attributes.append("virtual")
     }
     if CGDisplayIsMain(displayId) != 0 {
       attributes.append("main")
@@ -60,20 +61,15 @@ struct Display: CustomStringConvertible {
       description += "\(vendorNumber)"
     }
     description += "\n  Bounds: \(CGDisplayBounds(displayId))"
-    if let displayBacklight {
-      description += "\n  Display luminance: \(displayBacklight) nits"
-    }
-    if let nonReferencePeakHDRLuminance, let nonReferencePeakSDRLuminance {
+    if let edrHeadroom {
       description += """
-        \n  Peak non-reference luminance: HDR \(nonReferencePeakHDRLuminance) nits, \
-        SDR \(nonReferencePeakSDRLuminance) nits
+        \n  EDR headroom: current \(edrHeadroom.current), maximum potential \(edrHeadroom.potential)
         """
+    } else {
+      description += "\n  EDR headroom: no screen is reporting this display"
     }
-    if let referencePeakHDRLuminance, let referencePeakSDRLuminance {
-      description += """
-        \n  Peak reference luminance: HDR \(referencePeakHDRLuminance) nits, \
-        SDR \(referencePeakSDRLuminance) nits
-        """
+    if let maximumFramesPerSecond {
+      description += "\n  Maximum frames per second: \(maximumFramesPerSecond)"
     }
     if let mode = CGDisplayCopyDisplayMode(displayId) {
       description += "\n  Mode: \(mode.shortDescription)"
@@ -86,9 +82,6 @@ struct Display: CustomStringConvertible {
     return description
   }
 
-  // Luminance of non-XDR displays.
-  let displayBacklight: Int?
-
   let displayId: CGDirectDisplayID
 
   /// Native modes supported by the display.
@@ -96,25 +89,23 @@ struct Display: CustomStringConvertible {
   ///         missing because macOS was still in the process of querying the display for information.
   let displayModes: [CGDisplayMode]?
 
+  /// The display's EDR headroom, or `nil` if no screen reports this display.
+  ///
+  /// `current` is the headroom available at the display's present brightness and `potential` is the headroom it can
+  /// offer at its brightest. A panel that cannot show EDR reports 1.0 for both.
+  let edrHeadroom: (current: Double, potential: Double)?
+
   /// Whether the display is built-in, such as the internal display in portable systems.
   let isBuiltin: Bool
 
-  /// Whether the display is a virtual device.
-  let isVirtual: Bool
+  /// The highest frame rate the display can run at according to the screen that reports it.
+  let maximumFramesPerSecond: Int?
 
   /// The model number of the display's monitor.
   let modelNumber: UInt32
 
-  /// XDR display luminance.
-  let nonReferencePeakHDRLuminance: Int?
-  let nonReferencePeakSDRLuminance: Int?
-
-  /// Product name of the display in English..
+  /// Product name of the display, in the language the system is set to.
   let productName: String?
-
-  /// XDR display luminance.
-  let referencePeakHDRLuminance: Int?
-  let referencePeakSDRLuminance: Int?
 
   /// The vendor number of the display’s monitor.
   let vendorNumber: UInt32
@@ -124,7 +115,7 @@ struct Display: CustomStringConvertible {
   ///     [CGDirectDisplayID](https://developer.apple.com/documentation/coregraphics/cgdirectdisplayid)
   ///     that identifies the display to create a `Display` object for.
   /// - Important: Although the Apple documentation for the
-  ///     [CGDisplayCopyAllDisplayModes](https://developer.apple.com/documentation/coregraphics/cgdisplaycopyalldisplaymodes(_:_:))
+  ///     [CGDisplayCopyAllDisplayModes](https://developer.apple.com/documentation/coregraphics/cgdisplaycopyalldisplaymodes(_:_:_:))
   ///     method indicates it only returns `nil` if called with an invalid display ID, that has proven to not be true. Apparently this
   ///     method will return `nil` when macOS is in the process of querying the display for information. Unfortunately macOS will
   ///     post [didChangeScreenParametersNotification](https://developer.apple.com/documentation/appkit/nsapplication/didchangescreenparametersnotification)
@@ -155,41 +146,20 @@ struct Display: CustomStringConvertible {
       Logger.log("Failed to obtain display modes for display \(displayId)")
       displayModes = nil
     }
-    // Additional information has to be obtained from the display's info dictionary.
-    guard let info = CoreDisplay_DisplayCreateInfoDictionary(displayId)?.takeRetainedValue() as?
-            [String: AnyObject] else {
-      // Not expected to occur, but we don't want it to be a fatal error if it does occur.
-      Logger.log("Failed to create info dictionary for display \(displayId)", level: .error)
-      displayBacklight = nil
-      isVirtual = false
-      nonReferencePeakHDRLuminance = nil
-      nonReferencePeakSDRLuminance = nil
-      productName = nil
-      referencePeakHDRLuminance = nil
-      referencePeakSDRLuminance = nil
-      return
-    }
-    // It appears the luminance of non-XDR displays is reported using the key DisplayBacklight.
-    displayBacklight = info["DisplayBacklight"] as? Int
-    if let virtual = info["kCGDisplayIsVirtualDevice"] as? Int {
-      isVirtual = virtual == 1
+    // Everything below comes from the screen that reports this display. A display can be in the
+    // online list with no screen behind it, which is why these are optional.
+    if let screen = NSScreen.screens.first(where: { $0.displayId == displayId }) {
+      edrHeadroom = (current: screen.maximumExtendedDynamicRangeColorComponentValue,
+                     potential: screen.maximumPotentialExtendedDynamicRangeColorComponentValue)
+      maximumFramesPerSecond = screen.maximumFramesPerSecond
+      // A screen that is waking up can report an empty name.
+      productName = screen.localizedName.isEmpty ? nil : screen.localizedName
     } else {
-      isVirtual = false
-    }
-    // As the product name is only used in a log message we use the English name. When waking up,
-    // macOS may return a virtual display that populates all the names with empty strings, so a
-    // check that the name is not empty is required.
-    if let productNames = info["DisplayProductName"] as? [String: String],
-       let name = productNames["en_US"], !name.isEmpty {
-      productName = name
-    } else {
+      Logger.log("No screen reports display \(displayId)", level: .verbose)
+      edrHeadroom = nil
+      maximumFramesPerSecond = nil
       productName = nil
     }
-    // These luminance keys were seen with XDR displays.
-    nonReferencePeakHDRLuminance = info["NonReferencePeakHDRLuminance"] as? Int
-    nonReferencePeakSDRLuminance = info["NonReferencePeakSDRLuminance"] as? Int
-    referencePeakHDRLuminance = info["ReferencePeakHDRLuminance"] as? Int
-    referencePeakSDRLuminance = info["ReferencePeakSDRLuminance"] as? Int
   }
 }
 

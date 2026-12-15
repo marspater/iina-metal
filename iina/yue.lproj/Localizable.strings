@@ -735,8 +735,6 @@
 "settings.enableLiveText.desc" = "喺暫停的影片幀上顯示“原況文字”疊加層，以便進行文本識別。需要 macOS 13 或更高版本。";
 "settings.enableLiveText.label" = "原況文字";
 "settings.enableToneMapping.label" = "啟用色調對應";
-"settings.forceDedicatedGPU.desc" = "渲染時總是使用獨立 GPU (如果可用)。這將會提高效能，但可能會減少電池壽命。";
-"settings.forceDedicatedGPU.label" = "強制使用獨立 GPU";
 "settings.hardwareDecoder.items.0" = "停用";
 "settings.hardwareDecoder.items.0.desc" = "停用硬體解碼。";
 "settings.hardwareDecoder.items.1" = "自動";

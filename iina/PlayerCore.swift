@@ -674,7 +674,7 @@ class PlayerCore: NSObject {
   }
 
   func initVideo() {
-    // init mpv render context.
+    // Hand the video layer to mpv as its window.
     mpv.mpvInitRendering()
     // `force-window=immediate` makes audio-only subtitle rendering work with `vo=libmpv`,
     // but setting it before render initialization can race the VO thread against IINA's
@@ -910,10 +910,9 @@ class PlayerCore: NSObject {
   ///     event will still be emitted even if the `mpv` core is idle. If the setting `Pause when machine goes to sleep` is
   ///     enabled then `PlayerWindowController` will call this method in response to a
   ///     `NSWorkspace.willSleepNotification`. That happens even if the window is closed and the player is idle. In
-  ///     response the event handler in `MPVController` will call `VideoView.displayIdle`. The suspicion is that calling this
-  ///     method results in a call to `CVDisplayLinkCreateWithActiveCGDisplays` which fails because the display is
-  ///     asleep. Thus `setFlag` **must not** be called if the `mpv` core is idle or stopping. See issue
-  ///     [#4520](https://github.com/iina/iina/issues/4520)
+  ///     response the event handler in `MPVController` will call `VideoView.displayIdle`. Setting the property on a core
+  ///     that is idle or stopping has nothing to apply it to, so `setFlag` **must not** be called in that state. See
+  ///     issue [#4520](https://github.com/iina/iina/issues/4520)
   func pause() {
     guard info.state.active else { return }
     log("Pausing playback")
@@ -921,8 +920,9 @@ class PlayerCore: NSObject {
   }
 
   /// Resume playback.
-  /// - Important: Although primary responsibility for ensuring the display link is running when playback is in progress belongs to
-  ///     the `pauseChanged` method, this method calls `displayActive` to provide more time for the display link to start up.
+  /// - Important: Although primary responsibility for handing the display's refresh rate to `mpv` when playback is in progress
+  ///     belongs to the `pauseChanged` method, this method calls `displayActive` so the rate and the HDR state are current
+  ///     before the first frame of the resumed playback.
   func resume() {
     log("Resuming playback")
     mainWindow.videoView.displayActive()
@@ -1036,9 +1036,9 @@ class PlayerCore: NSObject {
   }
 
   func frameStep(backwards: Bool) {
-    // When playback is paused the display link is stopped in order to avoid wasting energy on
-    // It must be running when stepping to avoid slowdowns caused by mpv waiting for IINA to call
-    // mpv_render_report_swap.
+    // A paused player is idle, which leaves the view's display rate and HDR state as they were when
+    // playback paused. Mark the view active again before stepping so a step onto another refresh rate
+    // or another display is paced from the right values.
     mainWindow.videoView.displayActive()
     if backwards {
       mpv.command(.frameBackStep)

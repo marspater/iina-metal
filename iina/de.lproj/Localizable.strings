@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Tone Mapping aktivieren";
-"settings.forceDedicatedGPU.desc" = "Immer den dedizierten Grafikprozessor für das Rendering verwenden (falls vorhanden). Dies kann die Leistung verbessern, aber auch die Akkulaufzeit verkürzen.";
-"settings.forceDedicatedGPU.label" = "Dedizierte GPU erzwingen";
 "settings.hardwareDecoder.items.0" = "Deaktiviert";
 "settings.hardwareDecoder.items.0.desc" = "Hardwaredecoding deaktiviert.";
 "settings.hardwareDecoder.items.1" = "Automatisch";

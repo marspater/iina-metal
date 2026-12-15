@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Увімкнути тональне відображення";
-"settings.forceDedicatedGPU.desc" = "Для рендерингу завжди використовувати графічний процесор (за наявності). Це може покращити продуктивність, але зменшить ресурс акумулятора.";
-"settings.forceDedicatedGPU.label" = "Примусово задіяти GPU";
 "settings.hardwareDecoder.items.0" = "вимкнено";
 "settings.hardwareDecoder.items.0.desc" = "Вимкнути апаратне декодування.";
 "settings.hardwareDecoder.items.1" = "Автоматично";

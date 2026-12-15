@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Afficher une superposition de texte en direct sur les images vidéo en pause pour la reconnaissance de texte. Nécessite macOS 13 ou supérieur.";
 "settings.enableLiveText.label" = "Texte en temps réel";
 "settings.enableToneMapping.label" = "Activer la gamme dynamique";
-"settings.forceDedicatedGPU.desc" = "Toujours utiliser le GPU dédié pour le rendu (s’il existe). Cela peut améliorer les performances, mais peut réduire la durée de vie de la batterie.";
-"settings.forceDedicatedGPU.label" = "Forcer le GPU dédié";
 "settings.hardwareDecoder.items.0" = "Désactivé";
 "settings.hardwareDecoder.items.0.desc" = "Désactive le décodage matériel.";
 "settings.hardwareDecoder.items.1" = "Automatique";

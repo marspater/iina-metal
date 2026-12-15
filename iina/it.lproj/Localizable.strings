@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Mostra una sovrapposizione di testo in tempo reale sui fotogrammi in pausa per il riconoscimento del testo. Richiede macOS 13 o successivo.";
 "settings.enableLiveText.label" = "Testo in tempo reale";
 "settings.enableToneMapping.label" = "Abilita la mappatura toni";
-"settings.forceDedicatedGPU.desc" = "Usa sempre la GPU dedicata per il rendering (se esiste). Questo può migliorare le prestazioni, ma può ridurre la durata della batteria.";
-"settings.forceDedicatedGPU.label" = "Forza utilizzo GPU dedicata";
 "settings.hardwareDecoder.items.0" = "Disabilitata";
 "settings.hardwareDecoder.items.0.desc" = "Disabilita la decodifica hardware.";
 "settings.hardwareDecoder.items.1" = "Automatico";

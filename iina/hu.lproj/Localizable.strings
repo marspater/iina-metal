@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Tónustérképezés engedélyezése";
-"settings.forceDedicatedGPU.desc" = "Mindig a dedikált GPU-t használja a rendereléshez (ha van ilyen). Ez javíthatja a teljesítményt, de csökkentheti az akkumulátor élettartamát.";
-"settings.forceDedicatedGPU.label" = "Dedikált GPU kényszerítése";
 "settings.hardwareDecoder.items.0" = "Kikapcsolva";
 "settings.hardwareDecoder.items.0.desc" = "Hardver dekódolás kikapcsolása.";
 "settings.hardwareDecoder.items.1" = "Automatikus";

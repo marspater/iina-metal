@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "הפעל מיפוי גוונים";
-"settings.forceDedicatedGPU.desc" = "השתמש תמיד ב-GPU הייעודי (אם קיים) כדי לעבד. זה יכול לשפר את הביצועים, אבל עשוי לצרוך יותר סוללה.";
-"settings.forceDedicatedGPU.label" = "כפה שימוש בGPU ייעודי";
 "settings.hardwareDecoder.items.0" = "מושבת";
 "settings.hardwareDecoder.items.0.desc" = "השבת פענוח חומרה.";
 "settings.hardwareDecoder.items.1" = "אוטומטי";

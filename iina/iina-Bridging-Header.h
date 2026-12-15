@@ -4,7 +4,6 @@
 #pragma clang diagnostic ignored "-Wdocumentation"
 #import <mpv/client.h>
 #import <mpv/render.h>
-#import <mpv/render_gl.h>
 
 #import <libavcodec/avcodec.h>
 #import <libavformat/avformat.h>
@@ -21,10 +20,6 @@
 #import <CommonCrypto/CommonCrypto.h>
 
 #import <Availability.h>
-
-#pragma mark - CoreDisplay.framework
-
-extern CFDictionaryRef _Nullable CoreDisplay_DisplayCreateInfoDictionary(CGDirectDisplayID display);
 
 #pragma mark - PIP.framework
 

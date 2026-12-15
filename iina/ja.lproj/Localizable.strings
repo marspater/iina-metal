@@ -723,8 +723,6 @@
 "settings.enableLiveText.desc" = "認識されたテキストを、一時停止中のビデオフレームにオーバーレイ表示します。macOS 13以降が必要です。";
 "settings.enableLiveText.label" = "テキスト認識表示";
 "settings.enableToneMapping.label" = "トーンマッピングを有効にする";
-"settings.forceDedicatedGPU.desc" = "レンダリングに外部GPUを常に使用します（搭載されている場合）。パフォーマンスが向上しますが、バッテリー駆動時間が短くなる可能性があります。";
-"settings.forceDedicatedGPU.label" = "外部GPUの使用を強制";
 "settings.hardwareDecoder.items.0" = "無効";
 "settings.hardwareDecoder.items.0.desc" = "ハードウェアデコーディングを無効にします。";
 "settings.hardwareDecoder.items.1" = "自動";

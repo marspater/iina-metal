@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Prikaži sloj teksta uživo na pauziranim video kadrovima za prepoznavanje teksta. Zahtijeva macOS 13 ili noviji sustav.";
 "settings.enableLiveText.label" = "Tekst uživo";
 "settings.enableToneMapping.label" = "Aktiviraj mapiranje tonova";
-"settings.forceDedicatedGPU.desc" = "Uvijek koristi određenu grafičku karticu za prikaz (ako postoji). To može poboljšati performansu, ali može skratiti vijek trajanje baterije.";
-"settings.forceDedicatedGPU.label" = "Prisili korištenje određene grafičke kartice";
 "settings.hardwareDecoder.items.0" = "Deaktivirano";
 "settings.hardwareDecoder.items.0.desc" = "Deaktiviraj hardversko dekodiranje.";
 "settings.hardwareDecoder.items.1" = "Automatski";

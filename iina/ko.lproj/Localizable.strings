@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "톤 매핑 사용";
-"settings.forceDedicatedGPU.desc" = "가능하면 전용 GPU를 사용하십시오. 성능 뿐만 아니라 배터리 효율도 향상시킬 수 있습니다.";
-"settings.forceDedicatedGPU.label" = "GPU 렌더링 강제 설정";
 "settings.hardwareDecoder.items.0" = "사용하지 않음";
 "settings.hardwareDecoder.items.0.desc" = "하드웨어 디코딩을 사용하지 않습니다.";
 "settings.hardwareDecoder.items.1" = "자동";

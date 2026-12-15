@@ -183,7 +183,6 @@ struct Preference {
 
     static let videoThreads = Key("videoThreads")
     static let hardwareDecoder = Key("hardwareDecoder")
-    static let forceDedicatedGPU = Key("forceDedicatedGPU")
     static let loadIccProfile = Key("loadIccProfile")
     static let enableHdrSupport = Key("enableHdrSupport")
     static let enableToneMapping = Key("enableToneMapping")
@@ -362,10 +361,6 @@ struct Preference {
     /// Internal setting to allow disabling the new feature that shows cover artwork in the Now Playing module in case a serious
     /// problem is encountered.
     static let enableNowPlayingArtwork = Key("enableNowPlayingArtwork")
-
-    /// Internal setting to allow disabling the feature that detects when a display is idle and shuts down the display link to save energy
-    /// in case a problem is found where the display link is shut down when it is needed.
-    static let enableDisplayIdle = Key("enableDisplayIdle")
 
     /// Workaround for AppKit defect where showWindow moves the window to a different screen (fixed as of macOS Tahoe).
     static let enableWrongScreenWorkaround = Key("enableWrongScreenWorkaround")
@@ -1140,7 +1135,6 @@ struct Preference {
 
     .videoThreads: 0,
     .hardwareDecoder: HardwareDecoderOption.auto.rawValue,
-    .forceDedicatedGPU: false,
     .loadIccProfile: true,
     .enableHdrSupport: true,
     .enableToneMapping: true,
@@ -1266,7 +1260,6 @@ struct Preference {
     .enableFFmpegImageDecoder: true,
     .enableHdrWorkaround: false,
     .enableNowPlayingArtwork: true,
-    .enableDisplayIdle: true,
     .enableWrongScreenWorkaround: true
   ]
 
@@ -1447,7 +1440,6 @@ struct Preference {
            .enableCache,
            .enableCmdN,
            .enableControlBarAutoHide,
-           .enableDisplayIdle,
            .enableFFmpegImageDecoder,
            .enableHdrSupport,
            .enableHdrWorkaround,
@@ -1462,7 +1454,6 @@ struct Preference {
            .enableToneMapping,
            .enableWrongScreenWorkaround,
            .followGlobalSeekTypeWhenAdjustSlider,
-           .forceDedicatedGPU,
            .fullScreenWhenOpen,
            .groupSimultaneousOpensInPlaylist,
            .ignoreAssStyles,

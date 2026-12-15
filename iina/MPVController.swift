@@ -665,7 +665,6 @@ class MPVController: NSObject {
     // Set options that can be override by user's config. mpv will log user config when initialize,
     // so we put them here.
     chkErr(setOptionString(MPVOption.Window.keepaspect, "yes", level: .verbose))
-    chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
   }
 
   /// Correct a video output the user's configuration changed.

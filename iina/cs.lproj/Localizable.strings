@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Zobrazovat překryvnou vrstvu Živého textu na pozastavených snímcích videa pro rozpoznávání textu. Vyžaduje macOS 13 nebo novější.";
 "settings.enableLiveText.label" = "Živý text";
 "settings.enableToneMapping.label" = "Povolit mapování tónů";
-"settings.forceDedicatedGPU.desc" = "Vždy použít samostatný grafický procesor pro vykreslování (pokud existuje). Toto umožňuje zvýšit výkon, ale může zkrátit výdrž baterie.";
-"settings.forceDedicatedGPU.label" = "Vynutit používání samostatného grafického procesoru";
 "settings.hardwareDecoder.items.0" = "Zakázáno";
 "settings.hardwareDecoder.items.0.desc" = "Hardwarové dekódování zakázáno.";
 "settings.hardwareDecoder.items.1" = "Automaticky";

@@ -723,8 +723,6 @@
 "settings.enableLiveText.desc" = "Pokaż nakładkę funkcji „Tekst na żywo” na wstrzymanych klatkach filmu do rozpoznawania tekstu. Wymagany system macOS 13 lub nowszy.";
 "settings.enableLiveText.label" = "Tekst na żywo";
 "settings.enableToneMapping.label" = "Włącz mapowanie tonów";
-"settings.forceDedicatedGPU.desc" = "Zawsze używaj dedykowanej karty graficznej do renderowania (jeżeli istnieje). Może to poprawić wydajność, ale może skrócić czas pracy na baterii.";
-"settings.forceDedicatedGPU.label" = "Wymuś dedykowaną kartę graficzną";
 "settings.hardwareDecoder.items.0" = "Wyłączony";
 "settings.hardwareDecoder.items.0.desc" = "Wyłącz dekodowanie sprzętowe.";
 "settings.hardwareDecoder.items.1" = "Automatyczny";

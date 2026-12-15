@@ -232,8 +232,6 @@ struct MPVOption {
     static let displayFpsOverride = "display-fps-override"
     /** --hwdec=<api1 */
     static let hwdec = "hwdec"
-    /** --gpu-hwdec-interop=<auto|all|no|name> */
-    static let gpuHwdecInterop = "gpu-hwdec-interop"
     /** --hwdec-extra-frames=<auto|N> */
     static let hwdecExtraFrames = "hwdec-extra-frames"
     /** --hwdec-image-format=<name> */
@@ -1441,14 +1439,6 @@ struct MPVOption {
     static let angleFlip = "angle-flip"
     /** --angle-renderer=<d3d11|auto> */
     static let angleRenderer = "angle-renderer"
-    /** --macos-force-dedicated-gpu=<yes|no> */
-    static let macosForceDedicatedGpu = "macos-force-dedicated-gpu"
-    /** --cocoa-cb-sw-renderer=<yes|no|auto> */
-    static let cocoaCbSwRenderer = "cocoa-cb-sw-renderer"
-    /** --cocoa-cb-10bit-context=<yes|no> */
-    static let cocoaCb10bitContext = "cocoa-cb-10bit-context"
-    /** --cocoa-cb-output-csp=<csp> */
-    static let cocoaCbOutputCsp = "cocoa-cb-output-csp"
     /** --macos-title-bar-appearance=<appearance> */
     static let macosTitleBarAppearance = "macos-title-bar-appearance"
     /** --macos-title-bar-material=<material> */

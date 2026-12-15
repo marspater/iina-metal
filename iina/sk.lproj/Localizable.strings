@@ -723,8 +723,6 @@ Nočné zostavy sa neodporúčajú používať ako denný ovládač. V súčasno
 "settings.enableLiveText.desc" = "Pri pozastavenom videu zobraziť vrstvu Živého textu na rozpoznávanie textu. Vyžaduje macOS 13 alebo novší.";
 "settings.enableLiveText.label" = "Živý text";
 "settings.enableToneMapping.label" = "Povoliť mapovanie tonality";
-"settings.forceDedicatedGPU.desc" = "Vždy použiť samostatný grafický procesor na vykresľovanie (ak existuje). Toto umožňuje zvýšiť výkon, ale môže skrátiť výdrž batérie.";
-"settings.forceDedicatedGPU.label" = "Vynútiť dedikovanú GPU";
 "settings.hardwareDecoder.items.0" = "Vypnuté";
 "settings.hardwareDecoder.items.0.desc" = "Vypnúť Hardvérové Dekódovanie.";
 "settings.hardwareDecoder.items.1" = "Automaticky";

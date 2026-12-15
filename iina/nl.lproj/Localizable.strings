@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live tekst";
 "settings.enableToneMapping.label" = "Tone mapping inschakelen";
-"settings.forceDedicatedGPU.desc" = "Gebruik altijd de toegewijde GPU voor het renderen (als deze bestaat). Dit kan de prestaties verbeteren, maar kan de levensduur van de batterij verminderen.";
-"settings.forceDedicatedGPU.label" = "Forceer toegewijde GPU";
 "settings.hardwareDecoder.items.0" = "Uitgeschakeld";
 "settings.hardwareDecoder.items.0.desc" = "Zonder hardware-acceleratie heeft IINA meer energie nodig, en presteert het mogelijk minder optimaal.";
 "settings.hardwareDecoder.items.1" = "Automatisch";

@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Metin tanıma için, duraklatılmış video karelerinin üzerinde Canlı Metin katmanı gösterin. macOS 13 veya daha yeni bir sürümünü gerektirir.";
 "settings.enableLiveText.label" = "Canlı Metin";
 "settings.enableToneMapping.label" = "Ton eşlemlemeyi etkinleştir";
-"settings.forceDedicatedGPU.desc" = "Görüntü işleme için her zaman ayrı GPU’yu kullanın (varsa). Bu performansınızı artırır; ancak pil düzeyinizi düşürebilir.";
-"settings.forceDedicatedGPU.label" = "Ayrı GPU’ya zorla";
 "settings.hardwareDecoder.items.0" = "Devre dışı";
 "settings.hardwareDecoder.items.0.desc" = "Donanımsal çözücü devre dışı bırakıldı.";
 "settings.hardwareDecoder.items.1" = "Otomatik";

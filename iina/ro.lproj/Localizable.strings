@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Activează stabilirea tonurilor";
-"settings.forceDedicatedGPU.desc" = "Utilizaţi întotdeauna GPU special pentru randare (dacă există). Acest lucru poate îmbunătăţi performanţa, dar poate reduce durata de viaţă a bateriei.";
-"settings.forceDedicatedGPU.label" = "Forțează GPU dedicat";
 "settings.hardwareDecoder.items.0" = "Dezactivat";
 "settings.hardwareDecoder.items.0.desc" = "Dezactivează decodarea hardware.";
 "settings.hardwareDecoder.items.1" = "Automat";

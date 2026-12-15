@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Mengaktifkan pemetaan nada";
-"settings.forceDedicatedGPU.desc" = "Selalu gunakan GPU resmi untuk rendering (jika tersedia). Performa dapat meningkat, namun mungkin mengurangi ketahanan baterai.";
-"settings.forceDedicatedGPU.label" = "Paksa GPU resmi";
 "settings.hardwareDecoder.items.0" = "Non-aktif";
 "settings.hardwareDecoder.items.0.desc" = "Matikan hardware decoding.";
 "settings.hardwareDecoder.items.1" = "Otomatis";

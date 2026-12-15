@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "Показать инструмент распознавания текста поверх стоп-кадра. Требуется macOS 13 или новее.";
 "settings.enableLiveText.label" = "Сканер текста";
 "settings.enableToneMapping.label" = "Включить преобразование Tone Mapping";
-"settings.forceDedicatedGPU.desc" = "Всегда использовать выделенный GPU для рендеринга (при наличии). Это может улучшить производительность, но может снизить срок службы аккумулятора.";
-"settings.forceDedicatedGPU.label" = "Принудительно использовать GPU";
 "settings.hardwareDecoder.items.0" = "Выключено";
 "settings.hardwareDecoder.items.0.desc" = "Выключить аппаратное декодирование. В данном варианте будет использоваться программное декодирование, что увеличивает нагрузку на ЦП.";
 "settings.hardwareDecoder.items.1" = "Автоматически";

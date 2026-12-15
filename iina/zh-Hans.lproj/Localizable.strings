@@ -722,8 +722,6 @@
 "settings.enableLiveText.desc" = "在暂停的视频帧上显示“实时文本”叠加层，以便进行文本识别。需要 macOS 13 或更高版本。";
 "settings.enableLiveText.label" = "实况文本";
 "settings.enableToneMapping.label" = "启用色调映射";
-"settings.forceDedicatedGPU.desc" = "总是使用独立显卡（如果存在）。这可以提高渲染性能，但是可能增加耗电量。";
-"settings.forceDedicatedGPU.label" = "强制使用独立显卡";
 "settings.hardwareDecoder.items.0" = "禁用";
 "settings.hardwareDecoder.items.0.desc" = "禁用硬件解码。";
 "settings.hardwareDecoder.items.1" = "自动";
