@@ -77,6 +77,7 @@ function createHost(options = {}) {
       return typeof value === "string" ? value : "";
     },
     getNative(prop) {
+      if (prop === "glsl-shaders" && options.shadersUnavailable) throw new Error("not available: glsl-shaders");
       if (prop in properties) {
         const value = properties[prop];
         if (typeof value !== "object") return value;
@@ -305,6 +306,20 @@ test("VR switching off mid-playback restores exactly the same shader list", () =
 
   assert.deepEqual(host.properties["glsl-shaders"], ours);
   assert.deepEqual(host.appended().slice(-2), ours);
+});
+
+test("a shader list read back as one string keeps a path that has a comma in it", () => {
+  // mpv prints a path list as one string joined by ':' (m_option.c, OPTION_PATH_SEPARATOR), so a path
+  // in it may contain a comma. Splitting that value on commas would cut this path in half, the VR
+  // guard would miss the shader and the prescalers would be appended on top of mpv360's.
+  const vrShader = `${HOME}/Shaders, v2/mpv360.glsl`;
+  const host = createHost({
+    shadersUnavailable: true,
+    video: { "glsl-shaders": `${HOME}/shaders/CfL_Prediction.glsl:${vrShader}` },
+  });
+  host.start();
+  assert.deepEqual(host.appended(), []);
+  assert.deepEqual(host.properties["glsl-shaders"], []);
 });
 
 test("a shader notification that changes nothing issues no further commands", () => {
