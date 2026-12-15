@@ -19,7 +19,11 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 app=""
 build_log=""
 source_only=false
-deprecation_ceiling="${DEPRECATION_CEILING:-2}"
+# The crew rule sets the hard ceiling at 10 deprecation lines; the fork measures 2 lines / 1 site
+# (LegacyMigration.swift:63), which is the baseline this gate reports a rise against. Both are
+# overridable so a deliberate move can be gated without editing the script.
+deprecation_ceiling="${DEPRECATION_CEILING:-10}"
+deprecation_baseline="${DEPRECATION_BASELINE:-2}"
 
 usage() {
   cat <<'EOF'
@@ -116,7 +120,16 @@ done
 
 section "suites"
 
-if (cd "$repo_root" && node test/run.js > /tmp/verify-suites.$$ 2>&1); then
+suite_app="${app:-$repo_root/.build/Build/Products/Debug/IINA Metal.app}"
+if [[ -d "$suite_app" ]]; then
+  # The suites that inspect a built bundle read IINA_APP; without it they skip and the run looks
+  # clean while those checks never happened.
+  suite_env=(IINA_APP="$suite_app")
+else
+  suite_env=()
+fi
+
+if (cd "$repo_root" && env "${suite_env[@]}" node test/run.js > /tmp/verify-suites.$$ 2>&1); then
   pass "node test/run.js"
 else
   fail "node test/run.js" "$(grep -E '^test/run.js:' /tmp/verify-suites.$$ | tail -1)"
@@ -132,13 +145,20 @@ if [[ -n "$build_log" ]]; then
   else
     deprecations="$(grep -cE 'warning:.*deprecat' "$build_log")"
     sites="$(grep -oE '[A-Za-z]+\.[a-z]+:[0-9]+:.*warning:.*deprecat' "$build_log" | sed -E 's/:.*//' | sort -u | wc -l | tr -d ' ')"
-    if [[ "$deprecations" -le "$deprecation_ceiling" ]]; then
-      pass "deprecation warnings: $deprecations lines, at or below the ceiling of $deprecation_ceiling"
+    if [[ "$deprecations" -gt "$deprecation_ceiling" ]]; then
+      fail "deprecation warnings: $deprecations lines, above the crew ceiling of $deprecation_ceiling" "grep -cE 'warning:.*deprecat' $build_log"
     else
-      fail "deprecation warnings: $deprecations lines, above the ceiling of $deprecation_ceiling" "grep -cE 'warning:.*deprecat' $build_log"
+      pass "deprecation warnings: $deprecations lines, at or below the crew ceiling of $deprecation_ceiling"
     fi
-    note "$sites source files carry a deprecation warning"
+    if [[ "$deprecations" -gt "$deprecation_baseline" ]]; then
+      note "$deprecations lines is above the fork baseline of $deprecation_baseline; $sites source files carry one"
+    else
+      note "$deprecations lines / $sites source files, the fork baseline"
+    fi
   fi
+else
+  # A check that cannot run says so: a gate that skips a row in silence reads as a pass.
+  note "the deprecation ceiling was not checked (pass --build-log <xcodebuild log>); it is $deprecation_ceiling lines"
 fi
 
 section "scripts"
@@ -231,13 +251,29 @@ else
       fi
     fi
 
+    # A gate over an empty directory would pass with nothing to look at, which reads as a clean
+    # bundle rather than as a bundle that carries no libraries at all.
+    dylibs=0
+    for dylib in "$app/Contents/Frameworks/"*.dylib; do
+      [[ -e "$dylib" ]] || continue
+      dylibs=$((dylibs + 1))
+    done
+    if [[ "$dylibs" -eq 0 ]]; then
+      fail "the bundle carries the dependency libraries" "no *.dylib in Contents/Frameworks"
+    fi
+
+    offenders=""
     for dylib in "$app/Contents/Frameworks/"*.dylib; do
       [[ -e "$dylib" ]] || continue
       if otool -L "$dylib" | grep -qE '/OpenGL\.framework|/CoreDisplay\.framework'; then
-        fail "no bundled dylib links OpenGL or CoreDisplay" "$(basename "$dylib")"
+        offenders="$offenders $(basename "$dylib")"
       fi
     done
-    pass "no bundled dylib links OpenGL or CoreDisplay"
+    if [[ -z "$offenders" ]]; then
+      pass "no bundled dylib links OpenGL or CoreDisplay"
+    else
+      fail "no bundled dylib links OpenGL or CoreDisplay" "linked in:$offenders"
+    fi
 
     manifest="$app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
     if [[ -f "$manifest" ]]; then
