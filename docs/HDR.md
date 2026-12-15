@@ -173,7 +173,8 @@ The outcomes differ in tone mapping:
 
 `setToneMappingForSDR()` returns `target-colorspace-hint`, `target-trc` and `target-prim` to `auto` and
 `target-peak`, `tone-mapping` and `tone-mapping-param` to `auto`/`default`, or to mpv's defaults when
-tone mapping is off. An HDR file that ends here keeps a target peak the user fixed; an SDR file gets `auto`.
+tone mapping is off. An HDR file that ends here keeps the target peak, algorithm and parameter the user
+set; an SDR file gets `auto`.
 
 ### What the fallback costs on this panel
 

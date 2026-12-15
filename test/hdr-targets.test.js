@@ -259,10 +259,13 @@ check(
   "otherwise the decision re-runs and rewrites the options on every screen notification"
 );
 check(
-  "the SDR arm keeps the user's target peak for an HDR file only",
-  [/enableToneMappingTargetPeakOverride/.test(sdrArm), /keepTargetPeak/.test(sdrArm)],
+  "the SDR arm keeps the user's target peak, algorithm and parameter for an HDR file only",
+  [
+    /hdrVideo\s*&&\s*Preference\.bool\(for: \.enableToneMappingTargetPeakOverride\)/.test(sdrArm),
+    /=\s*hdrVideo\s*\?\s*toneMappingCurve\(\)\s*:\s*\("auto", "default"\)/.test(sdrArm),
+  ],
   [true, true],
-  "HDR.md promises a fixed peak on a panel without EDR; an SDR file gets auto, as before"
+  "HDR.md promises the user's tone mapping on the SDR target; an SDR file gets auto, as before"
 );
 check(
   "a peak move re-applies the HDR tone mapping",

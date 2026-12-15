@@ -246,7 +246,7 @@ test("playlist moves to a 10-bit HDR clip and deband is switched back off", () =
   host.start();
   assert.equal(host.properties.deband, "yes");
   host.setVideo({ "video-params/hw-pixelformat": "p010", "video-params/gamma": "pq", "video-params/sig-peak": 10 });
-  host.emit("mpv.video-params.changed");
+  host.emit("mpv.video-reconfig");
   assert.equal(host.properties.deband, "no");
 });
 
@@ -462,7 +462,7 @@ test("an option a later plan introduces is still handed back on unload", () => {
     "video-params/gamma": "bt.1886",
     "video-params/sig-peak": 1.0,
   });
-  host.emit("mpv.video-params.changed");
+  host.emit("mpv.video-reconfig");
   assert.equal(host.properties["deband-iterations"], 1, "the 8-bit plan asks for its own deband");
 
   host.emit("iina.window-will-close");

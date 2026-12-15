@@ -332,7 +332,7 @@ extension VideoView {
         }
       }
       edrEnabled = false
-      setToneMappingForSDR(keepTargetPeak: hdrVideo)
+      setToneMappingForSDR(hdrVideo: hdrVideo)
     }
     // The sidebar's HDR switch reports whether this file could be shown in HDR here, not whether it
     // is right now: the switch has to stay reachable to turn HDR back on once it is off, and while
@@ -575,27 +575,31 @@ extension VideoView {
       // implied by the target transfer function.
       logHDR("Unable to determine the display peak luminance, using mpv auto mode", level: .warning)
     }
-    let algorithm = String(describing: Preference.enum(for: .toneMappingAlgorithm) as
-                           Preference.ToneMappingAlgorithmOption)
-    let param = {
-      guard Preference.bool(for: .enableToneMappingParamOverride) else { return "default" }
-      return String(Preference.double(for: .toneMappingParamOverride))
-    }()
+    let (algorithm, param) = toneMappingCurve()
     logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=\(algorithm) param=\(param)")
     mpv.setString(MPVOption.GPURendererOptions.targetPeak, targetPeak)
     mpv.setString(MPVOption.GPURendererOptions.toneMapping, algorithm)
     mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
-  /// Set the mpv tone mapping options appropriately for a SDR video.
+  /// The tone mapping algorithm and its parameter the user chose in Settings.
+  private func toneMappingCurve() -> (algorithm: String, param: String) {
+    let algorithm = Preference.enum(for: .toneMappingAlgorithm) as Preference.ToneMappingAlgorithmOption
+    let param = Preference.bool(for: .enableToneMappingParamOverride)
+      ? String(Preference.double(for: .toneMappingParamOverride)) : "default"
+    return (String(describing: algorithm), param)
+  }
+
+  /// Set the mpv tone mapping options appropriately for the SDR target.
   ///
   /// If tone mapping is enabled then this method will set the following mpv options back to their default value (`auto`):
   /// - [target-peak](https://mpv.io/manual/stable/#options-target-peak)
   /// - [tone-mapping](https://mpv.io/manual/stable/#options-tone-mapping)
   ///
-  /// The user's fixed target peak is kept when `keepTargetPeak` is set, for an HDR file that ends here
-  /// because the display has no headroom. Otherwise these options will be set to their default values.
-  private func setToneMappingForSDR(keepTargetPeak: Bool) {
+  /// An HDR file ends here when HDR is off or the display has no headroom. It is the one that needs tone
+  /// mapping most, so with `hdrVideo` set the user's fixed peak, algorithm and parameter are kept.
+  /// With tone mapping disabled these options will be set to their default values.
+  private func setToneMappingForSDR(hdrVideo: Bool) {
     guard let mpv = player.mpv else { return }
     // Back to the defaults, so the driver negotiates the target on its own.
     mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, false)
@@ -609,12 +613,13 @@ extension VideoView {
       return
     }
     // The user's fixed peak holds on a display that cannot show extended range too.
-    let targetPeak = keepTargetPeak && Preference.bool(for: .enableToneMappingTargetPeakOverride)
+    let targetPeak = hdrVideo && Preference.bool(for: .enableToneMappingTargetPeakOverride)
       ? String(Preference.integer(for: .toneMappingTargetPeakOverride)) : "auto"
-    logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=auto param=default")
+    let (algorithm, param) = hdrVideo ? toneMappingCurve() : ("auto", "default")
+    logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=\(algorithm) param=\(param)")
     mpv.setString(MPVOption.GPURendererOptions.targetPeak, targetPeak)
-    mpv.setString(MPVOption.GPURendererOptions.toneMapping, "auto")
-    mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, "default")
+    mpv.setString(MPVOption.GPURendererOptions.toneMapping, algorithm)
+    mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
   // MARK: - Utils

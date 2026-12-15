@@ -509,7 +509,9 @@
         state.bypassCompare = false;
         scheduleUpdate(true);
       });
-      iinaEvent.on("mpv.video-params.changed", () => scheduleUpdate(true));
+      // At file-loaded mpv has no colour or format yet, so that plan can be a guess. This event comes with
+      // the first frame; `mpv.video-params.changed` never does, because the app observes it as a double.
+      iinaEvent.on("mpv.video-reconfig", () => scheduleUpdate(false));
       // Another plugin or the user adding or removing a shader changes the plan: VR switching on
       // mid-playback must drop the prescalers, and switching off must bring them back. Our own
       // append and remove fire this too, and the plan signature in applyPlan stops the rebuild when
