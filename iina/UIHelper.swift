@@ -217,6 +217,21 @@ class UIHelper {
     return Bundle(path: path)
   }()
 
+  /// A localized string for a caller that has no scope or table of its own.
+  ///
+  /// - Parameters:
+  ///   - key: The key to look up.
+  ///   - comment: The comment describing the string to the translators.
+  /// - Returns: The string in the current localization, or the development language's text when
+  ///   this localization has not been sent the key yet, or the key when no table has it.
+  static func string(_ key: String, comment: String = "") -> String {
+    let value = Bundle.main.localizedString(forKey: key, value: "", table: nil)
+    if !value.isEmpty {
+      return value
+    }
+    return developmentLanguageString(forKey: key, table: nil) ?? key
+  }
+
   private static func developmentLanguageString(forKey key: String, table: String?) -> String? {
     guard let developmentLanguageBundle else { return nil }
     let value = developmentLanguageBundle.localizedString(forKey: key, value: "", table: table)

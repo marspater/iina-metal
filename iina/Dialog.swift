@@ -18,16 +18,16 @@ enum Dialogs {
 
     switch style {
     case .critical:
-      alert.messageText = NSLocalizedString("alert.title_error", comment: "Error")
+      alert.messageText = UIHelper.string("alert.title_error", comment: "Error")
     case .informational:
-      alert.messageText = NSLocalizedString("alert.title_info", comment: "Information")
+      alert.messageText = UIHelper.string("alert.title_info", comment: "Information")
     case .warning:
-      alert.messageText = NSLocalizedString("alert.title_warning", comment: "Warning")
+      alert.messageText = UIHelper.string("alert.title_warning", comment: "Warning")
     @unknown default:
       assertionFailure("Unknown \(type(of: style)) \(style)")
     }
 
-    let format = NSLocalizedString("alert." + key, comment: comment ?? key)
+    let format = UIHelper.string("alert." + key, comment: comment ?? key)
 
     if let stringArguments = arguments {
       alert.informativeText = String(format: format, arguments: stringArguments)
@@ -47,8 +47,8 @@ enum Dialogs {
     let panel = NSAlert()
     let titleKey = "alert." + key + ".title"
     let messageKey = "alert." + key + ".message"
-    let titleFormat = NSLocalizedString(titleKey, comment: titleComment ?? titleKey)
-    let messageFormat = NSLocalizedString(messageKey, comment: messageComment ?? messageKey)
+    let titleFormat = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
+    let messageFormat = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
     if let args = titleArgs {
       panel.messageText = String(format: titleFormat, arguments: args)
     } else {
@@ -59,8 +59,8 @@ enum Dialogs {
     } else {
       panel.informativeText = messageFormat
     }
-    panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+    panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
+    panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
 
     return DialogAlert(panel)
   }
