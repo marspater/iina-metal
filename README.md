@@ -46,7 +46,8 @@ For the details: [`docs/HDR.md`](docs/HDR.md) is the colour and HDR path,
 [`docs/BUILD.md`](docs/BUILD.md) takes a clean checkout to a running app, [`docs/PLUGINS.md`](docs/PLUGINS.md)
 covers the two bundled plugins, [`docs/WINDOWS.md`](docs/WINDOWS.md) is full screen, PiP, the mini
 player and displays, [`docs/FORK.md`](docs/FORK.md) is where this departs from upstream and what that
-costs you, and [`docs/FAQ.md`](docs/FAQ.md) answers the questions the code raises — why a `vo=` in
+costs you, [`docs/UPSTREAM-SYNC.md`](docs/UPSTREAM-SYNC.md) is how to take upstream's changes without
+losing the fork's own, and [`docs/FAQ.md`](docs/FAQ.md) answers the questions the code raises — why a `vo=` in
 `mpv.conf` is ignored, where the logs are, why screenshots come from mpv, and so on.
 
 ## Requirements
