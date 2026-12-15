@@ -253,6 +253,14 @@ class SidebarController: NSObject {
     return window.frame.width * 0.8
   }
 
+  /// Keeps an open panel inside the share of the window it is allowed to take, so shrinking the
+  /// window cannot push the panel's content past the window's edge.
+  func clampWidthsToWindow() {
+    sideBars.forEach {
+      $0.widthConstraint.constant = min($0.widthConstraint.constant, sidebarMaxWidth)
+    }
+  }
+
   // MARK: - Show
 
   /// macOS reduce-motion is honored by fading; the IINA "Disable animations" pref short-circuits

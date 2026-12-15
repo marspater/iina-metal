@@ -1736,6 +1736,8 @@ class MainWindowController: PlayerWindowController {
       oscFloatingView.updatePosition()
     }
 
+    sidebars.clampWidthsToWindow()
+
     player.events.emit(.windowResized, data: window.frame)
   }
 

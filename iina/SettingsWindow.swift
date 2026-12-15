@@ -177,6 +177,9 @@ class SettingsWindow: CommonWindow {
     contentSplitItem.minimumThickness = 500
     splitViewController.addSplitViewItem(contentSplitItem)
 
+    // The pages do not reflow, so the window must not shrink past the width the two panes need.
+    self.contentMinSize = NSSize(width: 200 + 500, height: 300)
+
     sidebarSplitItem.titlebarSeparatorStyle = .automatic
     contentSplitItem.titlebarSeparatorStyle = .automatic
 
