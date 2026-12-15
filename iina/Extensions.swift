@@ -340,6 +340,10 @@ extension NSMenu {
     
     if let image {
       menuItem.image = .sf(image)
+      if #available(macOS 27.0, *) {
+        // AppKit decides image visibility from macOS 27 on and hides them by default.
+        menuItem.preferredImageVisibility = .visible
+      }
     }
     
     self.addItem(menuItem)

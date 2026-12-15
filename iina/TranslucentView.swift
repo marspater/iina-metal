@@ -74,6 +74,10 @@ class TranslucentView: NSView {
         view.cornerRadius = liquidGlassCornerRadius
         view.translatesAutoresizingMaskIntoConstraints = false
         view.contentView = wrapper
+        if #available(macOS 27.0, *) {
+          view.effectIsInteractive = true
+        }
+        applyGlassTint(to: view)
         container = view
       } else {
         fatalError()
@@ -100,6 +104,21 @@ class TranslucentView: NSView {
 
   func addContentPadding() {
     content!.padding(.horizontal(padding.0), .vertical(padding.1))
+  }
+
+  /// Glass placed over video needs a tint of its own: an untinted blur over a bright or saturated
+  /// frame leaves the labels sitting on it unreadable.
+  private func applyGlassTint(to view: NSGlassEffectView) {
+    view.tintColor = effectiveAppearance.isDark
+      ? NSColor.black.withAlphaComponent(0.38)
+      : NSColor.white.withAlphaComponent(0.5)
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    if #available(macOS 26.0, *), let view = container as? NSGlassEffectView {
+      applyGlassTint(to: view)
+    }
   }
 
   func setCornerRadius(liquidGlass: CGFloat, vev: CGFloat) {

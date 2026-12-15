@@ -8,14 +8,13 @@
 
 import Cocoa
 
-fileprivate let isMacOS26: Bool = {
-  if #available(macOS 27.0, *) {
-    return false
+/// Whether the settings window uses the layout that arrived with macOS 26 (search field closer to
+/// the title bar, tighter sidebar list). Every newer release keeps it.
+fileprivate let usesModernSettingsLayout: Bool = {
+  if #available(macOS 26.0, *) {
+    return true
   }
-  if #unavailable(macOS 26.0) {
-    return false
-  }
-  return true
+  return false
 }()
 
 fileprivate extension NSView {
@@ -97,7 +96,7 @@ class SettingsWindow: CommonWindow {
     self.searchBox = NSSearchField()
     self.highlightView = HighlightView()
 
-    super.init(contentRect: NSRect(x: 0, y: 0, width: 600, height: 480),
+    super.init(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620),
                styleMask: [.closable, .miniaturizable, .resizable, .titled, .fullSizeContentView],
                backing: .buffered, defer: false)
 
@@ -137,7 +136,7 @@ class SettingsWindow: CommonWindow {
     sidebarBackground.addSubview(sidebarScrollView)
     sidebarScrollView.padding(.bottom, .horizontal)
 
-    if isMacOS26 {
+    if usesModernSettingsLayout {
       searchBox.padding(.top(40), .horizontal(8))
       sidebarScrollView.spacing(.top(16), to: searchBox)
     } else {
@@ -174,7 +173,7 @@ class SettingsWindow: CommonWindow {
     splitViewController.addSplitViewItem(sidebarSplitItem)
 
     let contentSplitItem = NSSplitViewItem(viewController: contentViewController)
-    contentSplitItem.minimumThickness = 400
+    contentSplitItem.minimumThickness = 500
     splitViewController.addSplitViewItem(contentSplitItem)
 
     sidebarSplitItem.titlebarSeparatorStyle = .automatic
