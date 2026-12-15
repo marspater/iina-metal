@@ -2,6 +2,13 @@
 
 Interface contracts between the app, the driver bundle and the dependency build. A change to one needs the maintainer's agreement.
 
+## Where each contract holds
+
+A contract describes the design. This section says which branch carries it, so a reader never has to
+check out a branch to know what the binary does. `metal` means integrated; anything else names the
+branch and the commit that implements it. When a contract or a single C2 row moves to `metal`, its
+entry here changes in the same commit that merges it.
+
 ### C1: embedding
 
 | Item | Value |
@@ -17,23 +24,26 @@ Interface contracts between the app, the driver bundle and the dependency build.
 | ICC | **Not frozen.** Default: the app sets no ICC profile, because the driver tags the layer's colour space and macOS colour-manages from there; passing the display profile as well would convert twice. It is settled by measurement |
 | Proof it is in use | mpv property `current-gpu-context` reads `maclayer`; the mpv log names KosmicKrisp as the Vulkan driver |
 
-Left open: where the main-thread observer lives (inside the context, or a block the context installs on the layer for `ViewLayer` to call). Either way the rule holds: no AppKit or Core Animation geometry is touched from the VO thread.
+**Holds on:** `metal` — app side 6e76b2f1 (the Metal layer) and 4e2e1563 (no OpenGL, no private
+display API); driver side the `maclayer` context patch in the deps repo, facc311.
+
+Settled, and by the context rather than by the app: the `maclayer` context installs a KVO observer on the layer's `bounds` itself and packs size and backing scale into one atomic value that the VO thread reads (`patches/mpv/0001-vulkan-add-maclayer-context-for-embedding-in-a-CAMet.patch`: the observer installed on `bounds` and `contentsScale` at 302, the packed geometry stored at 193 and the wakeup at 197, the read on the VO thread at 256). No AppKit or Core Animation geometry is touched from the VO thread.
 
 ### C2: HDR
 
-| Item | Owner | Value |
-|---|---|---|
-| Is this video HDR | App | Existing `isHDRVideo()`: transfer `pq` or `hlg` with `bt.2020` or `display-p3` primaries |
-| Can this display do HDR | App | `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1` for the window's screen |
-| Is there headroom right now | App | Live `maximumExtendedDynamicRangeColorComponentValue`. On a non-XDR panel the potential value stays above 1 while the live value falls to 1.0 at the top brightness steps. At 1.0 the app switches to the SDR target and lets mpv tone-map; it switches back when headroom returns, with a small hysteresis so it does not flap |
-| Telling mpv | App | For HDR video with HDR enabled and live headroom: `target-colorspace-hint=yes`, `target-trc=pq`, `target-prim=bt.2020`, `target-peak=<nits>`. Otherwise: `target-colorspace-hint=no` and the three `target-*` options back to default. `auto` is not used: mpv does not implement it on macOS |
-| Why `bt.2020` and not the video's primaries | App | The driver tags the layer from the swapchain, and a PQ swapchain is BT.2020. Asking mpv for Display P3 output into a BT.2020-tagged layer would make macOS shift the colours. `target-prim` follows the swapchain, never the file. `target-colorspace-hint-strict` stays at its default (on), which makes mpv honour the negotiated swapchain. Check: `video-target-params/primaries` reads `bt.2020` whenever the layer's colour space is a BT.2020 one |
-| Peak value | App | From public `NSScreen` values: live and potential EDR headroom times the SDR reference white, or the user's override preference. IINA's current source, a private CoreDisplay call, is removed; it is kept only if no public value gives the right peak, and then `docs/HDR.md` says so |
-| When to recompute | App | File loaded, video parameters changed, window moved to another screen, screen parameters changed (this includes brightness), HDR toggled |
-| Layer colour space, EDR metadata | Driver | Set by KosmicKrisp's window layer from the swapchain. The app never writes them |
-| EDR flag | Layer class | The flag must be on whenever the layer's colour space is PQ or HLG, because the driver sets it only for floating-point surface formats (verified in Mesa). `ViewLayer` re-derives it in both property setters, `colorspace` and `wantsExtendedDynamicRangeContent`, so the result does not depend on the order the driver writes them. Mesa today writes the colour space first; that is not a promise. If the override proves fragile, the one-line Mesa patch in `patches/mesa/` replaces it |
-| Layer state log | Layer class | `ViewLayer` logs pixel format, colour space name, EDR flag and EDR metadata on every change, in one greppable line prefixed `layer-state:`. This is what makes HDR machine-checkable |
-| Per-scene tone mapping | mpv | `hdr-compute-peak` left at its default (`auto`), which turns it on when compute shaders exist. They do on this path |
+| Item | Owner | Value | Holds on |
+|---|---|---|---|
+| Is this video HDR | App | Existing `isHDRVideo()`: transfer `pq` or `hlg` with `bt.2020` or `display-p3` primaries | `metal` |
+| Can this display do HDR | App | `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1` for the window's screen | `metal` |
+| Is there headroom right now | App | Live `maximumExtendedDynamicRangeColorComponentValue`. On a non-XDR panel the potential value stays above 1 while the live value falls to 1.0 at the top brightness steps. At 1.0 the app switches to the SDR target and lets mpv tone-map; it switches back when headroom returns, with a small hysteresis so it does not flap | `wip/hdr` 21a385fa|
+| Telling mpv | App | For HDR video with HDR enabled and live headroom: `target-colorspace-hint=yes`, `target-trc=pq` (`target-trc=hlg` for HLG content), `target-prim=bt.2020`, `target-peak=<nits>`. Otherwise: `target-colorspace-hint=no` and the three `target-*` options back to default. `auto` is not used: mpv does not implement it on macOS | `wip/hdr` 21a385fa, d5e56d33|
+| Why `bt.2020` and not the video's primaries | App | The driver tags the layer from the swapchain, and a PQ swapchain is BT.2020. Asking mpv for Display P3 output into a BT.2020-tagged layer would make macOS shift the colours. `target-prim` follows the swapchain, never the file. `target-colorspace-hint-strict` stays at its default (on), which makes mpv honour the negotiated swapchain. Check: `video-target-params/primaries` reads `bt.2020` whenever the layer's colour space is a BT.2020 one | `wip/hdr` 21a385fa|
+| Peak value | App | From public `NSScreen` values: live and potential EDR headroom times the SDR reference white, or the user's override preference. IINA's current source, a private CoreDisplay call, is removed; it is kept only if no public value gives the right peak, and then `docs/HDR.md` says so | `metal` from the potential headroom only; `wip/hdr` 21a385fa adds the live value|
+| When to recompute | App | File loaded, video parameters changed, window moved to another screen, screen parameters changed (this includes brightness), HDR toggled | `wip/hdr` 21a385fa|
+| Layer colour space, EDR metadata | Driver | Set by KosmicKrisp's window layer from the swapchain. The app never writes them | `metal` (driver behaviour, the same on any branch)|
+| EDR flag | Layer class | The flag must be on whenever the layer's colour space is PQ or HLG, because the driver sets it only for floating-point surface formats (verified in Mesa). `ViewLayer` re-derives it in both property setters, `colorspace` and `wantsExtendedDynamicRangeContent`, so the result does not depend on the order the driver writes them. Mesa today writes the colour space first; that is not a promise. If the override proves fragile, a one-line patch to the driver would replace it (the deps repo carries patches only for mpv today) | `metal` |
+| Layer state log | Layer class | `ViewLayer` logs pixel format, colour space name, EDR flag and EDR metadata on every change, in one greppable line prefixed `layer-state:`. This is what makes HDR machine-checkable | `metal` |
+| Per-scene tone mapping | mpv | `hdr-compute-peak` left at its default (`auto`), which turns it on when compute shaders exist. They do on this path | `metal` (mpv default, untouched)|
 
 ### C3: driver bundling
 
@@ -45,6 +55,8 @@ Left open: where the main-thread observer lives (inside the context, or a block 
 | Selection | The app sets the environment variable `VK_DRIVER_FILES` to the manifest's absolute path before the first `mpv_create`, and unsets `VK_ICD_FILENAMES` |
 | Signing | Every dylib, the driver included, is ad-hoc signed like the app. Hardened runtime stays on |
 | Dev override | If `IINA_VK_DRIVER_FILES` is set in the environment, the app uses it instead. This is the MoltenVK comparison switch |
+
+**Holds on:** `metal` — 664ca868 (bundle the driver and its manifest, drop the updater).
 
 ### C4: deps drop
 
@@ -58,6 +70,9 @@ drop/MANIFEST.txt           component, version or commit, patch hashes, sha256 p
 ```
 
 The app repo copies `drop/lib` to `deps/lib`, `drop/include` to `deps/include`, and `drop/vulkan` to `deps/vulkan`.
+
+**Holds on:** `metal` — 664ca868 (the drop is consumed and bundled by a build phase) and 67afa9c1
+(libplacebo 400).
 
 ### C5: shaders and plugins
 
