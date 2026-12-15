@@ -108,9 +108,61 @@ actions:
 <log> is the file the layer state is read from. For mpv this script passes --log-file itself; for
 IINA Metal it is filled in after launch from the app's own log file.
 """
-import json, os, plistlib, re, socket, subprocess, sys, tempfile, time
+import atexit, json, os, plistlib, re, signal, socket, subprocess, sys, tempfile, time
 
 MPV_LAYER_LOG_LEVEL = "vo/gpu-next/mac=v"
+
+# The only bundles this harness may launch, and the executable every IINA Metal build carries.
+LAUNCH_ROOT = os.path.realpath(os.environ.get("HDR_CHECK_LAUNCH_ROOT",
+                                              os.path.expanduser("~/Projects/iina-metal/wt/app/hdr")))
+METAL_EXECUTABLE = "/IINA Metal.app/Contents/MacOS/IINA Metal"
+
+# Players launched by this process that have not been confirmed gone yet.
+LIVE = []
+
+
+def metal_instances():
+    """Every running IINA Metal instance, from any checkout, as (pid, executable path)."""
+    listing = subprocess.run(["ps", "-axww", "-o", "pid=,comm="], capture_output=True, text=True).stdout
+    found = []
+    for line in listing.splitlines():
+        pid, _, path = line.strip().partition(" ")
+        path = path.strip()
+        if pid.isdigit() and path.endswith(METAL_EXECUTABLE):
+            found.append((int(pid), path))
+    return found
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def pid_path(pid):
+    out = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return out.strip()
+
+
+def stop_live():
+    # A second interrupt must not cut the clean-up short and leave an instance behind.
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+    for player in list(LIVE):
+        player.quit()
+
+
+def interrupted(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+atexit.register(stop_live)
+for _signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(_signal, interrupted)
 
 
 def is_mpv(binary):
@@ -168,6 +220,9 @@ class Player:
         self.log = log
         self.started = time.time()
         self.proc = None
+        self.pid = 0
+        self.bundle = None
+        self.closed = False
         env = dict(os.environ)
         env.setdefault("IINA_METAL_LAYER_LOG", log)
         if is_mpv(binary):
@@ -180,13 +235,33 @@ class Player:
                                          stderr=subprocess.PIPE, env=env)
         elif is_macho(binary):
             # binary is <app>.app/Contents/MacOS/<executable>, so the bundle is three levels up.
-            bundle = os.path.abspath(os.path.join(binary, "..", "..", ".."))
+            bundle = os.path.realpath(os.path.join(binary, "..", "..", ".."))
+            if not bundle.startswith(LAUNCH_ROOT + os.sep) or bundle.startswith("/Applications/"):
+                raise SystemExit("refusing to launch %s: only builds under %s are launched" % (bundle, LAUNCH_ROOT))
+            running = metal_instances()
+            if running:
+                raise SystemExit("refusing to start: IINA Metal is already running: " + "; ".join(
+                    "pid %d %s" % entry for entry in running))
+            self.bundle = bundle
             argv = ["open", "-g", "-n", bundle, "--args"] + list(args) + [
                 "--mpv-mute=yes", ipc_flag(binary) + sock]
+            LIVE.append(self)
             opened = subprocess.run(argv, capture_output=True, env=env)
+            own = os.path.join(bundle, "Contents", "MacOS", "IINA Metal")
+            deadline = time.time() + 30
+            while not self.pid and time.time() < deadline:
+                mine = [pid for pid, path in metal_instances() if path == own]
+                if len(mine) > 1:
+                    raise SystemExit("more than one instance of %s appeared: %s" % (bundle, mine))
+                self.pid = mine[0] if mine else 0
+                if not self.pid:
+                    time.sleep(0.2)
             if opened.returncode != 0:
                 raise SystemExit("open failed (%d): %s" % (opened.returncode,
                                                            opened.stderr.decode(errors="replace").strip()))
+            if not self.pid:
+                raise SystemExit("open returned but no instance of %s is running" % bundle)
+            sys.stderr.write("player: launched pid %d %s\n" % (self.pid, own))
         else:
             # A stand-in used to exercise this harness is a script, not the app: run it directly.
             argv = [binary] + list(args) + ["--mpv-mute=yes", ipc_flag(binary) + sock]
@@ -206,6 +281,10 @@ class Player:
                 if time.time() > deadline:
                     raise SystemExit("could not connect to " + sock)
                 time.sleep(0.1)
+        if self.pid:
+            owner = subprocess.run(["lsof", "-t", sock], capture_output=True, text=True).stdout.split()
+            if owner and str(self.pid) not in owner:
+                raise SystemExit("the IPC socket belongs to pid %s, not the launched pid %d" % (owner, self.pid))
         self.buf = b""
         self.rid = 0
         self.events = []
@@ -300,13 +379,24 @@ class Player:
         raise RuntimeError("property %s never became available (%s)" % (prop, last or "no value"))
 
     def app_pid(self):
-        """The pid of the instance we just launched, by its executable path."""
-        try:
-            out = subprocess.run(["pgrep", "-n", "-f", self.binary], capture_output=True, text=True).stdout
-        except OSError:
-            return 0
-        out = out.strip()
-        return int(out) if out.isdigit() else 0
+        """The pid of the instance this harness launched."""
+        return self.pid
+
+    def reap(self):
+        """Wait for the launched instance to exit; end it if quit did not, and confirm it is gone."""
+        own = os.path.join(self.bundle, "Contents", "MacOS", "IINA Metal")
+        for sig, wait in ((None, 15.0), (signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
+            if sig is not None and pid_alive(self.pid):
+                if pid_path(self.pid) != own:
+                    break
+                os.kill(self.pid, sig)
+            end = time.time() + wait
+            while pid_alive(self.pid) and time.time() < end:
+                time.sleep(0.2)
+            if not pid_alive(self.pid):
+                sys.stderr.write("player: pid %d gone\n" % self.pid)
+                return
+        sys.stderr.write("player: pid %d is still running %s\n" % (self.pid, pid_path(self.pid)))
 
     def activate(self, seconds=20.0):
         """Bring this instance frontmost until it publishes a target, then return how long it took.
@@ -328,10 +418,22 @@ class Player:
         return time.time() - started
 
     def quit(self):
+        if self.closed:
+            return ""
+        self.closed = True
         try:
             self.command("quit", timeout=3)
         except Exception:
             pass
+        if not self.pid and self.bundle:
+            # Interrupted before the launch was confirmed: find the instance of this bundle, if any.
+            own = os.path.join(self.bundle, "Contents", "MacOS", "IINA Metal")
+            mine = [pid for pid, path in metal_instances() if path == own]
+            self.pid = mine[0] if len(mine) == 1 else 0
+        if self.pid:
+            self.reap()
+        if self in LIVE:
+            LIVE.remove(self)
         if self.proc is None:
             return ""
         try:
@@ -627,11 +729,22 @@ def main():
         rest = sys.argv[2:]
         binary, log = rest[0], rest[1]
         files = rest[2:]
-        player = Player(binary, files, sock, log)
+        # The app sorts and de-duplicates the files it is opened with, so it is launched with the first
+        # file only and the playlist is built over IPC, in order, and read back before any reading.
+        player = Player(binary, files[:1], sock, log)
         readings = []
         try:
             player.wait_for("video-target-params")
             player.resolve_log()
+            player.command("playlist-clear", timeout=10)
+            current = player.try_get("path", timeout=5)
+            if not current or os.path.realpath(str(current)) != os.path.realpath(files[0]):
+                player.command("loadfile", files[0], "replace", timeout=30)
+            for path in files[1:]:
+                player.command("loadfile", path, "append", timeout=30)
+            listed = [os.path.realpath(entry.get("filename", "")) for entry in player.get("playlist") or []]
+            if listed != [os.path.realpath(path) for path in files]:
+                raise RuntimeError("playlist reads back %s" % [os.path.basename(p) for p in listed])
             time.sleep(3.0)
             # The first file is already playing: read it before any switch, so its readings do not
             # depend on a reload.
@@ -674,6 +787,26 @@ def main():
                     if source_gamma not in ("pq", "hlg") and target.get("gamma") != "pq":
                         break
                 return target
+
+            def session_proof(mark):
+                """Driver from the session's mpv.log and the live headroom logged since mark."""
+                driver = None
+                try:
+                    with open(os.path.join(os.path.dirname(player.log), "mpv.log"), errors="replace") as handle:
+                        found = re.search(r"Driver name: (.+)", handle.read())
+                        driver = found.group(1).strip() if found else None
+                except OSError:
+                    pass
+                headroom = None
+                try:
+                    with open(player.log, errors="replace") as handle:
+                        handle.seek(mark)
+                        seen = re.findall(r"EDR headroom: current ([0-9.]+), maximum potential ([0-9.]+)",
+                                          handle.read())
+                        headroom = seen[-1][0] if seen else None
+                except OSError:
+                    pass
+                return driver, headroom
 
             def layer_mark():
                 """Where the log ends now, so a later reading cannot be the previous file's."""
@@ -756,7 +889,9 @@ def main():
                 "target_gamma": first_target.get("gamma"),
                 "target_primaries": first_target.get("primaries"),
                 "layer": layer_after(mark, (first or {}).get("gamma")),
+                "pos": player.try_get("playlist-pos"),
             })
+            readings[-1]["driver"], readings[-1]["headroom"] = session_proof(0)
             for index, path in enumerate(files[1:], start=1):
                 expected = os.path.basename(path)
                 mark = layer_mark()
@@ -778,7 +913,9 @@ def main():
                     "target_gamma": target.get("gamma"),
                     "target_primaries": target.get("primaries"),
                     "layer": layer_after(mark, source_gamma),
+                    "pos": player.try_get("playlist-pos"),
                 })
+                readings[-1]["driver"], readings[-1]["headroom"] = session_proof(mark)
         except Exception as error:
             sys.stderr.write("player error: %s\n" % error)
             player.quit()
@@ -792,19 +929,26 @@ def main():
 main()
 PY
 
-play_lock="$root/scratch/locks/play.lock"
-mkdir -p "$(dirname "$play_lock")"
-touch "$play_lock"
+stray=""
 
 # One player at a time across the machine: every launch queues on the shared play lock. Run through
 # scripts/lock.sh and that lock is already held (it exports IINA_LOCK_HELD), so the launch goes
 # straight in instead of taking it a second time.
 player() {
-  if [[ -n "${IINA_LOCK_HELD:-}" ]]; then
-    python3 "$run/player.py" "$@"
-  else
-    lockf -t 900 -k "$play_lock" python3 "$run/player.py" "$@"
+  if [[ -z "${IINA_LOCK_HELD:-}" ]]; then
+    echo "hdr-check: run this through scripts/lock.sh (play or bench); no player is launched outside it" >&2
+    return 2
   fi
+  local status left
+  python3 "$run/player.py" "$@"
+  status=$?
+  left=$(ps -axww -o pid=,comm= | grep -F '/IINA Metal.app/Contents/MacOS/IINA Metal' | grep -v grep)
+  if [[ -n "$left" ]]; then
+    echo "hdr-check: an IINA Metal instance is still running after the row: $left" >&2
+    stray="$left"
+    return 3
+  fi
+  return $status
 }
 
 fields_of() {
@@ -1446,6 +1590,7 @@ want hlg-iphone && check_hlg
 want psnr && check_psnr
 want endurance && check_endurance
 
+[[ -z "$stray" ]] || no "an IINA Metal instance outlived its row: $stray"
 note
 note "$pass passed, $fail failed, $skip skipped"
 if [[ $fail -gt 0 ]]; then
