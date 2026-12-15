@@ -103,8 +103,10 @@ const MODE_SCALERS_AWAITING_GATE = {
 const HDR_EXCLUDED_SHADERS = [];
 
 const VALID_MODES = ["live-action", "animation", "text", "downscale", "off"];
-const VALID_HD_SCALERS = ["ravu-zoom-ar-r3", "FSRCNNX_x2_16", "ravu-lite-ar-r4"];
-const VALID_LOWRES_SCALERS = ["nnedi3-nns64", "ravu-zoom-ar-r3"];
+// "nnedi3-ravu" names a chain (NNEDI3 doubling, then RAVU-Zoom to the window), not a file, so it has
+// no SHADER_FILES entry.
+const VALID_HD_SCALERS = ["ravu-zoom-ar-r3", "FSRCNNX_x2_16", "ravu-lite-ar-r4", "nnedi3-ravu"];
+const VALID_LOWRES_SCALERS = ["nnedi3-nns64", "ravu-zoom-ar-r3", "nnedi3-ravu"];
 
 // Live-action modes must never append any sharpening or anime shader.
 const FORBIDDEN_LIVE_ACTION_SHADERS = [
@@ -140,13 +142,15 @@ function detectBitDepth(video) {
   }
   // Under macOS VideoToolbox, pixelFormat is "videotoolbox" while hwPixelFormat holds "nv12" (8-bit) or "p010" (10-bit).
   const fmt = String(video.hwPixelFormat || video.pixelFormat || "").toLowerCase();
-  if (!fmt || fmt === "videotoolbox" || /^(nv12|nv21|yuvj?4[24][024]p|uyvy422|bgra|rgba|rgb24|bgr24|gray)$/.test(fmt)) {
+  if (!fmt || fmt === "videotoolbox" || /^(nv12|nv21|nv16|nv24|yuvj?4[24][024]p|uyvy422|bgra|rgba|rgb24|bgr24|gray)$/.test(fmt)) {
     return 8;
   }
   if (/(p016|p216|p416|16le|16be|f16|float)/.test(fmt)) return 16;
   if (/(p012|p212|p412|12le|12be|12bit)/.test(fmt)) return 12;
   if (/(p010|p210|p410|10le|10be|10bit|x2rgb10|rgb10|gbrp10)/.test(fmt)) return 10;
-  return 8;
+  // Native-endian formats may carry no le/be suffix (yuv420p10), so read the trailing depth too.
+  const depth = fmt.match(/(9|10|12|14|16)(le|be)?$/);
+  return depth ? Number(depth[1]) : 8;
 }
 
 function is8BitSdr(video) {
@@ -172,7 +176,7 @@ function overshootsWindow(videoWidth, videoHeight, viewportWidth, viewportHeight
  * @param {boolean} [input.bypassCompare]   Instant A/B original comparison
  * @param {boolean} [input.autoOnlyWhenNeeded=true]
  * @param {string} [input.hdScaler]         Override for 720p-1080p live-action luma scaler
- * @param {string} [input.lowResScaler]     Override for <=576p live-action luma scaler
+ * @param {string} [input.lowResScaler]     Override for small (short side <=576, long side <=1024) live-action luma scaler
  * @param {string[]} [input.existingShaders] Current mpv glsl-shaders list
  * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, primaries, sigPeak, isHdr }
  */
@@ -242,7 +246,7 @@ function planUpscaling(input) {
   const hasDims = vw > 0 && vh > 0 && ow > 0 && oh > 0;
   const scale = hasDims ? Math.round(Math.min(ow / vw, oh / vh) * 100) / 100 : null;
   const needsUpscale = hasDims ? Math.min(ow / vw, oh / vh) > 1.03 : !autoOnlyWhenNeeded;
-  const isLowRes = hasDims ? Math.min(vw, vh) <= 576 : false;
+  const isLowRes = hasDims ? Math.min(vw, vh) <= 576 && Math.max(vw, vh) <= 1024 : false;
   const isHdr = isHdrSource(video);
   const bitDepth = detectBitDepth(video);
   const allowDeband = is8BitSdr(video);
@@ -269,18 +273,26 @@ function planUpscaling(input) {
         ? input.lowResScaler
         : MODE_SCALERS.liveActionLowRes;
       const lumaKey = isLowRes ? lowKey : hdKey;
-      const lumaInfo = SHADER_FILES[lumaKey];
+      if (lumaKey === "nnedi3-ravu") {
+        const doubles = !overshootsWindow(vw, vh, ow, oh, 2);
+        if (doubles) shaders.push("nnedi3-nns64");
+        // CfL before RAVU keeps chroma work at the prescaled size, not the window size.
+        shaders.push("CfL_Prediction");
+        if (!doubles || scale / 2 > 1.03) shaders.push("ravu-zoom-ar-r3");
+      } else {
+        const lumaInfo = SHADER_FILES[lumaKey];
 
-      shaders.push(lumaKey);
-      shaders.push("CfL_Prediction");
+        shaders.push(lumaKey);
+        shaders.push("CfL_Prediction");
 
-      // If a 2x prescaler overshoots the window (e.g. 1080p -> 2160p on a 2560x1440 Retina screen),
-      // append SSimDownscaler with mitchell dscale to cleanly bring it back down to exact window pixels.
-      if (hasDims && overshootsWindow(vw, vh, ow, oh, lumaInfo.scaleFactor)) {
-        shaders.push("SSimDownscaler");
-        mpvOpts.dscale = "mitchell";
-        mpvOpts["dscale-antiring"] = 0.6;
-        mpvOpts["linear-downscaling"] = "no";
+        // If a 2x prescaler overshoots the window (e.g. 1080p -> 2160p on a 2560x1440 Retina screen),
+        // append SSimDownscaler with mitchell dscale to cleanly bring it back down to exact window pixels.
+        if (hasDims && overshootsWindow(vw, vh, ow, oh, lumaInfo.scaleFactor)) {
+          shaders.push("SSimDownscaler");
+          mpvOpts.dscale = "mitchell";
+          mpvOpts["dscale-antiring"] = 0.6;
+          mpvOpts["linear-downscaling"] = "no";
+        }
       }
 
       mpvOpts.scale = "ewa_lanczossharp";

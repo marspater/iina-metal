@@ -27,7 +27,7 @@ class JavascriptAPIMpv: JavascriptAPI, JavascriptAPIMpvExportable {
   }
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
-    player!.mpv.removeHooks(withIdentifier: identifier)
+    player?.mpv.removeHooks(withIdentifier: identifier)
   }
 
   @objc func getFlag(_ property: String) -> Bool {

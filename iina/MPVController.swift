@@ -118,6 +118,7 @@ class MPVController: NSObject {
     MPVProperty.trackList: MPV_FORMAT_NONE,
     MPVProperty.vf: MPV_FORMAT_NONE,
     MPVProperty.af: MPV_FORMAT_NONE,
+    MPVOption.GPURendererOptions.glslShaders: MPV_FORMAT_NONE,
     MPVProperty.audioDeviceList: MPV_FORMAT_NONE,
     MPVOption.TrackSelection.vid: MPV_FORMAT_INT64,
     MPVOption.TrackSelection.aid: MPV_FORMAT_INT64,
@@ -1566,23 +1567,25 @@ class MPVController: NSObject {
     // This code is running in the com.colliderli.iina.controller dispatch queue. We must not run
     // plugins from a task in this queue. Accessing EventController data from a thread in this queue
     // results in data races that can cause a crash. See issue 3986.
+    // mpv frees the property data when the next event is read, so the value is copied before the hop.
+    // FIXME: better convert to JSValue before passing to call()
+    let data: Any
+    switch property.format {
+    case MPV_FORMAT_FLAG:
+      data = property.data.bindMemory(to: Bool.self, capacity: 1).pointee
+    case MPV_FORMAT_INT64:
+      data = property.data.bindMemory(to: Int64.self, capacity: 1).pointee
+    case MPV_FORMAT_DOUBLE:
+      data = property.data.bindMemory(to: Double.self, capacity: 1).pointee
+    case MPV_FORMAT_STRING:
+      // The data is a `char *`, not a Swift string.
+      data = property.data.bindMemory(to: UnsafePointer<CChar>?.self, capacity: 1).pointee.map { String(cString: $0) } ?? ""
+    default:
+      data = 0
+    }
     DispatchQueue.main.async { [self] in
       let eventName = EventController.Name("mpv.\(name).changed")
       if player.events.hasListener(for: eventName) {
-        // FIXME: better convert to JSValue before passing to call()
-        let data: Any
-        switch property.format {
-        case MPV_FORMAT_FLAG:
-          data = property.data.bindMemory(to: Bool.self, capacity: 1).pointee
-        case MPV_FORMAT_INT64:
-          data = property.data.bindMemory(to: Int64.self, capacity: 1).pointee
-        case MPV_FORMAT_DOUBLE:
-          data = property.data.bindMemory(to: Double.self, capacity: 1).pointee
-        case MPV_FORMAT_STRING:
-          data = property.data.bindMemory(to: String.self, capacity: 1).pointee
-        default:
-          data = 0
-        }
         player.events.emit(eventName, data: data)
       }
     }

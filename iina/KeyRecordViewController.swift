@@ -209,8 +209,12 @@ class KeyRecordView: NSView {
     layer?.cornerRadius = 4
   }
 
-  override func updateLayer() {
-    layer?.backgroundColor = NSColor.keyRecordViewBackgroundActive.cgColor
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    effectiveAppearance.applyAppearanceFor {
+      layer?.backgroundColor = (window?.firstResponder === self
+        ? NSColor.keyRecordViewBackgroundActive : NSColor.keyRecordViewBackground).cgColor
+    }
   }
   
   override var acceptsFirstResponder: Bool {

@@ -176,5 +176,44 @@ else
   fail "a build with the drop copies the packages into Contents/Resources/plugins" "$(tail -3 "$scratch/h.log")"
 fi
 
+# --- the libplacebo symbol check -------------------------------------------
+
+# verify.sh --check-pl compares the _pl_ imports of a libmpv with the exports of a libplacebo. Two
+# stand-in libplacebos export the versioned entry point; the stand-in libmpv imports it as _400.
+mkdir -p "$scratch/pl"
+printf 'int pl_log_create_418(void) { return 0; }\n' > "$scratch/pl/placebo.c"
+printf 'int pl_log_create_400(void);\nint f(void) { return pl_log_create_400(); }\n' > "$scratch/pl/old.c"
+printf 'int pl_log_create_418(void);\nint f(void) { return pl_log_create_418(); }\n' > "$scratch/pl/new.c"
+if clang -dynamiclib -undefined dynamic_lookup -o "$scratch/pl/libplacebo.dylib" "$scratch/pl/placebo.c" 2> "$scratch/pl/cc.log" &&
+  clang -dynamiclib -undefined dynamic_lookup -o "$scratch/pl/old.dylib" "$scratch/pl/old.c" 2>> "$scratch/pl/cc.log" &&
+  clang -dynamiclib -undefined dynamic_lookup -o "$scratch/pl/new.dylib" "$scratch/pl/new.c" 2>> "$scratch/pl/cc.log"; then
+  if "$repo_root/scripts/verify.sh" --check-pl "$scratch/pl/old.dylib" "$scratch/pl/libplacebo.dylib" > "$scratch/pl/old.log" 2>&1; then
+    fail "a libmpv importing _pl_log_create_400 fails the libplacebo check" "it passed"
+  elif grep -q '^_pl_log_create_400$' "$scratch/pl/old.log"; then
+    pass "a libmpv importing _pl_log_create_400 fails the libplacebo check"
+  else
+    fail "a libmpv importing _pl_log_create_400 fails the libplacebo check" "$(head -2 "$scratch/pl/old.log")"
+  fi
+  if "$repo_root/scripts/verify.sh" --check-pl "$scratch/pl/new.dylib" "$scratch/pl/libplacebo.dylib" > /dev/null 2>&1; then
+    pass "a libmpv importing _pl_log_create_418 passes the libplacebo check"
+  else
+    fail "a libmpv importing _pl_log_create_418 passes the libplacebo check"
+  fi
+  # An image nm cannot read has no imports to compare; that is a failure, not a clean pass.
+  printf 'not a library\n' > "$scratch/pl/garbage.dylib"
+  if "$repo_root/scripts/verify.sh" --check-pl "$scratch/pl/garbage.dylib" "$scratch/pl/libplacebo.dylib" > /dev/null 2>&1; then
+    fail "an unreadable libmpv fails the libplacebo check" "it passed"
+  else
+    pass "an unreadable libmpv fails the libplacebo check"
+  fi
+  if "$repo_root/scripts/verify.sh" --check-pl "$scratch/pl/new.dylib" "$scratch/pl/missing.dylib" > /dev/null 2>&1; then
+    fail "a missing libplacebo fails the libplacebo check" "it passed"
+  else
+    pass "a missing libplacebo fails the libplacebo check"
+  fi
+else
+  fail "the libplacebo check has stand-in libraries to run against" "$(head -2 "$scratch/pl/cc.log")"
+fi
+
 printf '\nguard-tests: %d failed\n' "$failures"
 [[ "$failures" -eq 0 ]]

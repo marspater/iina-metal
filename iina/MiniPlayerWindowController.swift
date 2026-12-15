@@ -21,6 +21,16 @@ fileprivate extension LayoutValue {
 }
 
 
+/// Keeps its layer border in step with the appearance it is drawn in; a cgColor taken once would not follow.
+private final class BorderedVisualEffectView: NSVisualEffectView {
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    effectiveAppearance.applyAppearanceFor {
+      layer?.borderColor = NSColor.sidebarContainerBorder.cgColor
+    }
+  }
+}
+
 class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
   override var windowNibName: NSNib.Name {
     return NSNib.Name("MiniPlayerWindowController")
@@ -225,7 +235,7 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     volumeControlContainer.translatesAutoresizingMaskIntoConstraints = false
     controlView.addSubview(volumeControlContainer)
 
-    self.volumeControlBackground = NSVisualEffectView()
+    self.volumeControlBackground = BorderedVisualEffectView()
     volumeControlBackground.translatesAutoresizingMaskIntoConstraints = false
     volumeControlBackground.material = .popover
     volumeControlBackground.blendingMode = .withinWindow
@@ -234,7 +244,6 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     volumeControlBackground.wantsLayer = true
     volumeControlBackground.layer?.cornerRadius = 18
     volumeControlBackground.layer?.borderWidth = 1
-    volumeControlBackground.layer?.borderColor = NSColor.sidebarContainerBorder.cgColor
     let shadow = NSShadow()
     shadow.shadowColor = .black.withAlphaComponent(0.5)
     shadow.shadowBlurRadius = 2

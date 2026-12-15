@@ -68,10 +68,11 @@ jobs:
     # Off unless a drop is published. The dependency repo builds Mesa with KosmicKrisp, mpv,
     # libplacebo and the FFmpeg family, which is hours of work and not something a runner does.
     if: vars.IINA_METAL_DEPS_URL != ''
-    # One configuration only: the fork is arm64 only with deployment target 27.0
-    # (Configs/Fork.xcconfig), so neither an architecture matrix nor a deployment matrix can pass.
-    # xcode-27 is GitHub's hosted macOS 27 image (arm64, Xcode 27), not a self-hosted label; a
-    # macOS 26 image cannot build a 27.0 deployment target.
+    # One configuration only: the fork is arm64 only with deployment target 26.0
+    # (Configs/Fork.xcconfig). The deployment target is 26.0 but the code needs the macOS 27 SDK to
+    # compile, and the hosted macos-26 images stop at Xcode 26.x (SDK 26.5), so the build runs on
+    # xcode-27 (GitHub's hosted arm64 Xcode 27 image, not a self-hosted label). The result is then
+    # run on macos-26 by the `run on macOS 26` job below.
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -123,6 +124,15 @@ jobs:
             --app ".build/Build/Products/Debug/IINA Metal.app" \
             --build-log build.log
 
+      - name: Pack the built app for the macOS 26 job
+        run: ditto -c -k --keepParent ".build/Build/Products/Debug/IINA Metal.app" app.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: app.zip
+          retention-days: 1
+
       - name: Keep the build log
         if: always()
         uses: actions/upload-artifact@v7
@@ -130,3 +140,74 @@ jobs:
           name: build-log
           path: build.log
           if-no-files-found: ignore
+
+  run-on-26:
+    name: run on macOS 26 (needs the dependency drop)
+    needs: build
+    # Skipped by name until the drop exists, same condition as the build it consumes.
+    if: vars.IINA_METAL_DEPS_URL != ''
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: app
+
+      - name: Load check and launch smoke
+        id: smoke
+        run: |
+          set -euo pipefail
+          sw_vers
+          ditto -x -k app.zip .
+          app="IINA Metal.app"
+          # Every bundled Mach-O must declare a minimum OS of 26.0 or lower, and every dylib must
+          # resolve its own dependencies on this OS.
+          while IFS= read -r f; do
+            file "$f" | grep -q Mach-O || continue
+            minos=$(vtool -show-build "$f" | awk '/minos/ {print $2; exit}')
+            [[ -z "$minos" ]] && continue
+            if [[ "$(printf '%s\n26.0\n' "$minos" | sort -V | tail -1)" != "26.0" ]]; then
+              echo "::error::$f has minos $minos"; exit 1
+            fi
+          done < <(find "$app" -type f)
+          # dlopen is the real test, from a loader that carries the Frameworks folder as its rpath
+          # the way the app does (the dylibs have only @rpath dependencies and no rpath of their own).
+          fw="$PWD/$app/Contents/Frameworks"
+          cat > "$RUNNER_TEMP/load.c" <<'C'
+          #include <dlfcn.h>
+          #include <stdio.h>
+          int main(int n, char **v) {
+            int bad = 0;
+            for (int i = 1; i < n; i++)
+              if (!dlopen(v[i], RTLD_NOW)) { printf("FAIL %s: %s\n", v[i], dlerror()); bad = 1; }
+            return bad;
+          }
+          C
+          cc "$RUNNER_TEMP/load.c" -o "$RUNNER_TEMP/load" -Wl,-rpath,"$fw"
+          "$RUNNER_TEMP/load" "$fw"/*.dylib
+          cli=$(find "$app" -name iina-cli -type f | head -1)
+          "$cli" --help
+          # Launch smoke: the process starts and stays up for a few seconds. No window is checked.
+          "$app/Contents/MacOS/IINA Metal" & pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill "$pid"
+
+      - name: What this job did not cover
+        if: always()
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo "### macOS 26 run"
+            echo
+            if [[ "$SMOKE" == success ]]; then
+              echo "Proved: every bundled Mach-O declares minos 26.0 or lower, every dylib loads (dlopen),"
+              echo "iina-cli --help runs, the app process starts on macOS 26."
+            else
+              echo "Nothing is proved: the checks did not pass or did not run (smoke step: ${SMOKE:-skipped})."
+            fi
+            echo
+            echo "Not proved: rendering. A hosted runner is a virtual machine whose GPU may not offer"
+            echo "Metal 4, so no Vulkan device or frame is claimed here (docs/gate-results.md)."
+          } >> "$GITHUB_STEP_SUMMARY"

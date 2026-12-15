@@ -18,8 +18,8 @@ implementation on top of it, which means mpv's own renderer can run unmodified a
 
 **What it costs.** Anything that expected a GL context has nothing to talk to: GL-based shader tooling
 that pokes the live context, and any third-party assumption that the video view is an
-`NSOpenGLView`. The 10-bit surface format is chosen by the driver rather than by the app, and it is
-`bgr10a2Unorm` for standard range too, which is wasteful if you were counting bytes per pixel.
+`NSOpenGLView`. The 10-bit surface format is negotiated: the app sets `bgr10a2Unorm` on the layer first
+(`iina/ViewLayer.swift`) and the video output agrees on it. It is `bgr10a2Unorm` for standard range too, which is wasteful if you were counting bytes per pixel.
 
 ## 2. The `maclayer` Vulkan context, and no `mpv_render_context`
 
@@ -44,7 +44,7 @@ built against upstream's prebuilt `libmpv`, which is why this fork needs its own
 
 `libvulkan.1.dylib` (the Khronos loader) and `libvulkan_kosmickrisp.dylib` (Mesa 26.3.2) are in the app
 bundle, with an ICD manifest that points at the bundled driver. `AppDelegate` sets `VK_DRIVER_FILES` to
-that manifest before the first `mpv_create` (`iina/AppDelegate.swift:178-204`), and
+that manifest before the first `mpv_create` (`selectVulkanDriver` in `iina/AppDelegate.swift`), and
 `IINA_VK_DRIVER_FILES` in the environment overrides it.
 
 **Why.** A video player that depends on the system's Mesa is a video player whose rendering changes when
@@ -71,8 +71,8 @@ would have to put back.
 The Liquid Glass layout — `NSGlassEffectView` behind the OSC, OSD and sidebar, chosen per surface in
 Settings — is upstream IINA's (`iina/TranslucentView.swift`), not something this fork added. My change
 is one legibility fix (1b66646b): glass sitting over video gets a tint of its own, dark or light with
-the appearance, refreshed when the appearance changes (`iina/TranslucentView.swift:109-122`), plus
-`effectIsInteractive` on macOS 27 (`:77-79`), menu item images kept visible, and the settings window
+the appearance, refreshed when the appearance changes (`iina/TranslucentView.swift`), plus
+`effectIsInteractive` on macOS 27 (`#available(macOS 27.0, *)`), menu item images kept visible, and the settings window
 keeping the macOS 26 layout instead of clipping its control rows.
 
 **Why.** An untinted blur over a bright or saturated frame leaves labels unreadable, which is worse than
@@ -96,15 +96,15 @@ plugin APIs move.
 
 ## 7. Product identity and build settings
 
-`IINA Metal`, `io.github.marspater.iina-metal`, `arm64` only, deployment target macOS 27, ad-hoc signed
-with the hardened runtime (`Configs/Fork.xcconfig:1-15`). It installs beside IINA instead of replacing
+`IINA Metal`, `io.github.marspater.iina-metal`, `arm64` only, deployment target macOS 26.0, ad-hoc signed
+with the hardened runtime (`Configs/Fork.xcconfig`). It installs beside IINA instead of replacing
 it.
 
 **Why.** A fork that overwrites the app its users already have is a fork that gets blamed for every
-regression at once. The macOS 27 floor is the honest floor: the Metal path is developed and tested
-there, and I have not run it anywhere else.
+regression at once. The floor is macOS 26.0, which is what KosmicKrisp needs, and both 26 and 27 are
+supported targets. The Metal path is developed and run on macOS 27 only; I have not run it on 26.
 
-**What it costs.** No Intel Macs, no Rosetta, no macOS 26, no code signing team, so a build you hand to
+**What it costs.** No Intel Macs, no Rosetta, nothing earlier than macOS 26, no code signing team, so a build you hand to
 someone else needs `com.apple.quarantine` cleared.
 
 ## What you give up, in one table
@@ -112,7 +112,8 @@ someone else needs `com.apple.quarantine` cleared.
 | Area | State |
 |---|---|
 | Intel / universal | not built, not tested |
-| macOS 26 and earlier | not supported: deployment target is 27 |
+| macOS 26 | supported target (deployment target 26.0), builds; its CI job is skipped until `IINA_METAL_DEPS_URL` is set; not yet run on hardware |
+| earlier than macOS 26 | not supported |
 | Zero-copy hardware decode | not available on this driver (it imports `MTLHeap`, not `MTLTexture`), so decode is copy-back |
 | 10-bit HEVC hardware decode | not available |
 | HDR output to an XDR display | implemented but **untested**; read [`HDR.md`](HDR.md) before expecting it |
@@ -123,7 +124,7 @@ someone else needs `com.apple.quarantine` cleared.
 
 ## So should you take it
 
-**Take it** if you are on Apple silicon with macOS 27, you want mpv's renderer without OpenGL, and you
+**Take it** if you are on Apple silicon with macOS 26 or later, you want mpv's renderer without OpenGL, and you
 value a pinned driver and reproducible rendering more than auto-updates and Intel support.
 
 **Do not take it** if you need it to run on other people's Macs without a signing setup, if you need HDR

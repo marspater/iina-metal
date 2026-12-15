@@ -71,6 +71,9 @@ class PluginManager {
       if (!permissionCleared) {
         permissionCleared = await showPermissionsSheet(forPlugin: newPlugin, previousPlugin: plugin)
       }
+      if !permissionCleared {
+        newPlugin.remove()
+      }
       if permissionCleared {
         if let pos = plugin.remove() {
           JavascriptPlugin.plugins.insert(newPlugin, at: pos)

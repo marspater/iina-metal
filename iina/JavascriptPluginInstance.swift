@@ -140,7 +140,8 @@ class JavascriptPluginInstance {
   private func createJSContext() -> JSContext {
     let ctx = JSContext()!
     ctx.name = "\(isGlobal ? "Global" : "Main") — \(plugin.name)"
-    ctx.exceptionHandler = { [unowned self] context, exception in
+    ctx.exceptionHandler = { [weak self] context, exception in
+      guard let self else { return }
       let message = exception?.toString() ?? "Unknown exception"
       let stack = exception?.objectForKeyedSubscript("stack")?.toString() ?? "???"
       Logger.log(

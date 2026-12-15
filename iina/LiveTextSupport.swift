@@ -22,6 +22,8 @@ class LiveTextController: NSObject {
 
   var overlayView: NSView?
   var analysisTask: Task<Void, Never>?
+  /// Size of the frame the current analysis was made from.
+  private var snapshotSize: NSSize = .zero
 
   var isSelected: Bool = false
   var isMenuOpen: Bool = false
@@ -93,7 +95,6 @@ class LiveTextController: NSObject {
 }
 
 
-@available(macOS 13.0, *)
 extension LiveTextController: ImageAnalysisOverlayViewDelegate {
   @discardableResult
   func setupLiveTextOverlay() -> ImageAnalysisOverlayView {
@@ -130,6 +131,7 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
         try Task.checkCancellation()
         liveTextLog("Snapshot for image analysis: \(Int(image.size.width))x\(Int(image.size.height))" +
                     " color-space=\(snapshotColorSpaceName(image))")
+        self.snapshotSize = image.size
         let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init([.text]))
         try Task.checkCancellation()
         liveTextLog("Image analysis results acquired: text=\(analysis.hasResults(for: .text))")
@@ -165,6 +167,19 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
     isHighlighted = false
     liveTextLog("Image analysis invalidated and overlay view removed from video view")
     refreshUI()
+  }
+
+  /// The snapshot is the bare video frame while the overlay covers the whole container, where mpv
+  /// letterboxes the picture, so the frame is mapped to the aspect-fitted area as a unit rect.
+  func contentsRect(for overlayView: ImageAnalysisOverlayView) -> CGRect {
+    let bounds = overlayView.bounds.size
+    guard snapshotSize.width > 0, snapshotSize.height > 0, bounds.width > 0, bounds.height > 0 else {
+      return CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+    let scale = min(bounds.width / snapshotSize.width, bounds.height / snapshotSize.height)
+    let w = snapshotSize.width * scale / bounds.width
+    let h = snapshotSize.height * scale / bounds.height
+    return CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
   }
 
   func overlayView(_ overlayView: ImageAnalysisOverlayView,

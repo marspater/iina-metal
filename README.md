@@ -27,15 +27,15 @@ The pieces that matter:
 
 - **`vo=gpu-next`, `gpu-api=vulkan`, `gpu-context=maclayer`** are set before mpv initialises and
   re-asserted after, so a `vo`, `gpu-api` or `gpu-context` in a user's `mpv.conf` cannot leave the
-  app with nothing to draw into (`iina/MPVController.swift:645-647`, `:678-691`).
+  app with nothing to draw into (`iina/MPVController.swift`).
 - **`maclayer`** is a small mpv video-output context that presents into a `CAMetalLayer` the app
-  hands it as `wid` (`iina/MPVController.swift:705`). The video output observes the layer's size and
+  hands it as `wid` (`iina/MPVController.swift`). The video output observes the layer's size and
   backing scale itself; the app writes neither `drawableSize` nor a display link.
 - **KosmicKrisp** is bundled in the app. `AppDelegate` points the Vulkan loader at the app's own ICD
-  manifest before the first `mpv_create` (`iina/AppDelegate.swift:201`), and
+  manifest before the first `mpv_create` (`iina/AppDelegate.swift`), and
   `IINA_VK_DRIVER_FILES` overrides it, which is how I compare drivers in the same build.
 - **The video layer** is a `CAMetalLayer` at `MTLPixelFormat.bgr10a2Unorm`
-  (`iina/ViewLayer.swift:47`). The app draws nothing and paces nothing; what is left in the layer
+  (`iina/ViewLayer.swift`). The app draws nothing and paces nothing; what is left in the layer
   class is the surface format, the extended-range flag, and snapshots.
 
 The app and the driver agree on a small interface: the layer pointer, `bounds` and `contentsScale`,
@@ -52,9 +52,12 @@ losing the fork's own, and [`docs/FAQ.md`](docs/FAQ.md) answers the questions th
 
 ## Requirements
 
-- macOS 27 or later. The fork's deployment target is 27.0 (`Configs/Fork.xcconfig:6`).
-- An Apple silicon Mac. The fork builds `arm64` only (`Configs/Fork.xcconfig:8-10`).
-- Xcode 27, with the Metal toolchain it ships (`xcrun metal`, `xcrun metallib`).
+- macOS 26 or later. The deployment target is 26.0 (`MACOSX_DEPLOYMENT_TARGET` in
+  `Configs/Fork.xcconfig`), and KosmicKrisp needs 26 or later. The app builds for 26, but the macOS 26 CI job is skipped until
+  `IINA_METAL_DEPS_URL` is set, and nobody has run the app on 26.
+- An Apple silicon Mac. The fork builds `arm64` only (`Configs/Fork.xcconfig`).
+- Xcode 27 to build, with the Metal toolchain it ships (`xcrun metal`, `xcrun metallib`). The code
+  needs the macOS 27 SDK to compile; 27-only APIs are guarded with `#available`.
 - No Homebrew Vulkan, no MoltenVK, no Mesa installation: the driver and loader are in the app.
 
 ## The dependency drop
@@ -97,14 +100,8 @@ needs the drop before anything builds.
 
 ## Building
 
-1. Put the drop in place:
-
-   ```console
-   mkdir -p deps
-   cp -R <drop>/lib deps/lib
-   cp -R <drop>/include deps/include
-   cp -R <drop>/vulkan deps/vulkan
-   ```
+1. Put the drop in place: copy `lib`, `include` and `vulkan` from it into `deps/`. A plain clone,
+   a `git worktree` and per-file symlinks are covered in [`docs/BUILD.md`](docs/BUILD.md), section 3.
 
 2. Build. Debug for working on it, Release for a build to use:
 
@@ -114,15 +111,15 @@ needs the drop before anything builds.
    ```
 
    The product is **IINA Metal**, bundle identifier `io.github.marspater.iina-metal`
-   (`Configs/Fork.xcconfig:1-4`), so it installs alongside IINA instead of over it. Signing is
-   manual and ad-hoc with the hardened runtime on (`Configs/Fork.xcconfig:12-15`): no team, no
+   (`Configs/Fork.xcconfig`), so it installs alongside IINA instead of over it. Signing is
+   manual and ad-hoc with the hardened runtime on (`Configs/Fork.xcconfig`): no team, no
    provisioning profile, nothing to configure. If you copy a build to another Mac, clear
    `com.apple.quarantine` on it first or Gatekeeper will refuse it.
 
    You can also open `iina.xcodeproj` in Xcode and run the `iina` scheme. The build phases pack the
-   plugins (`iina.xcodeproj/project.pbxproj:2231-2252`), copy them into `Contents/Resources/plugins`
-   (`:2191-2209`), and bundle `deps/vulkan` into `Contents/Resources/vulkan` while copying every
-   `deps/lib/*.dylib` into `Contents/Frameworks` and ad-hoc signing each one (`:2210-2230`). Nothing
+   plugins (`iina.xcodeproj/project.pbxproj`), copy them into `Contents/Resources/plugins`
+  , and bundle `deps/vulkan` into `Contents/Resources/vulkan` while copying every
+   `deps/lib/*.dylib` into `Contents/Frameworks` and ad-hoc signing each one. Nothing
    has to be dragged into the project by hand. A build with no `deps/vulkan`, or with a drop that
    carries no manifest, stops in that phase instead of producing an app that cannot draw — see the
    first troubleshooting entry.
@@ -185,7 +182,7 @@ Failed initializing any suitable GPU context!
 ```
 
 This is not a driver fault: the app found no ICD manifest to point the Vulkan loader at, so there
-was no driver to load (`iina/AppDelegate.swift:210-212`). Unset `IINA_VK_DRIVER_FILES`, or point it
+was no driver to load (`selectVulkanDriver` in `iina/AppDelegate.swift`). Unset `IINA_VK_DRIVER_FILES`, or point it
 at a manifest that is really there, and confirm the manifest is inside the app bundle before
 launching it again. A build cannot reach this state through a missing drop any more: it stops in
 *Bundle Metal Deps* instead, as the entry above describes.
@@ -196,9 +193,9 @@ The hardware decoder was asked for in a form this driver cannot accept. KosmicKr
 `MTLHeap` objects, not `MTLTexture` objects, so a zero-copy decoder path has nothing to hand the
 renderer. With `hwdec=videotoolbox` forced, mpv either declines and falls back to software — the mpv
 log then has no `Using hardware decoding (videotoolbox-copy).` line
-(`video/decode/vd_lavc.c:1407` in mpv) — or the renderer cannot map the frame and
+(`video/decode/vd_lavc.c` in mpv, not in this tree) — or the renderer cannot map the frame and
 logs `Mapping hardware decoded surface failed.`
-(`video/out/gpu_next/video.c:789` in mpv).
+(`video/out/gpu_next/video.c` in mpv).
 
 Set *Hardware decoder* to **Auto** or **Auto (Copy)** in Settings → Video. The two values that work
 on this driver are `auto` and `videotoolbox-copy`, and the value to check afterwards is the mpv
@@ -216,18 +213,18 @@ EDR: Supported, max potential 2.0, max current 1.0
 `max current` is the headroom available at the brightness you are at, and `max potential` is what
 the panel can offer at full brightness. A panel reports `max current 1.0` below its top brightness
 steps even when it is XDR-capable, so this line alone does not mean HDR is unavailable
-(`iina/Extensions.swift:909-915`).
+(`formEDRMessage` in `iina/Extensions.swift`).
 
 ```
 HDR video was found but the display does not support EDR mode
 ```
 
-This one does (`iina/VideoView.swift:366-369`): the panel's *potential* headroom is 1.0 or less, so
+This one does (`requestEdrMode` in `iina/VideoView.swift`): the panel's *potential* headroom is 1.0 or less, so
 the app takes the standard-range path, tone-maps the HDR file and moves on. It is the expected
 message on an ordinary sRGB display.
 
 A third line means something else again — `Live headroom is 1.0; dropping to the SDR target`
-(`iina/VideoView.swift:419`). That one is about the live value: the panel can do extended range, but
+(`headroomAllowsHDR` in `iina/VideoView.swift`). That one is about the live value: the panel can do extended range, but
 it is giving this window none right now, which happens at the top brightness steps and while the
 window is covered. HDR comes back at a live headroom above 1.05 on the next file load, preference
 change, window move or when the window becomes visible again. See [`docs/HDR.md`](docs/HDR.md) for the

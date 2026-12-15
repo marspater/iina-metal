@@ -28,7 +28,7 @@ class BufferIndicatorView: TranslucentView {
     self.detailLabel = NSTextField(labelWithString: "")
     detailLabel.isHidden = true
 
-    super.init(liquidGlassCornerRadius: 16, vevCornerRadius: 10, padding: (16, 8))
+    super.init(liquidGlassCornerRadius: 16, vevCornerRadius: 10, padding: (16, 8), isInteractive: false)
 
     let stackView = NSStackView(views: [progressIndicator, progressLabel, detailLabel])
     stackView.translatesAutoresizingMaskIntoConstraints = false

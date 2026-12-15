@@ -668,9 +668,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
     config.userContentController.add(self, name: "iina")
 
     self.webView = WKWebView(frame: .zero, configuration: config)
-    if #available(macOS 13.3, *) {
-      webView.isInspectable = true
-    }
+    webView.isInspectable = true
     webView.navigationDelegate = self
     webView.translatesAutoresizingMaskIntoConstraints = false
     webView.setValue(false, forKey: "drawsBackground")

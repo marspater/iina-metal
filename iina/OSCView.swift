@@ -19,11 +19,7 @@ fileprivate extension LayoutValue {
 
 fileprivate extension NSImage.SymbolConfiguration {
   static let arrowIconConfig = {
-    if #available(macOS 26.0, *) {
-      NSImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-    } else {
-      NSImage.SymbolConfiguration(pointSize: 20, weight: .medium)
-    }
+    NSImage.SymbolConfiguration(pointSize: 20, weight: .bold)
   }()
 }
 

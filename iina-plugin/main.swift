@@ -99,11 +99,7 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   // plugin directory
   
   var pluginDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-  if #available(macOS 13.0, *) {
-    pluginDir.append(component: name)
-  } else {
-    pluginDir.appendPathComponent(name)
-  }
+  pluginDir.append(component: name)
   
   func printErrorAndExit(_ message: String) -> Never {
     print(message)
@@ -166,8 +162,8 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   }
   print("Downloading to \(tmpURL.path)")
   
-  let cmd = "curl -o template.zip \(templateURL) && unzip -oq template.zip -d template"
-  var (process, stdout, stderr) = Process.run(["/bin/bash", "-c", cmd], at: tmpURL)
+  let cmd = "curl -o template.zip \"$1\" && unzip -oq template.zip -d template"
+  var (process, stdout, stderr) = Process.run(["/bin/bash", "-c", cmd, "bash", "\(templateURL)"], at: tmpURL)
   
   guard process.terminationStatus == 0 else {
     let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
@@ -277,8 +273,8 @@ func packPlugin(_ args: ArraySlice<String>) -> Bool {
     }
   }
   
-  let cmd = "zip -ryq \(packagePath) . -x 'node_modules/*' -x '.*'"
-  let (process, stdout, stderr) = Process.run(["/bin/bash", "-c", cmd], at: pluginDir)
+  let (process, stdout, stderr) = Process.run(
+    ["/usr/bin/zip", "-ryq", packagePath, ".", "-x", "node_modules/*", "-x", ".*"], at: pluginDir)
   
   guard process.terminationStatus == 0 else {
     let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"

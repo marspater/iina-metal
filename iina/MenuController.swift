@@ -641,11 +641,7 @@ class MenuController: NSObject, NSMenuDelegate {
           pluginMenu.addItem(.separator())
         }
 
-        if #available(macOS 14.0, *) {
-          pluginMenu.addItem(.sectionHeader(title: instance.plugin.name))
-        } else {
-          pluginMenu.addItem(withTitle: instance.plugin.name, enabled: false)
-        }
+        pluginMenu.addItem(.sectionHeader(title: instance.plugin.name))
 
         for item in menuItems {
           if counter == 5 {
@@ -674,9 +670,7 @@ class MenuController: NSObject, NSMenuDelegate {
 
     if errorList.count > 0 {
       let item = NSMenuItem(title: NSLocalizedString("menu.conflicting_shortcuts", comment: "Conflicting key shortcuts…"), action: nil, keyEquivalent: "")
-      if #available(macOS 14.0, *) {
-        item.badge = NSMenuItemBadge.alerts(count: errorList.count)
-      }
+      item.badge = NSMenuItemBadge.alerts(count: errorList.count)
       pluginMenu.insertItem(item, at: 0)
     }
 

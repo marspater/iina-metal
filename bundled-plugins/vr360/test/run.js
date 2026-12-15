@@ -397,6 +397,7 @@ function sources(dir) {
 }
 
 var FORBIDDEN = [
+  ["a fixed shared-folder path", /\/private\/tmp/],
   ["the CPU reprojection filter", /\bv360\b/],
   ["hardware decoding options", /hwdec/],
   ["a filter chain", /lavfi|\bvf-command\b/],
@@ -413,6 +414,43 @@ sources(PLUGIN).forEach(function (file) {
     );
   });
 });
+
+// Every message the plugin listens for is one the overlay page sends.
+var indexSource = fs.readFileSync(path.join(PLUGIN, "src/index.js"), "utf8");
+var overlaySource = fs.readFileSync(path.join(PLUGIN, "ui/overlay.html"), "utf8");
+var listened = (indexSource.match(/overlay\.onMessage\("(vr360:[a-z]+)"/g) || []).map(function (m) {
+  return m.match(/"(.*)"/)[1];
+});
+listened.forEach(function (name) {
+  check("overlay.html sends " + name, overlaySource.indexOf('postMessage("' + name + '"') >= 0, true);
+});
+
+// The reused player's next file must bring the plugin back after its window closed.
+var vm = require("vm");
+var handlers = {};
+function stub() {
+  var fn = function () { return proxy; };
+  var proxy = new Proxy(fn, {
+    get: function (t, k) { return k === Symbol.toPrimitive ? function () { return 0; } : proxy; },
+    apply: function () { return proxy; },
+  });
+  return proxy;
+}
+var host = stub();
+var iinaStub = new Proxy({}, {
+  get: function (t, k) {
+    if (k === "event") return { on: function (n, cb) { handlers[n] = cb; } };
+    return host;
+  },
+});
+var ctx = { iina: iinaStub, require: function (f) { return require(path.join(PLUGIN, "src", f)); }, setTimeout: function () {}, clearTimeout: function () {} };
+global.iina = iinaStub; // the plugin's modules read the global
+vm.createContext(ctx);
+vm.runInContext(indexSource, ctx);
+handlers["iina.window-will-close"]();
+check("window closed after will-close", ctx.windowClosed, true);
+try { handlers["iina.file-loaded"](); } catch (e) { /* the stub host cannot play a file */ }
+check("file-loaded reopens a closed window", ctx.windowClosed, false);
 
 // ---------------------------------------------------------------------------
 

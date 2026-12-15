@@ -7,49 +7,61 @@ they do upstream.
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.0 | `main.js` |
-| VR360 | `io.github.marspater.vr360` | 1.0.0 | `src/index.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.3 | `main.js` |
+| VR360 | `io.github.marspater.vr360` | 1.0.1 | `src/index.js` |
 
 ## How they get into the app
 
 1. `scripts/pack-plugins.sh` packs every directory under `bundled-plugins/` that contains an
    `Info.json` into `deps/plugins/<identifier>.iinaplgz`. A directory without one — the shared
-   `bundled-plugins/shaders/` collection, for example — is skipped (`scripts/pack-plugins.sh:1-25`).
+   `bundled-plugins/shaders/` collection, for example — is skipped (`scripts/pack-plugins.sh`).
 2. The Xcode build phase **Pack Plugins** runs that script
-   (`iina.xcodeproj/project.pbxproj:2231-2252`), and a separate phase copies the archives into
-   `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj:2191-2209`). Both fail the build
+   (`iina.xcodeproj/project.pbxproj`), and a separate phase copies the archives into
+   `Contents/Resources/plugins` (`iina.xcodeproj/project.pbxproj`). Both fail the build
    rather than warning when the plugin tree or its archive set is missing.
 3. At every launch the app installs the packages it has not installed yet, keyed on the set of bundled
    packages and on a per-plugin record of whether it was installed or removed by the user
-   (`iina/AppDelegate.swift:291-341`). That is what makes a plugin added to a later build install on the
+   (`iina/AppDelegate.swift`). That is what makes a plugin added to a later build install on the
    next launch, while a plugin you removed stays removed.
 
-An installed copy takes precedence over the bundled one, and the bundled `.iinaplgz` is only read when
-the identifier is not already present.
+A bundled plugin with a newer version than the installed copy replaces it (`upgradeDefaultPlugin` in
+`iina/AppDelegate.swift`, versions compared numerically). The new copy is unpacked and loaded first, then the old
+one goes to the Trash; if the final move fails the old copy is moved back, and if that fails too the record
+is cleared so the next launch installs the bundled copy. An installed copy
+that is the same or newer, a symlinked development copy, and a plugin you removed are all left alone,
+and the plugin's enabled state, preferences and data are kept. Only the bundled identifiers are
+upgraded: an upstream default plugin is installed once and never replaced. Installing a package whose
+identifier is already present is refused before anything is unpacked.
 
 ## Upscaler
 
 Photographic and animation prescalers for the GPU renderer, with all their shaders vendored inside
 the plugin and no network access. Permissions: `show-osd`, `file-system`.
 
-**Modes** (Settings → Plugins → Upscaler, `bundled-plugins/upscaler/preferences.html:44-48`):
+**Modes** (Settings → Plugins → Upscaler, `bundled-plugins/upscaler/preferences.html`):
 
 | Mode | Chain |
 |---|---|
-| Live Action | RAVU-Zoom-AR r3 for 720p–1080p, NNEDI3-64 below that, with CfL chroma protection |
+| Live Action | RAVU-Zoom-AR r3 for 720p–1080p, NNEDI3-64 for low-resolution sources, with CfL chroma protection |
 | Animation | ArtCNN C4F16 (Anime4K restore on low-resolution sources) with CfL |
 | Text / screen recording | CAS with CfL |
 | Downscale | SSimDownscaler with CfL |
 | Off | mpv's own scalers |
 
+A source counts as low-resolution when its short side is 576 or less and its long side is 1024 or
+less, so a cropped 720p film such as 1280x534 takes the HD chain. Both prescaler menus also offer
+**NNEDI3 + RAVU-Zoom (higher GPU load)**, an opt-in choice that runs NNEDI3 first where a 2x step does
+not overshoot the window and finishes with RAVU-Zoom. It is not the default and nothing has been
+measured for it yet.
+
 `Only run upscaler when source is smaller than window` is on by default
-(`preferences.html:80`), which is what keeps a 4K file from being upscaled into a 1080p window.
+(`preferences.html`), which is what keeps a 4K file from being upscaled into a 1080p window.
 
 **How it applies shaders.** It appends to mpv's `glsl-shaders` list with `change-list
-glsl-shaders append` and removes only the entries it added itself
-(`bundled-plugins/upscaler/main.js:269-275`), so a user shader or `mpv360.glsl` in the same list is
+glsl-shaders append` and removes only the entries it added itself, deciding by whether a path is in `glsl-shaders` rather than by whether mpv accepted the command
+(`bundled-plugins/upscaler/main.js`, the change-list append and `removeOwnedShaders`), so a user shader or `mpv360.glsl` in the same list is
 left alone. Shader files are resolved through the plugin path token `@plugin/shaders`
-(`main.js:18`, `:64`).
+(`main.js`).
 
 **How to tell it is active.** Three independent readings, and the first one is the one I would trust:
 
@@ -64,13 +76,13 @@ The pass names are the shaders' own (`RAVU-Zoom-AR`, `NNEDI3`, `feature map`, `A
 shader that is registered but absent from `vo-passes` means its size condition was false — RAVU needs
 output/source above 1.0, FSRCNNX above 1.1, ArtCNN above 1.3, NNEDI3 above 1.414. The plugin also
 announces itself on the OSD when the chain changes (`Upscaler: RAVU-Zoom-AR`, `Upscaler: Standby
-(native / 4K)`, `Upscaler: Off (Default mpv Scalers)`, `bundled-plugins/upscaler/main.js:284-293`).
+(native / 4K)`, `Upscaler: Off (Default mpv Scalers)`, `bundled-plugins/upscaler/main.js`).
 
 **Provisional, by the code's own admission.** The two live-action defaults are the candidates a
 measurement was set up to compare — RAVU-Zoom-AR against FSRCNNX for HD, NNEDI3-64 against
-RAVU-Zoom-AR for low resolution (`bundled-plugins/upscaler/planner.js:93-99`) — so the default can
+RAVU-Zoom-AR for low resolution (`bundled-plugins/upscaler/planner.js`, the comment above the live-action chains) — so the default can
 change. No shader is currently excluded for HDR sources, and every mode still owes a check against
-the luminance target (`planner.js:101-102`). **Untested by me:** the HDR luminance behaviour of every
+the luminance target (`planner.js`). **Untested by me:** the HDR luminance behaviour of every
 mode, and how the chains look on anything but the clips I had.
 
 ## VR360
@@ -94,12 +106,12 @@ over-under 180° and side-by-side 360° have no shader value and are reported as
 than approximated.
 
 **How to tell it is active.** The OSD says so on the transition — `VR360 on — …`, `VR360 off`,
-`VR360: nothing to flatten — no video loaded` (`bundled-plugins/vr360/src/index.js:180-212`) — and
+`VR360: nothing to flatten — no video loaded` (`bundled-plugins/vr360/src/index.js`) — and
 `glsl-shaders` gains `mpv360.glsl` while it is on. The sidebar and overlay controls come from the
 plugin's own HTML.
 
 **They know about each other.** The Upscaler detects `mpv360.glsl` in the shader list and steps out
-of the way with `Upscaler: VR bypass (mpv360 active)` (`bundled-plugins/upscaler/main.js:286`),
+of the way with `Upscaler: VR bypass (mpv360 active)` (`bundled-plugins/upscaler/main.js`),
 because upscaling a reprojected frame is not what its measurements were for.
 
 **Untested by me:** the VR side on 360° sources. The 180° side-by-side path is the one that has been

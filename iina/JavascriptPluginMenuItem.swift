@@ -20,7 +20,7 @@ import JavaScriptCore
 }
 
 class JavascriptPluginMenuItem: NSObject, JavascriptPluginMenuItemExportable {
-  unowned var nsMenuItem: NSMenuItem?
+  weak var nsMenuItem: NSMenuItem?
 
   var items: [JavascriptPluginMenuItem] = []
   var title: String {

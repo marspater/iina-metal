@@ -19,10 +19,13 @@ execURL.resolveSymlinksInPath()
 
 let processInfo = ProcessInfo.processInfo
 
-let iinaPath = execURL.deletingLastPathComponent().appendingPathComponent("IINA").path
+// The fork's executable is "IINA Metal" (PRODUCT_NAME); upstream's is "IINA".
+let execDir = execURL.deletingLastPathComponent()
+let iinaPath = ["IINA Metal", "IINA"].map { execDir.appendingPathComponent($0).path }
+  .first { FileManager.default.fileExists(atPath: $0) } ?? execDir.appendingPathComponent("IINA").path
 
 guard FileManager.default.fileExists(atPath: iinaPath) else {
-  print("Cannot find IINA binary. This command line tool only works in IINA.app bundle.")
+  print("Cannot find IINA Metal binary. This command line tool only works in IINA Metal.app bundle.")
   exit(1)
 }
 

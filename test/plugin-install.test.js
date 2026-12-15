@@ -44,7 +44,7 @@ check("the install block looks only at plugin packages", /hasSuffix\("\.iinaplgz
 // survive whatever replaces the once-per-machine marker.
 check(
   "an already installed plugin is skipped",
-  /JavascriptPlugin\.plugins\.contains\(where: \{ \$0\.identifier == plugin\.identifier \}\)/.test(install),
+  /JavascriptPlugin\.plugins\.first\(where: \{ \$0\.identifier == identifier \}\)/.test(install),
   true
 );
 
@@ -132,5 +132,56 @@ check(
   "red on metal: the phase prints \"Default plugins not found\" and carries on. Owner: E2, same class " +
     "as the ICD manifest copy"
 );
+
+// ---------------------------------------------------------------------------
+// Unpacking: the package path is an argument, and unzip stays quiet
+// ---------------------------------------------------------------------------
+
+const create = src.functionBody(javascriptPlugin, "static func create(fromPackageURL") || "";
+check("the package path reaches the shell as an argument", /\["\/bin\/sh", "-c", cmd, "sh", url\.path\]/.test(create), true);
+check("the script does not interpolate the package path", /url\.path/.test(create.split("let cmd")[1].split("].joined")[0]), false);
+check("unzip prints nothing per file", /"unzip -q /.test(create), true);
+const git = src.functionBody(javascriptPlugin, "static func create(fromGitURL") || "";
+check("the download URL reaches the shell as an argument", /"sh", githubMasterURL\]/.test(git) && /unzip -q /.test(git), true);
+
+// Execute the same script shape outside the app: a quote in the folder name, and 2,000 files.
+{
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { spawnSync } = require("child_process");
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "plgz-"));
+  const dir = path.join(base, "a'b; touch pwned; '");
+  fs.mkdirSync(path.join(dir, "pkg"), { recursive: true });
+  for (let i = 0; i < 2000; i++) fs.writeFileSync(path.join(dir, "pkg", "file-" + "x".repeat(40) + i + ".js"), "");
+  const zip = path.join(dir, "x.iinaplgz");
+  spawnSync("/usr/bin/zip", ["-rq", zip, "."], { cwd: path.join(dir, "pkg") });
+  const root = path.join(base, "plugins");
+  fs.mkdirSync(root);
+  const script = 'cp "$1" t.zip && mkdir t t1 && unzip -q t.zip -d t1 && mv t1/* t/';
+  const r = spawnSync("/bin/sh", ["-c", script, "sh", zip], { cwd: root, timeout: 30000 });
+  check("a package in a folder with quotes and shell characters installs", r.status, 0, String(r.stderr));
+  check("2,000 files unpack", fs.existsSync(path.join(root, "t", "file-" + "x".repeat(40) + "1999.js")), true);
+  check("the shell characters were not run", fs.existsSync(path.join(root, "pwned")) || fs.existsSync(path.join(dir, "pwned")), false);
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
+// The command-line tool packs with an argument array, so a space or quote in a path is harmless.
+const cli = src.read("iina-plugin/main.swift") || "";
+check("pack runs zip without a shell", /\["\/usr\/bin\/zip", "-ryq", packagePath/.test(cli), true);
+check("--url reaches its shell as an argument", /"bash", "\\\(templateURL\)"\]/.test(cli), true);
+
+// An external URL with a repeated query key must not trap.
+check("a repeated query key is merged, not trapped on", /queries\.map \{[^}]*\}, uniquingKeysWith/.test(appDelegate), true);
+
+// A fixed bundled plugin reaches an existing install.
+check("the signature carries the bundled versions", /version \?\? ""/.test(install), true);
+check("an older installed copy is replaced, compared numerically", /compare\(version, options: \.numeric\) == \.orderedAscending/.test(appDelegate), true);
+check("the old copy goes to the Trash", /trashItem\(at: installed\.root/.test(appDelegate), true);
+check("a development symlink is never replaced", /guard !installed\.isExternal,/.test(appDelegate) && !/destinationOfSymbolicLink/.test(appDelegate), true);
+check("a failed restore from the Trash clears the installed marker", /Cannot restore[\s\S]*removeObject\(forKey: JavascriptPlugin\.installedDefaultPluginKey/.test(appDelegate), true);
+check("a failed move cleans up the temp folder", /guard plugin\.normalizePath\(\) else \{\s*plugin\.remove\(\)/.test(install), true);
+check("cancelling an update removes the unpacked copy", /!permissionCleared \{\s*newPlugin\.remove\(\)/.test(pluginManager), true);
+check("the plugin path test is the shared folder check", /isInsideFolder\(url, root: root\)/.test(javascriptPlugin), true);
 
 finish("PLUGIN INSTALL CHECKS");

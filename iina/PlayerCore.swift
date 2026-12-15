@@ -200,7 +200,9 @@ class PlayerCore: NSObject {
     case ticketExpired
   }
 
-  private var backgroundTaskInUse = false
+  /// Number of background tasks not yet finished; tasks for consecutive files can overlap. Main thread only.
+  private var backgroundTaskCount = 0
+  private var backgroundTaskInUse: Bool { backgroundTaskCount > 0 }
 
   var initialWindow: InitialWindowController!
 
@@ -550,15 +552,6 @@ class PlayerCore: NSObject {
       mpv.setFlag(MPVOption.PlaybackControl.pause, true, level: .verbose)
     }
 
-#if USE_ICC_PROFILE_AUTO // See VideoView.setICCProfile.
-    // If this mpv core is being reused icc-profile-auto may have been left set to true. This option
-    // MUST be reset to false to avoid a crash that occurs if the mpv OSD is being used. Another way
-    // to fix this would be to add this option to the mpv reset-on-next-file option. However the
-    // user might override IINA and set that option themselves and not include icc-profile-auto.
-    // Better to directly reset icc-profile-auto. See issue #5727 for details.
-    mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
-#endif
-
     // Delay force-window until an actual file load to avoid Xcode-launched app startup hanging
     // while mpv tries to create a VO before IINA has entered its normal media-open path.
     mpv.setString(MPVOption.Window.forceWindow, "yes", level: .verbose)
@@ -762,7 +755,7 @@ class PlayerCore: NSObject {
     log("Switch to mini player, automatically=\(automatically)")
     // The video view is in the PiP window's content view while PiP is up, so moving it into the mini
     // player here would leave the PiP panel on screen with nothing in it.
-    guard mainWindow.pipStatus != .inPIP else {
+    guard mainWindow.pipStatus == .notInPIP else {
       Logger.log("Not switching to mini player while in PiP", level: .verbose, subsystem: subsystem)
       return
     }
@@ -778,6 +771,8 @@ class PlayerCore: NSObject {
     if mainWindow.fsState.isFullscreen, Preference.bool(for: .useLegacyFullScreen) {
       mainWindow.toggleWindowFullScreen()
     }
+    // The video view is about to move; release it if a full screen animation is holding it.
+    mainWindow.releaseVideoAfterFullScreenAnimation()
     // hide main window
     mainWindow.window?.orderOut(self)
 
@@ -2098,7 +2093,7 @@ class PlayerCore: NSObject {
     $backgroundQueueTicket.withLock { $0 += 1 }
     let shouldAutoLoadFiles = info.shouldAutoLoadFiles
     let currentTicket = backgroundQueueTicket
-    backgroundTaskInUse = true
+    backgroundTaskCount += 1
     backgroundQueue.async { [self] in
       do {
         // add files in same folder
@@ -2129,7 +2124,7 @@ class PlayerCore: NSObject {
       }
       // This code must be queued to the main thread to avoid thread data races.
       DispatchQueue.main.async { [self] in
-        backgroundTaskInUse = false
+        backgroundTaskCount -= 1
         log("Background task has stopped")
         // If the player is stopping then that process has been waiting for this background task to
         // finish. Call stop again to continue with the process of stopping this player. Stop must
@@ -2929,13 +2924,17 @@ class PlayerCore: NSObject {
         log("Found thumbnail cache")
         thumbnailQueue.async {
           if let thumbnails = ThumbnailCache.read(forName: cacheName) {
-            self.info.thumbnails = thumbnails
-            self.info.thumbnailsReady = true
-            self.info.thumbnailsProgress = 1
-            self.refreshTouchBarSlider()
-            // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now
-            // available.
-            DispatchQueue.main.async { NowPlayingInfoManager.shared.updateInfo() }
+            DispatchQueue.main.async {
+              // The file may have changed while the cache was being read.
+              guard self.info.mpvMd5 == cacheName else { return }
+              self.info.thumbnails = thumbnails
+              self.info.thumbnailsReady = true
+              self.info.thumbnailsProgress = 1
+              self.refreshTouchBarSlider()
+              // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now
+              // available.
+              NowPlayingInfoManager.shared.updateInfo()
+            }
           } else {
             self.log("Cannot read thumbnail from cache", level: .error)
           }
@@ -3240,8 +3239,9 @@ extension PlayerCore: FFmpegControllerDelegate {
       // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now available.
       DispatchQueue.main.async { NowPlayingInfoManager.shared.updateInfo() }
       if let cacheName = info.mpvMd5 {
+        let url = info.currentURL
         backgroundQueue.async {
-          ThumbnailCache.write(self.info.thumbnails, forName: cacheName, forVideo: self.info.currentURL)
+          ThumbnailCache.write(thumbnails, forName: cacheName, forVideo: url)
         }
       }
       events.emit(.thumbnailsReady)

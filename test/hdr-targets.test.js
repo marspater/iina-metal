@@ -59,7 +59,7 @@ function isHDR(gamma, primaries) {
 // ---------------------------------------------------------------------------
 
 const hdrArm = src.functionBody(video, "func requestEdrMode()") || "";
-const sdrArm = src.functionBody(video, "private func setToneMappingForSDR()") || "";
+const sdrArm = src.functionBody(video, "private func setToneMappingForSDR(") || "";
 
 const hdrPrim = (hdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
 const hdrHint = /targetColorspaceHint,\s*true/.test(hdrArm);
@@ -177,7 +177,7 @@ check(
 );
 check(
   "HDR off takes the SDR arm, the one that resets the target",
-  /setToneMappingForSDR\(\)/.test(decision),
+  /setToneMappingForSDR\(/.test(decision),
   true,
   "the reset of target-colorspace-hint, target-trc and target-prim lives in setToneMappingForSDR()"
 );
@@ -224,6 +224,57 @@ check(
   /Preference\.bool\(for:\s*\.enableHdrSupport\)/.test(sidebar),
   true,
   "the switch state has to come from the key the observation runs on, or it shows the cache"
+);
+
+// Source-text checks: nothing here can be executed without the app.
+const mpvCtl = src.read("iina/MPVController.swift") || "";
+const layer = src.read("iina/ViewLayer.swift") || "";
+const headroom = src.functionBody(video, "private func headroomAllowsHDR(on screen: NSScreen)") || "";
+const paramsChanged = src.functionBody(video, "private func screenParametersChanged()") || "";
+const propertyChange = src.functionBody(mpvCtl, "private func handlePropertyChange(") || "";
+const asyncAt = propertyChange.lastIndexOf("DispatchQueue.main.async");
+
+check(
+  "glsl-shaders is observed with MPV_FORMAT_NONE",
+  /MPVOption\.GPURendererOptions\.glslShaders:\s*MPV_FORMAT_NONE/.test(mpvCtl),
+  true,
+  "a string list observed as a double never changes, so the upscaler is not told about shader changes"
+);
+check(
+  "the property value is read before the hop to the main queue",
+  asyncAt > 0 && !/property\.data/.test(propertyChange.slice(asyncAt)),
+  true,
+  "mpv frees the event data when the next event is read"
+);
+check(
+  "the Live Text snapshot is taken under the uninit read lock",
+  /isUninited\.withReadLock/.test(layer) && /rawScreenshot\(\)/.test(layer),
+  true,
+  "uninit() destroys the mpv handle under the write lock"
+);
+check(
+  "a display without EDR never takes the HDR arm",
+  /maximumPotentialExtendedDynamicRangeColorComponentValue\s*>\s*1\.0\s*else\s*\{\s*return false/.test(headroom),
+  true,
+  "otherwise the decision re-runs and rewrites the options on every screen notification"
+);
+check(
+  "the SDR arm keeps the user's target peak for an HDR file only",
+  [/enableToneMappingTargetPeakOverride/.test(sdrArm), /keepTargetPeak/.test(sdrArm)],
+  [true, true],
+  "HDR.md promises a fixed peak on a panel without EDR; an SDR file gets auto, as before"
+);
+check(
+  "a peak move re-applies the HDR tone mapping",
+  /displayPeakLuminance\(\)/.test(paramsChanged) && /setToneMappingForHDR\(\)/.test(paramsChanged),
+  true,
+  "C2 'Peak value': target-peak follows the live headroom"
+);
+check(
+  "no dead resume threshold remains",
+  /headroomResumeThreshold/.test(video),
+  false,
+  "the 1.05 branch was unreachable and C2 no longer describes it"
 );
 
 finish("HDR TARGET CHECKS");

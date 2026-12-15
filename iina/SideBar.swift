@@ -173,16 +173,11 @@ class SidebarViewController: NSViewController {
     closeSidebarBtn.widthAnchor.constraint(equalTo: closeSidebarBtn.heightAnchor).isActive = true
     closeSidebarBtnSizeConstraint = closeSidebarBtn.widthAnchor.constraint(equalToConstant: 28)
     closeSidebarBtnSizeConstraint.isActive = true
-    if #available(macOS 26.0, *) {
-      if #available(macOS 27.0, *) {
-        closeSidebarBtn.bezelStyle = .glass
-        closeSidebarBtn.borderShape = .circle
-      } else {
-        closeSidebarBtn.bezelStyle = .circular
-      }
+    if #available(macOS 27.0, *) {
+      closeSidebarBtn.bezelStyle = .glass
+      closeSidebarBtn.borderShape = .circle
     } else {
-      closeSidebarBtn.bezelStyle = .accessoryBar
-      closeSidebarBtn.controlSize = .large
+      closeSidebarBtn.bezelStyle = .circular
     }
 
     setupTabs()
@@ -315,11 +310,11 @@ class SidebarViewController: NSViewController {
   func updateTabButtonSize() {
     // on macOS 26, window corner radius will be larger with a regular toolbar.
     // should use the normal (non-compact) height if the sidebar is on the leading side.
-    let largeLeadingHeight = if #available(macOS 26.0, *) { isLeading } else { false }
+    let largeLeadingHeight = isLeading
     let height: CGFloat = (isCompact && !largeLeadingHeight) ? 48 : 52
     tabButtonsHeightConstraint.constant = height
 
-    if #available(macOS 26.0, *), !isCompact {
+    if !isCompact {
       tabButtonsSegmentControl.controlSize = .extraLarge
     } else {
       tabButtonsSegmentControl.controlSize = .large

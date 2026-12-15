@@ -15,20 +15,19 @@ class TranslucentView: NSView {
   private var liquidGlassCornerRadius: CGFloat
   private var vevCornerRadius: CGFloat
   private var padding: (CGFloat, CGFloat)
+  private let isInteractive: Bool
   var content: NSView?
   var container: NSView?
   var style: Style
   private var appliedStyle: Style?
 
-  init(liquidGlassCornerRadius: CGFloat = 16, vevCornerRadius: CGFloat = 8, padding: (CGFloat, CGFloat)) {
+  init(liquidGlassCornerRadius: CGFloat = 16, vevCornerRadius: CGFloat = 8, padding: (CGFloat, CGFloat),
+       isInteractive: Bool = true) {
     self.liquidGlassCornerRadius = liquidGlassCornerRadius
     self.vevCornerRadius = vevCornerRadius
     self.padding = padding
-    self.style = if #available(macOS 26, *) {
-      .liquidGlass
-    } else {
-      .visualEffect
-    }
+    self.isInteractive = isInteractive
+    self.style = .liquidGlass
     super.init(frame: .zero)
 
     self.translatesAutoresizingMaskIntoConstraints = false
@@ -69,19 +68,15 @@ class TranslucentView: NSView {
 
     switch newStyle {
     case .liquidGlass:
-      if #available(macOS 26.0, *) {
-        let view = NSGlassEffectView()
-        view.cornerRadius = liquidGlassCornerRadius
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.contentView = wrapper
-        if #available(macOS 27.0, *) {
-          view.effectIsInteractive = true
-        }
-        applyGlassTint(to: view)
-        container = view
-      } else {
-        fatalError()
+      let view = NSGlassEffectView()
+      view.cornerRadius = liquidGlassCornerRadius
+      view.translatesAutoresizingMaskIntoConstraints = false
+      view.contentView = wrapper
+      if #available(macOS 27.0, *) {
+        view.effectIsInteractive = isInteractive
       }
+      applyGlassTint(to: view)
+      container = view
     case .visualEffect:
       let view = NSVisualEffectView()
       view.clipsToBounds = true
@@ -116,7 +111,7 @@ class TranslucentView: NSView {
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    if #available(macOS 26.0, *), let view = container as? NSGlassEffectView {
+    if let view = container as? NSGlassEffectView {
       applyGlassTint(to: view)
     }
   }
@@ -126,12 +121,8 @@ class TranslucentView: NSView {
     vevCornerRadius = vev
     switch appliedStyle {
     case .liquidGlass:
-      if #available(macOS 26.0, *) {
-        let view = container as! NSGlassEffectView
-        view.cornerRadius = liquidGlassCornerRadius
-      } else {
-        fatalError()
-      }
+      let view = container as! NSGlassEffectView
+      view.cornerRadius = liquidGlassCornerRadius
     case .visualEffect:
       let view = container as! NSVisualEffectView
       view.layer?.cornerRadius = vevCornerRadius

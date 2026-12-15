@@ -19,7 +19,7 @@ function start() {
   if (!ENABLED || started) return;
   started = true;
   try {
-    mpv.set("log-file", "/private/tmp/vr360-mpv.log");
+    mpv.set("log-file", iina.utils.resolvePath("@tmp/vr360-mpv.log"));
   } catch (e) {
     // Nothing else to try; the print-text lines will simply go nowhere.
   }

@@ -13,17 +13,17 @@ its numbers will differ.
 
 ## What counts as HDR
 
-`VideoView.isHDRVideo()` (`iina/VideoView.swift:338`) reads mpv's `video-params/gamma` and
+`VideoView.isHDRVideo()` reads mpv's `video-params/gamma` and
 `video-params/primaries`:
 
 | Transfer function | Primaries | Treated as |
 |---|---|---|
-| `pq` or `hlg` | `bt.2020` or `display-p3` | HDR (`iina/VideoView.swift:348-353`) |
-| `pq` or `hlg` | `bt.709` | standard range (`iina/VideoView.swift:354-356`) |
-| `pq` or `hlg` | anything else | standard range, `Unsupported color space: …` logged as a warning (`:357-359`) |
+| `pq` or `hlg` | `bt.2020` or `display-p3` | HDR |
+| `pq` or `hlg` | `bt.709` | standard range |
+| `pq` or `hlg` | anything else | standard range, `Unsupported color space: …` logged as a warning |
 | anything else | anything | standard range |
 
-`video-params/sig-peak` is read and logged (`:344`) but does not change the decision.
+`video-params/sig-peak` is read and logged in `isHDRVideo()` but does not change the decision.
 
 Dolby Vision has no separate path. A profile 5 or 8 file presents as `bt.2020/pq` and is treated as
 ordinary PQ video; profile 8.4 presents as PQ too, because mpv reads it through its Dolby Vision
@@ -33,13 +33,12 @@ which of the two is right is a visual call against QuickTime that has not been m
 
 ## What I ask the video output for
 
-`requestEdrMode()` (`iina/VideoView.swift:363`) sets these, and `setToneMappingForHDR()`
-(`:546`) sets the peak:
+`requestEdrMode()` sets these, and `setToneMappingForHDR()` sets the peak:
 
 | Content | `target-colorspace-hint` | `target-trc` | `target-prim` | `target-peak` |
 |---|---|---|---|---|
-| SDR | off, with `target-trc`/`target-prim` back to `auto` (`:585-589`) | `auto` | `auto` | `auto` |
-| HDR10 (PQ, BT.2020) | on (`:387`) | `pq` (`:389`) | `bt.2020` (`:388`) | display peak, below |
+| SDR | off, with `target-trc`/`target-prim` back to `auto` (`setToneMappingForSDR()`) | `auto` | `auto` | `auto` |
+| HDR10 (PQ, BT.2020) | on | `pq` | `bt.2020` | display peak, below |
 | HLG | on | `hlg` | `bt.2020` | display peak |
 | Dolby Vision profile 5 / 8 | on | `pq` | `bt.2020` | display peak |
 
@@ -58,15 +57,15 @@ the negotiated swapchain win over the file.
 read before any conversion — and a HLG-tagged layer is shown in that curve. Conforming it to PQ on the
 way out would add a second transfer pair and move content QuickTime renders on the HLG curve onto the
 PQ one. `hdrTransfer()` reads `video-out-params/gamma` for this rather than `video-params`, because a
-filter can change the transfer and only the output parameters show it (`:440-444`).
+filter can change the transfer and only the output parameters show it.
 
 ## Peak luminance
 
-`displayPeakLuminance()` (`iina/VideoView.swift:515`) multiplies a headroom by 500 nits, the reference
-white an extended range value of 1.0 stands for on Apple's built-in panels (`:537`). It prefers the
+`displayPeakLuminance()` multiplies a headroom by 500 nits, the reference
+white an extended range value of 1.0 stands for on Apple's built-in panels (`referenceWhiteLuminance`). It prefers the
 **live** headroom while it is above 1.0 and falls back to the potential one, and it adopts a new peak
 only when it moves more than 100 nits, so a brightness ramp does not make the tone-mapping target
-wobble (`:515-531`, hysteresis at `:534`). A `target-peak` set in Settings replaces the calculation
+wobble (`displayPeakHysteresis`). A `target-peak` set in Settings replaces the calculation
 entirely.
 
 That the peak is the panel's peak and not the headroom over graphics white was settled by measurement,
@@ -87,8 +86,8 @@ quarter darker than QuickTime.
 ## Why the layer's tag comes from the swapchain
 
 The app does not write the layer's colour space or its extended-range flag any more: `requestEdrMode()`
-only tells mpv what the display can show (`iina/VideoView.swift:376-389`), and the comment on the ICC
-path says so explicitly (`:286-295`). The driver tags the layer on every swapchain configure, mapping
+only tells mpv what the display can show, and the comment on `setICCProfile()`
+says so explicitly. The driver tags the layer on every swapchain configure, mapping
 the negotiated `VkColorSpaceKHR` to a `CGColorSpace` — HDR10 ST2084 to `kCGColorSpaceITUR_2100_PQ`,
 HDR10 HLG to `kCGColorSpaceITUR_2100_HLG` (Mesa `src/vulkan/wsi/wsi_common_metal_layer.m:106`,
 `:110`) — and writes it into the layer at `:176`. So the tag a presented frame carries describes the
@@ -98,7 +97,7 @@ swapchain the video output negotiated, and `target-colorspace-hint` is the app's
 
 The driver sets `wantsExtendedDynamicRangeContent` as `wants_edr && vk_format_is_float(format)`
 (`wsi_common_metal_layer.m:177`). The swapchain format on this path is `bgr10a2Unorm`
-(`iina/ViewLayer.swift:47`), not a floating-point format, so the flag comes out **off** for a PQ or HLG
+(`ViewLayer`), not a floating-point format, so the flag comes out **off** for a PQ or HLG
 layer. Measured, on the same file and options, with MoltenVK alongside as the control:
 
 | | KosmicKrisp 26.3.2 | MoltenVK 1.4.2 |
@@ -110,13 +109,13 @@ layer. Measured, on the same file and options, with MoltenVK alongside as the co
 
 Same format, same colour space, one driver applies an extra condition the other does not. `ViewLayer`
 therefore derives the flag from the colour space in both of its setters
-(`iina/ViewLayer.swift:133-159`) rather than trusting the driver, and the events that forced the
+(`ViewLayer`'s `colorspace` and `wantsExtendedDynamicRangeContent` setters) rather than trusting the driver, and the events that forced the
 decision were measured ones: the driver rewrites the format, colour space and flag on every resize, so
 a flag set once does not survive one; and after an HDR file is followed by an SDR one the driver leaves
 zero-nit extended-range metadata on the layer, so an SDR file must not inherit the previous file's peak.
 The colour spaces that count as extended range are `itur_2100_PQ`, `itur_2100_HLG`, `displayP3_PQ` and
-`displayP3_HLG` (`:118-123`), with a reentrancy guard so the result does not depend on the order the
-driver writes them (`:149`).
+`displayP3_HLG` (`extendedDynamicRangeColorSpaces`), with a reentrancy guard so the result does not depend on the order the
+driver writes them.
 
 What the missing flag costs on this panel is less than the plan feared: the same paused frame captured
 from the screen on each driver gives 0.296 / 0.479 / 0.680 / 0.807 / 0.982 on KosmicKrisp against
@@ -127,7 +126,7 @@ the `layer-state:` line and the human check.
 
 ## Reading the layer state
 
-Every colour change writes one line, only when the values differ (`iina/ViewLayer.swift:165-173`):
+Every colour change writes one line, only when the values differ (`ViewLayer`):
 
 ```
 layer-state: pixel-format=94 color-space=kCGColorSpaceITUR_2100_PQ edr-flag=true edr-metadata=set
@@ -140,8 +139,8 @@ rows it runs against the app, and mpv's own layer log for the standalone rows.
 
 Two practical traps, both measured: the flag lands after the first frame, sometimes a second or two
 later, so anything reading the layer state has to wait rather than sample once — the code allows 1.5 s
-for the headroom grant (`iina/VideoView.swift:456`); and macOS gives no headroom to a window it is not
-showing, so a covered or hidden window reads live headroom 1.0 whatever the panel can do (`:413-415`).
+for the headroom grant (`headroomGrantDelay`); and macOS gives no headroom to a window it is not
+showing, so a covered or hidden window reads live headroom 1.0 whatever the panel can do (`headroomAllowsHDR()`).
 
 ## The standard-range fallback, and when it fires
 
@@ -149,34 +148,32 @@ Three things can end on the SDR target, and the second one is the live headroom:
 
 1. **Potential headroom.** `maximumPotentialExtendedDynamicRangeColorComponentValue` at or below 1.0
    means the panel cannot do EDR at all; `requestEdrMode()` returns `false` and logs
-   `HDR video was found but the display does not support EDR mode` (`iina/VideoView.swift:366-369`).
-2. **Live headroom.** `headroomAllowsHDR()` (`:400-433`) reads
+   `HDR video was found but the display does not support EDR mode` (`requestEdrMode()`).
+2. **Live headroom.** `headroomAllowsHDR()` reads
    `maximumExtendedDynamicRangeColorComponentValue`. While HDR is engaged, a live value of 1.0 means no
    headroom right now: the decision drops to the SDR target with `Live headroom is 1.0; dropping to the
-   SDR target` (`:419`) and remembers that it was suspended. It comes back only at a live headroom above
-   1.05 (`:428`, threshold at `:452`) and only on an explicit trigger — a file load, a preference
-   change, a window move or the window becoming visible — so a display sitting on the threshold cannot
-   flap.
-3. **The user switched HDR off** for the window. `requestEdrMode()` returns `nil`
-   (`iina/VideoView.swift:371`).
+   SDR target` and remembers that it was suspended. It comes back only on an explicit trigger — a file
+   load, a preference change, a window move or the window becoming visible — which clears the
+   suspension and engages HDR at whatever headroom is live; if the live value is still 1.0 the check
+   1.5 s later drops it again. There is no resume threshold: live headroom reads 1.0 while nothing
+   asks for extended range, so no value could be waited for.
+3. **The user switched HDR off** for the window. The decision takes the SDR path, which returns the
+   target to `auto` and clears the HDR target a previous file left. The sidebar switch still reports
+   HDR as available, because it is computed from the file and the potential headroom alone.
 
-The three-valued return is deliberate, and the consequence of `nil` is the opposite of "unavailable":
-`edrAvailable = edrEnabled != false` (`:327`), so `nil` tells the window HDR is **available but not in
-use**, and only `false` reports it unavailable.
-
-They do not do the same thing to tone mapping either, because the branch is on whether the file is HDR
-(`:317`), not on the EDR outcome:
+The outcomes differ in tone mapping:
 
 | Outcome | Tone mapping | Layer tag | `hdrAvailable` |
 |---|---|---|---|
-| HDR file, HDR on, headroom | `setToneMappingForHDR()` (`:319`, function at `:546`) | PQ or HLG | true |
-| HDR file, HDR switched off | `setToneMappingForHDR()` (`:319`) — the HDR target stays set | the swapchain is not asked for extended range, and the ICC path runs instead (`:286-295`) | true (`nil`) |
-| HDR file, no live headroom, or panel without EDR | `setToneMappingForSDR()` (`:325`, function at `:585`) | none, `target-colorspace-hint` back to `off` | false |
-| Not a HDR file | `setToneMappingForSDR()` (`:325`) | none | false |
+| HDR file, HDR on, headroom | `setToneMappingForHDR()` (`applyEdrDecision()`) | PQ or HLG | true |
+| HDR file, HDR switched off | `setToneMappingForSDR()` | none, `target-colorspace-hint` back to `off`, and the ICC path runs | true |
+| HDR file, panel can show EDR but has no live headroom | `setToneMappingForSDR()` (`applyEdrDecision()`) | none, `target-colorspace-hint` back to `off` | true |
+| HDR file, panel without EDR | `setToneMappingForSDR()` (`applyEdrDecision()`) | none, `target-colorspace-hint` back to `off` | false |
+| Not a HDR file | `setToneMappingForSDR()` (`applyEdrDecision()`) | none | false |
 
 `setToneMappingForSDR()` returns `target-colorspace-hint`, `target-trc` and `target-prim` to `auto` and
 `target-peak`, `tone-mapping` and `tone-mapping-param` to `auto`/`default`, or to mpv's defaults when
-tone mapping is off (`:585-600`).
+tone mapping is off. An HDR file that ends here keeps a target peak the user fixed; an SDR file gets `auto`.
 
 ### What the fallback costs on this panel
 
@@ -197,7 +194,8 @@ capture is written — so whether the picture is crushed at 100% brightness is a
 check, not for this measurement.
 
 One consequence worth knowing: the same reading drives `target-peak`, so the tone-mapping peak follows
-the live headroom and is 1000 nits at 50% brightness and about 834 nits at 100% on this panel.
+the live headroom and is 1000 nits at 50% brightness and about 834 nits at 100% on this panel. While
+HDR is engaged, a screen notification re-applies the peak once it has moved more than 100 nits.
 
 ## What a user can expect
 

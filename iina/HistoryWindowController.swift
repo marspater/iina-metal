@@ -47,10 +47,8 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     .fileLocation: {
       if $0.url.isFileURL {
         $0.url.deletingLastPathComponent().path
-      } else if #available(macOS 13, *) {
-        $0.url.host(percentEncoded: false) ?? "-"
       } else {
-        $0.url.host ?? "-"
+        $0.url.host(percentEncoded: false) ?? "-"
       }
     }
   ]
@@ -713,13 +711,7 @@ extension HistoryWindowController: NSToolbarDelegate {
   }
 
   func makeSearchMenu() -> NSMenu {
-    let searchIn: NSMenuItem
-    if #available(macOS 14, *) {
-      searchIn = NSMenuItem.sectionHeader(title: NSLocalizedString("history_window.search.search_in", comment: "Search in"))
-    } else {
-      searchIn = NSMenuItem(title: NSLocalizedString("history_window.search.search_in", comment: "Search in"), action: nil, keyEquivalent: "")
-      searchIn.isEnabled = false
-    }
+    let searchIn = NSMenuItem.sectionHeader(title: NSLocalizedString("history_window.search.search_in", comment: "Search in"))
 
     let filenameItem = NSMenuItem(title: NSLocalizedString("history_window.search.filename", comment: "Filename"), action: #selector(searchInOption(_:)), keyEquivalent: "")
     filenameItem.tag = MenuItemTagSearchFilename
@@ -731,10 +723,6 @@ extension HistoryWindowController: NSToolbarDelegate {
 
     (searchOption == .filename ? filenameItem : fullPathItem).state = .on
 
-    if #unavailable(macOS 14) {
-      [filenameItem, fullPathItem].forEach { $0.indentationLevel = 1 }
-    }
-
     // Managed by AppKit; placeholders
     let noRecents = NSMenuItem(title: NSLocalizedString("history_window.search.no_recents", comment: "No Recent Searches"), action: nil, keyEquivalent: "")
     noRecents.tag = NSSearchField.noRecentsMenuItemTag
@@ -744,9 +732,6 @@ extension HistoryWindowController: NSToolbarDelegate {
     recentsTitle.isEnabled = false
     let recentItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     recentItem.tag = NSSearchField.recentsMenuItemTag
-    if #unavailable(macOS 14) {
-      recentItem.indentationLevel = 1
-    }
     let clear = NSMenuItem(title: NSLocalizedString("history_window.search.clear_recents", comment: "Clear Recents"), action: nil, keyEquivalent: "")
     clear.tag = NSSearchField.clearRecentsMenuItemTag
     clear.image = .sf("trash")

@@ -10,12 +10,7 @@ import Cocoa
 
 /// Whether the settings window uses the layout that arrived with macOS 26 (search field closer to
 /// the title bar, tighter sidebar list). Every newer release keeps it.
-fileprivate let usesModernSettingsLayout: Bool = {
-  if #available(macOS 26.0, *) {
-    return true
-  }
-  return false
-}()
+fileprivate let usesModernSettingsLayout = true
 
 fileprivate extension NSView {
   var allSubviews: [NSView] {
@@ -288,14 +283,14 @@ class SettingsWindow: CommonWindow {
       context.timingFunction = CAMediaTimingFunction(name: .linear)
       sectionIndicatorTopConstraint?.animator().constant = CGFloat(8 + 22 * titleIndex)
       sectionNameStackView.arrangedSubviews.forEach {
-        if let view = $0 as? NSTextField {
-          view.animator().textColor = view.stringValue == firstVisibleTitle ? .labelColor : .secondaryLabelColor
+        if let view = $0 as? NSButton {
+          view.animator().contentTintColor = view.title == firstVisibleTitle ? .labelColor : .secondaryLabelColor
         }
       }
     }, completionHandler: {
       sectionNameStackView.arrangedSubviews.forEach {
-        if let view = $0 as? NSTextField {
-          let isActive = view.stringValue == firstVisibleTitle
+        if let view = $0 as? NSButton {
+          let isActive = view.title == firstVisibleTitle
           view.font = .systemFont(ofSize: isActive ? NSFont.smallSystemFontSize + 1 : NSFont.smallSystemFontSize,
                                   weight: isActive ? .bold : .regular)
         }
@@ -797,14 +792,7 @@ extension SettingsWindow: NSTableViewDataSource, NSTableViewDelegate {
     let imageView = NSImageView(image: page.image)
     imageView.translatesAutoresizingMaskIntoConstraints = false
     imageView.size(width: 24, height: 24)
-    if #unavailable(macOS 14) {
-      imageView.imageScaling = .scaleProportionallyUpOrDown
-    }
-    if #available(macOS 26, *) {
-      imageView.contentTintColor = .textColor
-    } else {
-      imageView.contentTintColor = .controlAccentColor
-    }
+    imageView.contentTintColor = .textColor
 
     let labelStackView = NSStackView(views: [imageView, textField])
     labelStackView.orientation = .horizontal

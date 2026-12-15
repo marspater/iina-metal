@@ -20,27 +20,31 @@ class JavascriptMessageHub {
 
   func postMessage(to webView: WKWebView, name: String, data: JSValue) {
     DispatchQueue.main.async {
-      var arg: String?
+      // _emit parses a JSON string, so build that text, then quote it and the name as JS string literals
+      func literal(_ string: String) -> String {
+        String(data: try! JSONEncoder().encode(string), encoding: .utf8)!
+      }
+      var json: String?
 
       if data.isNumber {
-        arg = "`\(data.toNumber()!)`"
+        json = "\(data.toNumber()!)"
       } else if data.isString {
-        arg = "`\"\(data.toString()!)\"`"
+        json = literal(data.toString()!)
       } else if data.isBoolean {
-        arg = data.toBool() ? "`true`" : "`false`"
+        json = data.toBool() ? "true" : "false"
       } else {
         if let object = data.toObject(),
            JSONSerialization.isValidJSONObject(object),
            let data = try? JSONSerialization.data(withJSONObject: object),
            let dataString = String(data: data, encoding: .utf8) {
-          arg = "String.raw`\(dataString)`"
+          json = dataString
         }
       }
 
-      if let arg {
-        webView.evaluateJavaScript("window.iina._emit(`\(name)`, \(arg))")
+      if let json {
+        webView.evaluateJavaScript("window.iina._emit(\(literal(name)), \(literal(json)))")
       } else {
-        webView.evaluateJavaScript("window.iina._emit(`\(name)`)")
+        webView.evaluateJavaScript("window.iina._emit(\(literal(name)))")
       }
     }
   }

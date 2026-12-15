@@ -63,7 +63,7 @@ class JavascriptAPIHttp: JavascriptAPI, JavascriptAPIHttpExportable {
         throwError(withMessage: "method is invalid.")
         return nil
       }
-      guard let destPath = self.parsePath(dest).path else {
+      guard let destPath = self.parsePath(dest, forWrite: true).path else {
         throwError(withMessage: "Not allowed to write to the destination.")
         return nil
       }
@@ -76,15 +76,25 @@ class JavascriptAPIHttp: JavascriptAPI, JavascriptAPIHttpExportable {
                      data: data ?? [:],
                      headers: headers ?? [:],
                      asyncCompletionHandler:  { response in
-          if (response.ok) {
-            do {
-              try response.content?.write(to: URL(fileURLWithPath: destPath))
-            } catch {
-              self.throwError(withMessage: "Unable to write to the destination.")
+          // write off main, then go back to main for everything that touches JS
+          DispatchQueue.global(qos: .utility).async {
+            var failure: Any?
+            if response.ok {
+              do {
+                try response.content?.write(to: URL(fileURLWithPath: destPath))
+              } catch {
+                failure = "Unable to write to the destination: \(error.localizedDescription)"
+              }
             }
-            resolve.call(withArguments: [])
-          } else {
-            reject.call(withArguments: [response.toDict()])
+            DispatchQueue.main.async {
+              if let failure {
+                reject.call(withArguments: [failure])
+              } else if response.ok {
+                resolve.call(withArguments: [])
+              } else {
+                reject.call(withArguments: [response.toDict()])
+              }
+            }
           }
         })
       }
@@ -107,7 +117,9 @@ class JavascriptAPIHttp: JavascriptAPI, JavascriptAPIHttpExportable {
                      data: data ?? [:],
                      headers: headers ?? [:],
                      asyncCompletionHandler:  { response in
-          (response.ok ? resolve : reject).call(withArguments: [response.toDict()])
+          DispatchQueue.main.async {
+            (response.ok ? resolve : reject).call(withArguments: [response.toDict()])
+          }
         })
       }
     }

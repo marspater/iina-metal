@@ -307,10 +307,6 @@ function registerOverlayHandlers() {
   overlay.onMessage("vr360:dblclick", function () {
     core.window.fullscreen = !core.window.fullscreen;
   });
-
-  overlay.onMessage("vr360:reset", function () {
-    session.resetView(startingFov());
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +626,8 @@ function zoomBy(direction) {
 // ---------------------------------------------------------------------------
 
 function onFileLoaded() {
+  // The player is reused for the next file after its window closed.
+  windowClosed = false;
   diag.start();
   diag.log("ev.file-loaded");
   session.teardown();

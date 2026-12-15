@@ -1,5 +1,13 @@
 # IINA Metal v0.1.0
 
+> Note, 2026-12-15, added after the audit. These notes are a record of v0.1.0 and keep their results.
+> The tag v0.1.0 is `e0ba439f`; `2a52af52` below is an earlier commit on `metal` that the figures were
+> measured at. The counts (25 gate checks, 187 suite checks) are as of that commit: `scripts/verify.sh
+> --source-only` now prints a different number of rows, and the macOS 27 floor below has been lowered
+> to 26.0 for the next release (it builds; its CI job is skipped until `IINA_METAL_DEPS_URL` is set; not yet run on 26). The install step moved an old copy to a dated
+> backup then; it no longer keeps one (see docs/RELEASE.md). Run the gate and the suites for
+> today's figures.
+
 **15 December 2026** · app `marspater/iina-metal` at `2a52af52` · dependency build
 `marspater/iina-metal-deps` at `2a31757` · IINA 1.5.3, bundle version 185 · ad-hoc signed, arm64,
 macOS 27.

@@ -183,7 +183,7 @@
     <div class="container" id="mode-container"></div>
 
     <h2>Live-Action Low-Res (≤576p)</h2>
-    <div class="seg2" id="lowres-seg">
+    <div class="seg3" id="lowres-seg">
         <button data-scaler="nnedi3-nns64">
             <div class="label">NNEDI3-64</div>
             <div class="desc">Soft, no block sharpen</div>
@@ -192,10 +192,14 @@
             <div class="label">RAVU-Zoom r3</div>
             <div class="desc">Direct to window</div>
         </button>
+        <button data-scaler="nnedi3-ravu">
+            <div class="label">NNEDI3 + RAVU</div>
+            <div class="desc">Higher GPU load</div>
+        </button>
     </div>
 
     <h2>Live-Action HD (720p–1080p)</h2>
-    <div class="seg3" id="hd-seg">
+    <div class="seg2" id="hd-seg">
         <button data-scaler="ravu-zoom-ar-r3">
             <div class="label">RAVU-Zoom</div>
             <div class="desc">Direct AR</div>
@@ -207,6 +211,10 @@
         <button data-scaler="ravu-lite-ar-r4">
             <div class="label">RAVU-Lite</div>
             <div class="desc">2× AR</div>
+        </button>
+        <button data-scaler="nnedi3-ravu">
+            <div class="label">NNEDI3 + RAVU</div>
+            <div class="desc">Higher GPU load</div>
         </button>
     </div>
 
