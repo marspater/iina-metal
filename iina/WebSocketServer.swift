@@ -18,6 +18,8 @@ protocol WebSocketServerDelegate: AnyObject {
 }
 
 
+/// The listener and the connections call back on `serverQueue`. Those callbacks only forward to main, which owns the
+/// connection table and calls the delegate.
 class WebSocketServer {
   let label: String
   weak var delegate: WebSocketServerDelegate?
@@ -55,8 +57,12 @@ class WebSocketServer {
   }
 
   func start() {
-    listener.newConnectionHandler = { [weak self] in self?.handleNewConnection($0) }
-    listener.stateUpdateHandler = { [weak self] in self?.handleStateUpdate($0) }
+    listener.newConnectionHandler = { [weak self] connection in
+      DispatchQueue.main.async { self?.handleNewConnection(connection) }
+    }
+    listener.stateUpdateHandler = { [weak self] state in
+      DispatchQueue.main.async { self?.handleStateUpdate(state) }
+    }
     // No error will be thrown here. If the port is in use, the server will fail immediately
     listener.start(queue: serverQueue)
   }
@@ -79,25 +85,14 @@ class WebSocketServer {
     delegate?.newConnection(connection, connID: connID)
 
     connection.stateUpdateHandler = { [weak self] state in
-      guard let self else { return }
-      Logger.log("Connection \(state) (\(connID))", subsystem: subsystem)
-      self.delegate?.connection(connID, stateUpdated: state)
-      switch state {
-      case .failed(_):
-        connection.cancel()  // do we need to cancel here?
-        fallthrough
-      case .cancelled:
-        connections[connID] = nil
-      default:
-        break
-      }
+      DispatchQueue.main.async { self?.handleStateUpdate(state, of: connection, connID: connID) }
     }
 
     connection.start(queue: serverQueue)
 
     func receive() {
-       connection.receiveMessage { [weak self] (data, context, isComplete, error) in
-        guard let self else { return }
+       connection.receiveMessage { [weak self, subsystem] (data, context, isComplete, error) in
+        guard self != nil else { return }
         if let data, let context {
           // handle ping frames
           if let metadata = context.protocolMetadata as? [NWProtocolWebSocket.Metadata],
@@ -111,7 +106,9 @@ class WebSocketServer {
           } else {
             // normal data
             Logger.log("Data (\(connID))", subsystem: subsystem)
-            self.delegate?.connection(connID, receivedData: data, context: context)
+            DispatchQueue.main.async {
+              self?.delegate?.connection(connID, receivedData: data, context: context)
+            }
           }
           receive()
         }
@@ -119,6 +116,20 @@ class WebSocketServer {
     }
 
     receive()
+  }
+
+  private func handleStateUpdate(_ state: NWConnection.State, of connection: NWConnection, connID: String) {
+    Logger.log("Connection \(state) (\(connID))", subsystem: subsystem)
+    delegate?.connection(connID, stateUpdated: state)
+    switch state {
+    case .failed(_):
+      connection.cancel()  // do we need to cancel here?
+      fallthrough
+    case .cancelled:
+      connections[connID] = nil
+    default:
+      break
+    }
   }
 
   private func handleStateUpdate(_ state: NWListener.State) {

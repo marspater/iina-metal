@@ -84,4 +84,19 @@ ok("no API file unwraps the plugin of its instance unchecked",
   ["JavascriptAPI", "JavascriptAPIPreferences", "JavascriptAPIUtils", "JavascriptAPISidebarView", "JavascriptAPIStandaloneWindow", "JavascriptAPIWebSocket"]
     .every((name) => !/pluginInstance\.plugin\.(?!dataURL|tmpURL)/.test(read(name + ".swift"))));
 
+// Threads: JavaScript is entered on main only
+ok("exec hooks run on main, the last one queued before EOF is signalled",
+  /output\.finish\(\) \{\s*DispatchQueue\.main\.async \{ hook\.call[^]*?\}\s*\}\s*eof\.signal\(\)/.test(utils) &&
+  /forHook: hook != nil\) \{\s*DispatchQueue\.main\.async \{ hook\?\.call/.test(utils));
+ok("the xmlrpc result returns to main", /xmlrpc\.call\(method, args\) \{ response in\s*DispatchQueue\.main\.async/.test(http));
+ok("the web socket send result returns to main", /callback: \{ error in\s*DispatchQueue\.main\.async/.test(ws));
+ok("every web socket callback forwards to main",
+  (server.match(/(newConnectionHandler|stateUpdateHandler) = \{ \[weak self\] \w+ in\s*DispatchQueue\.main\.async/g) || []).length === 3 &&
+  /DispatchQueue\.main\.async \{\s*self\?\.delegate\?\.connection\(connID, receivedData/.test(server));
+
+const devTool = read("JavascriptDevTool.swift");
+ok("the developer tool forgets its window and context on close", /window\.onClose = [^]*?exceptionHandler = previousHandler[^]*?logHandler = nil\s*windows\[ctx\] = nil/.test(devTool));
+ok("the developer tool never waits for main from inside JavaScript", !/executeOnMainThread|main\.sync/.test(devTool));
+ok("a collected listener is skipped", !/listeners\[name\] else|callback\.value\.call/.test(hub) && !/callback\?\.value\.call/.test(read("PluginInputManager.swift")));
+
 finish("PLUGIN HOST CHECKS");

@@ -49,6 +49,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
   }
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
+    server?.delegate = nil
     server?.stop()
     server = nil
   }
@@ -114,10 +115,12 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
       }
       do {
         try server.send(data: data, to: connEntry, callback: { error in
-          if let error {
-            reject.call(withArguments: [error.toDict()])
-          } else {
-            resolve.call(withArguments: ["success"])
+          DispatchQueue.main.async {
+            if let error {
+              reject.call(withArguments: [error.toDict()])
+            } else {
+              resolve.call(withArguments: ["success"])
+            }
           }
         })
       } catch (let error) {
