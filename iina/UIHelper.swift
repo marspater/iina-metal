@@ -194,14 +194,24 @@ class UIHelper {
 
   func localized(_ key: String, _ args: String...) -> String {
     let key = if let scope { "\(scope).\(key)" } else { key }
-    let val = String(format: NSLocalizedString(key, tableName: table, comment: key), arguments: args)
+    var val = String(format: NSLocalizedString(key, tableName: table, comment: key), arguments: args)
     if val == key {
       let verbatimVal = NSLocalizedString(key, tableName: "VerbatimStrings", comment: key)
       if verbatimVal != key {
         return verbatimVal
       }
+      // A translation that has not reached every locale yet must not fall back to the raw key.
+      if let base = baseLocalizationBundle {
+        val = String(format: base.localizedString(forKey: key, value: key, table: table), arguments: args)
+      }
     }
     return val
+  }
+
+  /// The development-language strings, used when the user's locale has no entry for a key.
+  private var baseLocalizationBundle: Bundle? {
+    guard let path = Bundle.main.path(forResource: "Base", ofType: "lproj") else { return nil }
+    return Bundle(path: path)
   }
 
   class TextFieldWithFixedAlignmentRect: NSTextField {
