@@ -327,7 +327,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     if let identifier = tableColumn?.identifier {
       guard let entry = item as? PlaybackHistory else { return nil }
       let isFile = entry.url.isFileURL
-      let fileExists = !isFile || FileManager.default.fileExists(atPath: entry.url.path)
+      let fileExists = Utility.isProbablyAvailable(entry.url)
       switch identifier {
       case .filename:
         let cell = (outlineView.makeView(withIdentifier: .filename, owner: nil) as? HistoryFilenameCellView) ?? HistoryFilenameCellView()
@@ -492,12 +492,12 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
 
   private var selectedFiles: [URL] {
     if selectedEntries.isEmpty { return [] }
-    return selectedEntries.map { $0.url }.filter { FileManager.default.fileExists(atPath: $0.path) }
+    return selectedEntries.map { $0.url }.filter { $0.isFileURL && Utility.isProbablyAvailable($0) }
   }
 
   private var selectedPlayableEntries: [URL] {
     if selectedEntries.isEmpty { return [] }
-    return selectedEntries.map { $0.url }.filter { !$0.isFileURL || FileManager.default.fileExists(atPath: $0.path) }
+    return selectedEntries.map { $0.url }.filter { Utility.isProbablyAvailable($0) }
   }
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {

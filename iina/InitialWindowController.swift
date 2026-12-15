@@ -302,7 +302,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private func isAvailable(_ entry: PlaybackHistory) -> Bool {
-    !entry.url.isFileURL || FileManager.default.fileExists(atPath: entry.url.path)
+    Utility.isProbablyAvailable(entry.url)
   }
 
   func reloadData() {

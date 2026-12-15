@@ -96,6 +96,12 @@ class PlaybackInfo {
     }
   }
   var isNetworkResource: Bool = false
+
+  /// Whether the current file is on a network or cloud volume, see `Utility.isOnRemoteVolume`.
+  var isRemoteFile: Bool = false
+
+  /// Whether playback depends on the network, so it can run out of data.
+  var isStreamed: Bool { isNetworkResource || isRemoteFile }
   var mpvMd5: String?
 
   var videoWidth: Int?

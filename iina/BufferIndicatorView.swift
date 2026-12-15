@@ -50,7 +50,7 @@ class BufferIndicatorView: TranslucentView {
   func update() {
     guard mainWindow.loaded else { return }
 
-    if player.info.isNetworkResource {
+    if player.info.isStreamed {
       isHidden = false
       progressIndicator.startAnimation(nil)
       progressLabel.stringValue = NSLocalizedString("main.opening_stream", comment:"Opening stream…")

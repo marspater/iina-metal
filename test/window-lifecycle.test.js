@@ -43,6 +43,10 @@ ok("background tasks are counted, not flagged",
   /backgroundTaskCount \+= 1/.test(core) && /backgroundTaskCount -= 1/.test(core) && !/backgroundTaskInUse = (true|false)/.test(core));
 ok("cross-thread PlaybackInfo properties are atomic",
   ["currentURL", "videoDuration", "currentSubsInfo", "currentVideosInfo"].every((n) => new RegExp("@Atomic var " + n + "\\b").test(info)));
-ok("thumbnail cache read is checked against the current file", /guard self\.info\.mpvMd5 == cacheName/.test(core));
+ok("thumbnail cache read is checked against the current file", /guard info\.mpvMd5 == cacheName, info\.state\.active/.test(core));
+ok("late thumbnails are compared with the current file on the main thread",
+  /func didGenerate\([^{]*\{\s*DispatchQueue\.main\.async \{ \[self\] in\s*guard let url = info\.currentURL, url\.path == filename/.test(core));
+ok("no attribute is written to a file on a remote volume",
+  /url\.isFileURL, !info\.isRemoteFile \{[\s\S]{0,700}setxattr/.test(core));
 
 finish("WINDOW LIFECYCLE CHECKS");
