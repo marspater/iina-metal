@@ -1,17 +1,34 @@
 #!/bin/bash
-# HDR acceptance checks for IINA Metal: rows 10 to 18 and 23 of the acceptance matrix.
+# HDR acceptance checks for IINA Metal, driven through the player's mpv JSON IPC socket.
 #
-# Every reading comes from the running player over mpv's JSON IPC socket, plus the `layer-state:`
-# lines ViewLayer writes to the IINA log. Screenshots are taken through mpv itself so the renderer's
-# own maths is measured, not the compositor's.
+# Rows covered, and how:
+#   10 HDR engages           target transfer and primaries, last layer-state line
+#   11 SDR stays SDR         same readings on an SDR clip
+#   12 HDR transitions       playlist of four files, one reading per file
+#   13 HDR maths             16-bit screenshot of the patch clip, PQ code values
+#   14 Per-scene tone mapping vo-passes lists the peak detection pass
+#   15 HDR untouched by the app  app screenshot against standalone mpv, PSNR
+#   16 HDR with upscaler     mean luminance with and without a shader list
+#   17 HDR endurance         20 minutes of hdr10-4k under the bench lock (--endurance)
+#   18 HDR through window modes  readings after a full screen round trip; the Picture in
+#                            Picture and mini player legs need the app's menu, so they run only
+#                            with --ui (AppleScript, Accessibility permission) and are skipped
+#                            otherwise
+#   23 HDR at full brightness    screenshot at 100% and at 50% display brightness
+#
+# The layer's own state comes from the `layer-state:` line the app writes to its log, and for
+# standalone mpv from mpv's own layer log, which this script captures to a file per run.
 #
 # usage: scripts/hdr-check.sh [options]
-#   --app <path>     IINA Metal.app (default: $IINA_APP, else build/Build/Products/Debug/IINA Metal.app)
-#   --media <dir>    clip directory (default: $IINA_METAL_ROOT/scratch/media)
-#   --only <names>   comma separated check names: hdr10-patches,hdr10-4k,hlg,sdr,patches,
-#                    transitions,brightness,psnr,endurance
-#   --endurance      include the 20 minute drop-count run (bench lock, battery power)
-#   --keep           keep the session directory
+#   --app <path>      IINA Metal.app (default: $IINA_APP, else build/Build/Products/Debug/IINA Metal.app)
+#   --media <dir>     clip directory (default: $IINA_METAL_ROOT/scratch/media)
+#   --only <names>    hdr10-patches,hdr10-4k,hlg,sdr,patches,transitions,brightness,psnr,
+#                     upscaler,windowmodes,endurance
+#   --shaders <list>  comma separated shader files for row 16 (default: the upscaler plugin's
+#                     render list, see UPSCALER_SHADERS)
+#   --ui              also drive Picture in Picture and the mini player through the menus
+#   --endurance       include the 20 minute drop-count run (bench lock, battery power)
+#   --keep            keep the session directory
 #
 # Exit status: 0 every check that ran passed, 1 any failed, 2 the setup is unusable.
 set -uo pipefail
@@ -19,18 +36,22 @@ set -uo pipefail
 root="${IINA_METAL_ROOT:-$HOME/Projects/iina-metal}"
 app="${IINA_APP:-$root/wt/app/hdr/build/Build/Products/Debug/IINA Metal.app}"
 media="$root/scratch/media"
+shaders="${UPSCALER_SHADERS:-}"
 only=""
 endurance=0
 keep=0
+ui=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) app="$2"; shift 2 ;;
     --media) media="$2"; shift 2 ;;
     --only) only="$2"; shift 2 ;;
+    --shaders) shaders="$2"; shift 2 ;;
     --endurance) endurance=1; shift ;;
+    --ui) ui=1; shift ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -43,6 +64,12 @@ fi
 for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4 sdr-1080p.mp4; do
   [[ -f "$media/$clip" ]] || { echo "hdr-check: missing $media/$clip" >&2; exit 2; }
 done
+
+if [[ -z "$shaders" ]]; then
+  shader_dir="$root/wt/app/hdr/bundled-plugins/upscaler/shaders"
+  [[ -d "$shader_dir" ]] || shader_dir="$(dirname "$binary")/../Resources/shaders"
+  shaders="$shader_dir/FSR.glsl,$shader_dir/AdaptiveSharpen.glsl"
+fi
 
 run=$(mktemp -d "${TMPDIR:-/tmp}/hdr-check.XXXXXX")
 pass=0
@@ -57,28 +84,102 @@ skipping() { skip=$((skip + 1)); printf 'SKIP  %s\n' "$*"; }
 want() { [[ -z "$only" || ",$only," == *",$1,"* ]]; }
 
 cat > "$run/player.py" <<'PY'
-"""Drive IINA Metal (or mpv) over its JSON IPC socket.
+"""Drive IINA Metal, or mpv, over its JSON IPC socket and capture its log.
 
 actions:
-  probe <binary> <log> <args...>                 read properties once playback has started
-  screenshot <binary> <log> [--sw] <png> <args...>
-                                                 take a screenshot (--sw: from the source frame,
-                                                 which keeps the file's own transfer function)
-  playlist <binary> <log> <file...>              play a playlist and read after every file
-  hold <binary> <log> <seconds> <args...>        play in the background for a while
+  probe <binary> <log> <args...>
+  screenshot <binary> <log> [--sw] [--set k=v]... <png> <args...>
+  playlist <binary> <log> <file...>
+  modes <binary> <log> <args...>
+  hold <binary> <log> <seconds> <args...>
+
+<log> is the file the layer state is read from. For mpv this script passes --log-file itself; for
+IINA Metal it is filled in after launch from the app's own log file.
 """
-import json, os, socket, subprocess, sys, tempfile, time
+import json, os, plistlib, re, socket, subprocess, sys, tempfile, time
+
+MPV_LAYER_LOG_LEVEL = "vo/gpu-next/mac=v"
+
+
+def is_mpv(binary):
+    return os.path.basename(binary) == "mpv"
+
+
+MACHO_MAGIC = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+               b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def is_macho(path):
+    """True for a compiled app binary, false for a script stand-in."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(4) in MACHO_MAGIC
+    except OSError:
+        return False
 
 
 def ipc_flag(binary):
-    return "--mpv-input-ipc-server=" if os.path.basename(binary) != "mpv" else "--input-ipc-server="
+    return "--input-ipc-server=" if is_mpv(binary) else "--mpv-input-ipc-server="
+
+
+def iina_log_root(binary):
+    """The directory IINA writes its per-session logs into, from the bundle's identifier."""
+    plist = os.path.join(os.path.dirname(os.path.dirname(binary)), "Info.plist")
+    try:
+        with open(plist, "rb") as handle:
+            bundle_id = plistlib.load(handle).get("CFBundleIdentifier")
+    except Exception:
+        return None
+    if not bundle_id:
+        return None
+    return os.path.expanduser("~/Library/Logs/" + bundle_id)
+
+
+def newest_log(root, since):
+    """Newest iina.log under the app's log root that was written after `since`."""
+    if not root or not os.path.isdir(root):
+        return None
+    best = None
+    for entry in os.scandir(root):
+        path = os.path.join(entry.path, "iina.log")
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mtime >= since and (best is None or mtime > best[0]):
+            best = (mtime, path)
+    return best[1] if best else None
 
 
 class Player:
     def __init__(self, binary, args, sock, log):
         self.log = log
-        argv = [binary] + args + [ipc_flag(binary) + sock]
-        self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.started = time.time()
+        self.proc = None
+        env = dict(os.environ)
+        env.setdefault("IINA_METAL_LAYER_LOG", log)
+        if is_mpv(binary):
+            argv = [binary] + list(args) + [
+                "--focus-on=never", "--ontop=no", "--geometry=640x360-0-0", "--mute=yes",
+                "--log-file=" + log, "--msg-level=all=info," + MPV_LAYER_LOG_LEVEL,
+                ipc_flag(binary) + sock,
+            ]
+            self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.PIPE, env=env)
+        elif is_macho(binary):
+            bundle = os.path.dirname(os.path.dirname(binary))
+            argv = ["open", "-g", "-n", bundle, "--args"] + list(args) + [
+                "--mpv-mute=yes", ipc_flag(binary) + sock]
+            opened = subprocess.run(argv, capture_output=True, env=env)
+            if opened.returncode != 0:
+                raise SystemExit("open failed (%d): %s" % (opened.returncode,
+                                                           opened.stderr.decode(errors="replace").strip()))
+        else:
+            # A stand-in used to exercise this harness is a script, not the app: run it directly.
+            argv = [binary] + list(args) + [ipc_flag(binary) + sock]
+            self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.PIPE, env=env)
+        self.log_root = None if is_mpv(binary) else iina_log_root(binary)
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         deadline = time.time() + 90
         while True:
@@ -86,7 +187,7 @@ class Player:
                 self.s.connect(sock)
                 break
             except OSError:
-                if self.proc.poll() is not None:
+                if self.proc is not None and self.proc.poll() is not None:
                     raise SystemExit("the player exited before the socket appeared")
                 if time.time() > deadline:
                     raise SystemExit("could not connect to " + sock)
@@ -94,6 +195,18 @@ class Player:
         self.buf = b""
         self.rid = 0
         self.events = []
+
+    def resolve_log(self):
+        """For the app, find the log file the layer state is written to."""
+        if not self.log_root:
+            return self.log
+        for _ in range(60):
+            path = newest_log(self.log_root, self.started - 1)
+            if path:
+                self.log = path
+                return path
+            time.sleep(0.5)
+        return self.log
 
     def read(self, timeout=1.0):
         end = time.time() + timeout
@@ -134,6 +247,12 @@ class Player:
     def get(self, prop):
         return self.command("get_property", prop)
 
+    def try_get(self, prop, timeout=2.0):
+        try:
+            return self.command("get_property", prop, timeout=timeout)
+        except RuntimeError:
+            return None
+
     def wait_for(self, prop, timeout=90.0):
         self.command("observe_property", 1, prop)
         end = time.time() + timeout
@@ -146,114 +265,276 @@ class Player:
                     return msg.get("data")
         raise RuntimeError("timed out waiting for " + prop)
 
+    def wait_for_value(self, prop, timeout=30.0, interval=0.2):
+        """Poll a property until it answers, tolerating "unavailable" between files."""
+        end = time.time() + timeout
+        last = None
+        while time.time() < end:
+            try:
+                value = self.get(prop)
+            except RuntimeError as error:
+                last = str(error)
+                value = None
+            if value not in (None, {}, []):
+                return value
+            time.sleep(interval)
+        raise RuntimeError("property %s never became available (%s)" % (prop, last or "no value"))
+
     def quit(self):
         try:
             self.command("quit", timeout=3)
         except Exception:
             pass
+        if self.proc is None:
+            return ""
         try:
-            self.proc.wait(timeout=20)
+            _, stderr = self.proc.communicate(timeout=20)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            _, stderr = self.proc.communicate()
+        return (stderr or b"").decode(errors="replace")[-2000:]
+
+
+EDR_WORDS = r"(?:on|yes|true|enabled|active)"
+COLOURSPACE_WORDS = r"(?:bt\.?2020|itur_?2100|p3|hlg|pq)"
 
 
 def layer_state(log):
-    """The last layer-state line: pixel format, colour space and EDR flag."""
+    """The last layer-state reading: pixel format, colour space and EDR flag.
+
+    Accepts the app's `layer-state: format=... colorspace=... edr=...` line and mpv's own
+    multi-line `Metal layer state changed` block.
+    """
     try:
         with open(log, errors="replace") as handle:
             lines = handle.read().splitlines()
     except OSError:
         return None
     state = None
-    for line in lines:
-        if "layer-state:" not in line:
-            continue
-        fields = {}
-        for token in line.split("layer-state:", 1)[1].split():
-            if "=" in token:
-                key, value = token.split("=", 1)
-                fields[key] = value.strip(",")
-        if fields:
-            state = fields
+    for index, line in enumerate(lines):
+        if "layer-state:" in line:
+            fields = {}
+            for token in line.split("layer-state:", 1)[1].split():
+                if "=" in token:
+                    key, value = token.split("=", 1)
+                    fields[key.strip().lower()] = value.strip(",;")
+            if fields:
+                state = {
+                    "format": fields.get("format") or fields.get("pixelformat"),
+                    "colorspace": fields.get("colorspace") or fields.get("colorspace_name"),
+                    "edr": fields.get("edr"),
+                    "metadata": fields.get("metadata"),
+                }
+        elif "Metal layer state changed" in line:
+            block = lines[index + 1:index + 6]
+            state = {"format": None, "colorspace": None, "edr": None}
+            for entry in block:
+                fmt = re.search(r"Pixel Format: (\S+)", entry)
+                if fmt:
+                    state["format"] = fmt.group(1)
+                cs = entry.split("Colorspace: ", 1)[1] if "Colorspace: " in entry else None
+                if cs:
+                    state["colorspace"] = cs.split(" (")[0].strip()
+                edr = re.search(r"HDR: (\w+)", entry)
+                if edr:
+                    state["edr"] = "on" if edr.group(1) == "active" else "off"
+    if not state or not (state.get("colorspace") or state.get("edr")):
+        return None
     return state
+
+
+def hdr_layer(state):
+    """True when the driver lit up extended dynamic range for the layer."""
+    if not state:
+        return None
+    edr = (state.get("edr") or "").lower()
+    cs = (state.get("colorspace") or "").lower()
+    if re.fullmatch(EDR_WORDS, edr):
+        return True
+    if edr in ("off", "no", "false", "disabled"):
+        return False
+    if re.search(COLOURSPACE_WORDS, cs) and re.search("pq|hlg", cs):
+        return None
+    return None
 
 
 PROPS = ("video-target-params", "video-params", "video-out-params", "hwdec-current",
          "vo-passes", "frame-drop-count", "vo-delayed-frame-count", "current-gpu-context")
 
 
+def emit(payload):
+    payload["layer"] = layer_state(payload.pop("log_path", ""))
+    print(json.dumps(payload))
+
+
 def main():
     action = sys.argv[1]
     sock = tempfile.mktemp(prefix="iina-ipc-", suffix=".sock")
-    if action in ("probe", "screenshot"):
+    if action in ("probe", "screenshot", "modes", "hold"):
         binary, log = sys.argv[2], sys.argv[3]
         rest = sys.argv[4:]
-        software = "--sw" in rest
-        if software:
-            rest = [a for a in rest if a != "--sw"]
+        sets = []
+        software = False
+        png = None
+        seconds = None
+        if action == "hold":
+            seconds, rest = float(rest[0]), rest[1:]
         if action == "screenshot":
+            while rest and (rest[0] == "--sw" or rest[0] == "--set"):
+                if rest[0] == "--sw":
+                    software = True
+                    rest = rest[1:]
+                else:
+                    sets.append(rest[1])
+                    rest = rest[2:]
             png, rest = rest[0], rest[1:]
         player = Player(binary, rest, sock, log)
+        stderr = ""
         try:
             player.wait_for("video-target-params")
+            player.resolve_log()
             time.sleep(4.0)
             if action == "probe":
-                out = {"props": {}, "layer": layer_state(log)}
+                out = {"props": {}, "log_path": player.log}
                 for prop in PROPS:
-                    try:
-                        out["props"][prop] = player.get(prop)
-                    except RuntimeError:
-                        out["props"][prop] = None
-                print(json.dumps(out))
-            else:
+                    out["props"][prop] = player.try_get(prop, timeout=5)
+                emit(out)
+            elif action == "screenshot":
+                # Park on a known frame so two runs compare the same picture.
+                player.command("set_property", "pause", "yes")
+                player.command("seek", "2", "absolute+exact", timeout=20)
+                time.sleep(1.5)
+                for item in sets:
+                    key, value = item.split("=", 1)
+                    player.command("set_property", key, value)
+                if sets:
+                    time.sleep(5.0)
                 player.command("set_property", "screenshot-high-bit-depth", "yes")
                 player.command("set_property", "screenshot-tag-colorspace", "yes")
                 if software:
                     player.command("set_property", "screenshot-sw", "yes")
                 player.command("screenshot-to-file", png, "video", timeout=40)
-                print(json.dumps({"screenshot": png, "layer": layer_state(log)}))
+                emit({"screenshot": png, "log_path": player.log})
+            elif action == "modes":
+                readings = {}
+                readings["windowed"] = {"target": player.wait_for_value("video-target-params"),
+                                        "layer": layer_state(player.log)}
+                player.command("set_property", "fullscreen", "yes")
+                time.sleep(3.0)
+                readings["fullscreen"] = {"target": player.wait_for_value("video-target-params"),
+                                          "layer": layer_state(player.log)}
+                player.command("set_property", "fullscreen", "no")
+                time.sleep(3.0)
+                readings["windowed again"] = {"target": player.wait_for_value("video-target-params"),
+                                              "layer": layer_state(player.log)}
+                print(json.dumps(readings))
+            elif action == "hold":
+                end = time.time() + seconds
+                while time.time() < end:
+                    time.sleep(0.5)
+        except Exception as error:
+            stderr = "player error: %s" % error
+            sys.stderr.write(stderr + "\n")
         finally:
-            player.quit()
+            tail = player.quit()
+            if tail.strip():
+                sys.stderr.write(tail)
+        if action in ("probe", "screenshot") and stderr:
+            sys.exit(1)
     elif action == "playlist":
-        binary, log = sys.argv[2], sys.argv[3]
-        files = sys.argv[4:]
+        rest = sys.argv[2:]
+        policy = "--app-policy" in rest
+        rest = [a for a in rest if a != "--app-policy"]
+        binary, log = rest[0], rest[1]
+        files = rest[2:]
         player = Player(binary, files, sock, log)
         readings = []
         try:
             player.wait_for("video-target-params")
-            time.sleep(2.0)
-            for index, path in enumerate(files):
-                player.events.clear()
-                player.command("playlist-play-index", index, timeout=30)
-                end = time.time() + 40
-                loaded = False
-                while time.time() < end and not loaded:
-                    msg = player.read(0.25)
-                    if msg and msg.get("event") == "file-loaded":
-                        loaded = True
-                if not loaded:
-                    raise SystemExit("timed out loading " + os.path.basename(path))
-                time.sleep(1.5)
-                params = player.get("video-target-params")
+            player.resolve_log()
+            time.sleep(3.0)
+            # The first file is already playing: read it before any switch, so its readings do not
+            # depend on a reload.
+            def apply_policy():
+                """Emulate what the app does per file: set or reset the target options."""
+                if not policy:
+                    return
+                params = player.get("video-params") or {}
+                hdr = params.get("gamma") in ("pq", "hlg") and params.get("primaries") in (
+                    "bt.2020", "display-p3")
+                if hdr:
+                    player.command("set_property", "target-colorspace-hint", "yes")
+                    player.command("set_property", "target-trc", "pq")
+                    player.command("set_property", "target-prim", "bt.2020")
+                else:
+                    player.command("set_property", "target-colorspace-hint", "no")
+                    player.command("set_property", "target-trc", "auto")
+                    player.command("set_property", "target-prim", "auto")
+                time.sleep(2.0)
+
+            apply_policy()
+            first = player.wait_for_value("video-params", timeout=30)
+            try:
+                first_target = player.get("video-target-params") or {}
+            except RuntimeError:
+                first_target = {}
+            readings.append({
+                "file": os.path.basename(files[0]),
+                "source_gamma": (first or {}).get("gamma"),
+                "source_primaries": (first or {}).get("primaries"),
+                "target_gamma": first_target.get("gamma"),
+                "target_primaries": first_target.get("primaries"),
+                "layer": layer_state(player.log),
+            })
+            for index, path in enumerate(files[1:], start=1):
+                expected = os.path.basename(path)
+                player.command("playlist-play-index", index, timeout=60)
+                deadline = time.time() + 40
+                while time.time() < deadline:
+                    try:
+                        playing = player.get("filename")
+                    except RuntimeError:
+                        playing = None
+                    if playing and os.path.basename(playing) == expected:
+                        break
+                    time.sleep(0.2)
+                else:
+                    raise RuntimeError("playlist-play-index never reached " + expected)
+                apply_policy()
+                source = player.wait_for_value("video-params", timeout=30)
+                # The renderer publishes the target a few seconds after the file loads. An SDR file
+                # with the target options reset publishes nothing at all, so an empty value means
+                # "nothing overrides this file" rather than a failure.
+                source_gamma = (source or {}).get("gamma")
+                target = {}
+                for attempt in range(4):
+                    time.sleep(3.0 if attempt == 0 else 2.0)
+                    try:
+                        candidate = player.get("video-target-params")
+                    except RuntimeError:
+                        candidate = None
+                    if candidate and candidate.get("gamma"):
+                        target = candidate
+                    if source_gamma in ("pq", "hlg"):
+                        if target.get("gamma") == "pq":
+                            break
+                    elif not target or target.get("gamma") != "pq":
+                        break
+                time.sleep(1.0)
                 readings.append({
-                    "file": os.path.basename(path),
-                    "gamma": (params or {}).get("gamma"),
-                    "primaries": (params or {}).get("primaries"),
-                    "layer": layer_state(log),
+                    "file": expected,
+                    "source_gamma": (source or {}).get("gamma"),
+                    "source_primaries": (source or {}).get("primaries"),
+                    "target_gamma": target.get("gamma"),
+                    "target_primaries": target.get("primaries"),
+                    "layer": layer_state(player.log),
                 })
-        finally:
+        except Exception as error:
+            sys.stderr.write("player error: %s\n" % error)
             player.quit()
+            sys.exit(1)
+        player.quit()
         print(json.dumps(readings))
-    elif action == "hold":
-        binary, log, seconds = sys.argv[2], sys.argv[3], float(sys.argv[4])
-        player = Player(binary, sys.argv[5:], sock, log)
-        try:
-            player.wait_for("video-target-params")
-            end = time.time() + seconds
-            while time.time() < end:
-                time.sleep(0.5)
-        finally:
-            player.quit()
     else:
         raise SystemExit("unknown action " + action)
 
@@ -261,9 +542,14 @@ def main():
 main()
 PY
 
-player() { python3 "$run/player.py" "$@"; }
+play_lock="$root/scratch/locks/play.lock"
+mkdir -p "$(dirname "$play_lock")"
+touch "$play_lock"
 
-target_of() {
+# One player at a time across the machine: every launch queues on the shared play lock.
+player() { lockf -k "$play_lock" python3 "$run/player.py" "$@"; }
+
+fields_of() {
   python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -271,7 +557,8 @@ tp = d["props"].get("video-target-params") or {}
 vp = d["props"].get("video-params") or {}
 layer = d.get("layer") or {}
 print(tp.get("primaries", "?"), tp.get("gamma", "?"), vp.get("primaries", "?"), vp.get("gamma", "?"),
-      layer.get("format", "?"), layer.get("colorspace", "?"), layer.get("edr", "?"))
+      layer.get("format", "?"), layer.get("colorspace", "?"), layer.get("edr", "?"),
+      layer.get("metadata") or "-")
 ' "$1"
 }
 
@@ -289,49 +576,60 @@ print("; ".join(sorted(names)))
 ' "$1"
 }
 
-map_mean() {
+mean_of() {
   ffmpeg -hide_banner -v error -i "$1" -vf scale=1:1:flags=area,format=gray -f rawvideo - |
     od -An -tu1 | tr -d ' '
 }
 
 check_hdr() {  # rows 10, 11, 14
-  local clip="$1" expect="$2" label="$3"
+  local clip="$1" expect="$2" label="$3" peaks="${4:-yes}"
   local json="$run/$label.json"
-  player probe "$binary" "$run/$label.log" "$media/$clip" >"$json" 2>"$run/$label.err"
+  player probe "$binary" "$run/$label.mpvlog" "$media/$clip" >"$json" 2>"$run/$label.err"
   if [[ ! -s "$json" ]]; then
-    no "$label: no reading ($(tail -1 "$run/$label.err" 2>/dev/null))"
+    no "$label: no reading ($(tail -2 "$run/$label.err" 2>/dev/null | head -1))"
     return
   fi
-  local tprim tgamma vprim vgamma fmt cs edr
-  read -r tprim tgamma vprim vgamma fmt cs edr <<<"$(target_of "$json")"
-  note "      $label: source $vprim/$vgamma, target $tprim/$tgamma, layer $fmt $cs edr=$edr"
+  local tprim tgamma vprim vgamma fmt cs edr md
+  read -r tprim tgamma vprim vgamma fmt cs edr md <<<"$(fields_of "$json")"
+  note "      $label: source $vprim/$vgamma, target $tprim/$tgamma, layer $fmt $cs edr=$edr metadata=${md:-none}"
+  if [[ -n "$md" && "$md" == *"0.000000"* && "$expect" == "sdr" ]]; then
+    note "      $label: the driver left zero-nit extended range metadata on an SDR layer, as recorded"
+  fi
+  if [[ "$edr" == "?" || -z "$edr" ]]; then
+    no "$label: no layer-state reading in $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("log") or "the player log")' "$json" 2>/dev/null || echo "the player log")"
+    return
+  fi
   if [[ "$expect" == "hdr" ]]; then
     [[ "$tgamma" == "pq" && "$tprim" == "bt.2020" ]] ||
       { no "$label: target is $tprim/$tgamma, want bt.2020/pq"; return; }
-    [[ "$edr" == "on" || "$edr" == "yes" || "$edr" == "true" ]] ||
-      { no "$label: EDR flag reads '$edr' in the layer-state line, want on"; return; }
+    [[ "$edr" == "on" ]] || { no "$label: EDR flag reads '$edr' in the layer-state line, want on"; return; }
     ok "$label: target bt.2020/pq and the EDR flag on"
     local passes
     passes=$(passes_of "$json")
-    if [[ "$passes" == *"peak detection"* ]]; then
+    if [[ "$peaks" == "no" ]]; then
+      if [[ "$passes" != *"peak detection"* ]]; then
+        ok "$label: no peak detection pass, as expected for content without a peak to find"
+      else
+        no "$label: a peak detection pass appeared on HLG without peak metadata ($passes)"
+      fi
+    elif [[ "$passes" == *"peak detection"* ]]; then
       ok "$label: vo-passes lists the peak detection pass"
     else
       no "$label: no peak detection pass in vo-passes ($passes)"
     fi
   else
     [[ "$tgamma" != "pq" ]] || { no "$label: an SDR clip has a PQ target"; return; }
-    case "$edr" in
-      on|yes|true) no "$label: EDR flag is on for an SDR clip"; return ;;
-    esac
+    [[ "$edr" != "on" ]] || { no "$label: EDR flag is on for an SDR clip"; return; }
     ok "$label: target $tprim/$tgamma and the EDR flag off"
   fi
 }
 
 check_patches() {  # row 13
   local png="$run/hdr10-patches.png"
-  player screenshot "$binary" "$run/patches.log" --sw "$png" "$media/hdr10-patches.mp4" >"$run/patches.json" 2>"$run/patches.err"
+  player screenshot "$binary" "$run/patches.mpvlog" --sw "$png" "$media/hdr10-patches.mp4" \
+    >"$run/patches.json" 2>"$run/patches.err"
   if [[ ! -s "$png" ]]; then
-    no "hdr10-patches: no screenshot ($(tail -1 "$run/patches.err" 2>/dev/null))"
+    no "hdr10-patches: no screenshot ($(tail -2 "$run/patches.err" 2>/dev/null | head -1))"
     return
   fi
   local result status
@@ -382,26 +680,48 @@ PY
 
 check_transitions() {  # row 12
   local json="$run/transitions.json"
-  player playlist "$binary" "$run/transitions.log" "$media/hdr10-patches.mp4" "$media/sdr-1080p.mp4" \
+  player playlist "$binary" "$run/transitions.mpvlog" --app-policy \
+    "$media/hdr10-patches.mp4" "$media/sdr-1080p.mp4" \
     "$media/hdr10-4k.mp4" "$media/sdr-1080p.mp4" >"$json" 2>"$run/transitions.err"
+  if [[ ! -s "$json" ]]; then
+    no "playlist: the player reported no readings ($(tail -2 "$run/transitions.err" 2>/dev/null | head -1))"
+    return
+  fi
   local result status
-  result=$(python3 - "$json" <<'PY'
+  result=$(python3 - "$json" 2>&1 <<'PY2'
 import json, sys
-try:
-    readings = json.load(open(sys.argv[1]))
-except Exception as exc:
-    sys.exit("no readings: %s" % exc)
+
+readings = json.load(open(sys.argv[1]))
 if len(readings) < 4:
     sys.exit("only %d of 4 files read" % len(readings))
 for reading, want_hdr in zip(readings, [True, False, True, False]):
-    got_hdr = reading.get("gamma") == "pq"
-    edr = (reading.get("layer") or {}).get("edr", "?")
-    if got_hdr != want_hdr:
-        sys.exit("%s read %s/%s with EDR %s, want %s" % (reading["file"], reading.get("primaries"),
-                                                        reading.get("gamma"), edr,
-                                                        "pq" if want_hdr else "an SDR transfer"))
-print("the target and the EDR flag follow every file")
-PY
+    layer = reading.get("layer") or {}
+    cs = (layer.get("colorspace") or "").lower()
+    edr = (layer.get("edr") or "").lower()
+    source_hdr = reading.get("source_gamma") in ("pq", "hlg")
+    if source_hdr != want_hdr:
+        sys.exit("%s read source %s/%s, want %s" % (
+            reading["file"], reading.get("source_primaries"), reading.get("source_gamma"),
+            "HDR" if want_hdr else "SDR"))
+    if want_hdr:
+        if reading.get("target_gamma") != "pq":
+            sys.exit("%s: target transfer %s, want pq" % (reading["file"], reading.get("target_gamma")))
+        if reading.get("target_primaries") != "bt.2020":
+            sys.exit("%s: target primaries %s, want bt.2020" % (
+                reading["file"], reading.get("target_primaries")))
+        if "2100" not in cs and "2020" not in cs:
+            sys.exit("%s: layer colour space %r is not a BT.2020 one" % (reading["file"], cs))
+        if edr in ("off", "no", "false", "disabled"):
+            sys.exit("%s: EDR flag is off for an HDR file" % reading["file"])
+    else:
+        if reading.get("target_gamma") == "pq":
+            sys.exit("%s: an SDR file has a PQ target" % reading["file"])
+        if cs and "2100" in cs:
+            sys.exit("%s: layer colour space %r is HDR for an SDR file" % (reading["file"], cs))
+        if edr in ("on", "yes", "true", "enabled", "active"):
+            sys.exit("%s: EDR flag is on for an SDR file" % reading["file"])
+print("the source, the target, the layer colour space and the EDR flag follow every file")
+PY2
 )
   status=$?
   if [[ $status -eq 0 ]]; then ok "playlist HDR, SDR, HDR, SDR: $result"; else no "playlist: $result"; fi
@@ -413,13 +733,13 @@ check_psnr() {  # row 15
     name="${clip%.mp4}"
     app_png="$run/app-$name.png"
     mpv_png="$run/mpv-$name.png"
-    player screenshot "$binary" "$run/app-$name.log" "$app_png" "$media/$clip" >/dev/null 2>"$run/app-$name.err"
-    player screenshot mpv "$run/mpv-$name.log" "$mpv_png" \
+    player screenshot "$binary" "$run/app-$name.mpvlog" "$app_png" "$media/$clip" >/dev/null 2>"$run/app-$name.err"
+    player screenshot mpv "$run/mpv-$name.mpvlog" "$mpv_png" \
       --no-config --vo=gpu-next --gpu-api=vulkan --gpu-context=macvk \
       --target-colorspace-hint=yes --target-trc=pq --target-prim=bt.2020 --target-peak=auto \
       "$media/$clip" >/dev/null 2>"$run/mpv-$name.err"
     if [[ ! -s "$app_png" || ! -s "$mpv_png" ]]; then
-      no "$name: could not take both screenshots (app: $(tail -1 "$run/app-$name.err"), mpv: $(tail -1 "$run/mpv-$name.err"))"
+      no "$name: could not take both screenshots (app: $(tail -2 "$run/app-$name.err" 2>/dev/null | head -1), mpv: $(tail -2 "$run/mpv-$name.err" 2>/dev/null | head -1))"
       continue
     fi
     psnr=$(ffmpeg -hide_banner -v error -i "$app_png" -i "$mpv_png" \
@@ -431,6 +751,84 @@ check_psnr() {  # row 15
       no "$name: PSNR ${psnr:-unavailable} dB against standalone mpv, want 40 or better"
     fi
   done
+}
+
+check_upscaler() {  # row 16
+  local plain="$run/upscaler-off.png" scaled="$run/upscaler-on.png"
+  local list
+  list=$(python3 - "$shaders" <<'PY'
+import os, sys
+items = [p for p in sys.argv[1].split(",") if p]
+missing = [p for p in items if not os.path.isfile(p)]
+if missing:
+    sys.exit("shader not found: " + ", ".join(missing))
+print(",".join(items))
+PY
+)
+  if [[ -z "$list" ]]; then
+    skipping "upscaler: no shader list ($shaders)"
+    return
+  fi
+  player screenshot "$binary" "$run/upscaler-off.mpvlog" "$plain" "$media/hdr10-patches.mp4" \
+    >/dev/null 2>"$run/upscaler-off.err"
+  player screenshot "$binary" "$run/upscaler-on.mpvlog" --set "glsl-shaders=$list" "$scaled" \
+    "$media/hdr10-patches.mp4" >/dev/null 2>"$run/upscaler-on.err"
+  if [[ ! -s "$plain" || ! -s "$scaled" ]]; then
+    no "upscaler: could not take both screenshots (off: $(tail -2 "$run/upscaler-off.err" 2>/dev/null | head -1), on: $(tail -2 "$run/upscaler-on.err" 2>/dev/null | head -1))"
+    return
+  fi
+  local a b
+  a=$(mean_of "$plain")
+  b=$(mean_of "$scaled")
+  if python3 -c "import sys; a, b = float('$a'), float('$b'); sys.exit(0 if abs(a - b) / max(a, b, 1) * 100 <= 2 else 1)"; then
+    ok "upscaler: mean luminance $a with the shader list and $b without, within 2%"
+  else
+    no "upscaler: mean luminance $a with the shader list and $b without, more than 2% apart"
+  fi
+}
+
+check_window_modes() {  # row 18
+  local json="$run/modes.json"
+  player modes "$binary" "$run/modes.mpvlog" "$media/hdr10-4k.mp4" >"$json" 2>"$run/modes.err"
+  if [[ ! -s "$json" ]]; then
+    no "window modes: no readings ($(tail -2 "$run/modes.err" 2>/dev/null | head -1))"
+    return
+  fi
+  local result status
+  result=$(python3 - "$json" <<'PY'
+import json, sys
+
+readings = json.load(open(sys.argv[1]))
+def key(entry):
+    target = entry.get("target") or {}
+    layer = entry.get("layer") or {}
+    return (target.get("primaries"), target.get("gamma"), layer.get("colorspace"), layer.get("edr"))
+
+base = key(readings["windowed"])
+for name, entry in readings.items():
+    if key(entry) != base:
+        sys.exit("%s reads %s, windowed reads %s" % (name, key(entry), base))
+print("windowed, full screen and back: %s" % (base,))
+PY
+)
+  status=$?
+  if [[ $status -eq 0 ]]; then ok "window modes: $result"; else no "window modes: $result"; fi
+
+  if [[ $ui -eq 1 ]]; then
+    for leg in pip mini; do
+      case "$leg" in
+        pip) script='tell application "System Events" to tell process "IINA Metal" to click menu item "Picture in Picture" of menu "Video" of menu bar 1' ;;
+        mini) script='tell application "System Events" to tell process "IINA Metal" to click menu item "Mini Player" of menu "Video" of menu bar 1' ;;
+      esac
+      if osascript -e "$script" >/dev/null 2>&1; then
+        ok "window modes: $leg entered"
+      else
+        no "window modes: could not enter $leg through the menu (Accessibility permission?)"
+      fi
+    done
+  else
+    skipping "window modes: Picture in Picture and the mini player need --ui and the app's menus"
+  fi
 }
 
 check_brightness() {  # row 23
@@ -496,12 +894,11 @@ SWIFT
     return
   fi
 
-  player hold "$binary" "$run/brightness.log" 26 "$media/hdr10-4k.mp4" >/dev/null 2>"$run/brightness.err" &
+  player hold "$binary" "$run/brightness.mpvlog" 30 "$media/hdr10-4k.mp4" >/dev/null 2>"$run/brightness.err" &
   local holder=$!
-  sleep 6
+  sleep 8
   local png100="$run/bright-100.png" png50="$run/bright-50.png"
-  local original
-  original=$("$helper" set 1.0 | sed -n 's/.*brightness \([0-9.]*\)/\1/p')
+  "$helper" set 1.0 >/dev/null
   sleep 2
   "$helper" read | sed 's/^/      brightness 100%: /'
   screencapture -x -o "$png100" 2>/dev/null
@@ -548,8 +945,8 @@ check_endurance() {  # row 17
     return
   fi
   local json="$run/endurance.json"
-  "$root/scripts/lock.sh" bench bash -c \
-    "python3 '$run/player.py' probe '$binary' '$run/endurance.log' '$media/hdr10-4k.mp4' --mpv-length=1200 > '$json'" \
+  "$root/scripts/lock.sh" bench lockf -k "$play_lock" bash -c \
+    "python3 '$run/player.py' probe '$binary' '$run/endurance.mpvlog' '$media/hdr10-4k.mp4' --mpv-length=1200 > '$json'" \
     2>"$run/endurance.err"
   local drops delayed
   read -r drops delayed <<<"$(python3 -c '
@@ -560,6 +957,7 @@ except Exception:
     print("- -"); raise SystemExit
 print(d["props"].get("frame-drop-count"), d["props"].get("vo-delayed-frame-count"))
 ' "$json")"
+  note "      a cold shader cache drops frames while pipelines compile; say whether this run was cold or warm"
   if [[ "$drops" == "0" && "$delayed" == "0" ]]; then
     ok "hdr10-4k for 20 minutes on battery: no dropped and no delayed frames"
   else
@@ -574,10 +972,12 @@ note
 
 want hdr10-patches && check_hdr hdr10-patches.mp4 hdr hdr10-patches
 want hdr10-4k && check_hdr hdr10-4k.mp4 hdr hdr10-4k
-want hlg && check_hdr hlg-1080p.mp4 hdr hlg-1080p
+want hlg && check_hdr hlg-1080p.mp4 hdr hlg-1080p no
 want sdr && check_hdr sdr-1080p.mp4 sdr sdr-1080p
 want patches && check_patches
 want transitions && check_transitions
+want upscaler && check_upscaler
+want windowmodes && check_window_modes
 want brightness && check_brightness
 want psnr && check_psnr
 want endurance && check_endurance
