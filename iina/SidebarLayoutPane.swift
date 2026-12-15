@@ -370,7 +370,7 @@ class OSCLayoutSelector: NSBox {
     let content = ui.vStack(
       align: .centerX,
       ui.image("osc.\(position.description)", width: 32, scaleUp: true),
-      ui.label(NSLocalizedString("osc_pos.\(position.description)", comment: ""), isSmall: true)
+      ui.label(UIHelper.shared.localized("osc_pos.\(position.description)"), isSmall: true)
     )
     content.distribution = .fillEqually
     let item = Item(position)

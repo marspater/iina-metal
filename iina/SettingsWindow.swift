@@ -114,7 +114,7 @@ class SettingsWindow: CommonWindow {
     sidebarBackground.addSubview(searchBox)
     searchBox.translatesAutoresizingMaskIntoConstraints = false
     searchBox.controlSize = .large
-    searchBox.setAccessibilityLabel(NSLocalizedString("settings.search", comment: "search"))
+    searchBox.setAccessibilityLabel(UIHelper.shared.localized("settings.search"))
 
     searchBox.target = self
     searchBox.action = #selector(searchBoxAction(_:))
@@ -887,7 +887,7 @@ extension SettingsWindow: NSToolbarDelegate {
   func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
     if itemIdentifier == .moreInfo {
       let item = NSToolbarItem(itemIdentifier: .moreInfo)
-      let label = NSLocalizedString("settings.more_info", comment: "more_info")
+      let label = UIHelper.shared.localized("settings.more_info")
       let button = NSButton(image: .sf("info.circle")!,
                             target: self,
                             action: #selector(showMoreInfo))

@@ -218,7 +218,7 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
         item.tag = -1000
         eqPopUpButton.menu!.addItem(item)
       } else {
-        let item = NSMenuItem(title: NSLocalizedString("sidebar.\(title)", comment: ""), action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: UIHelper.shared.localized("sidebar.\(title)"), action: nil, keyEquivalent: "")
         item.tag = tag
         eqPopUpButton.menu!.addItem(item)
       }

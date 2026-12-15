@@ -98,7 +98,7 @@ class DurationDisplayTextField: NSTextField {
     let menu = NSMenu(title: "Time label settings")
     menu.addItem(withTitle: NSLocalizedString("osc.precision", comment: "Precision"))
     ["1s", "100ms", "10ms", "1ms"].enumerated().forEach { (index, key) in
-      menu.addItem(withTitle: NSLocalizedString("osc.\(key)", comment: ""),
+      menu.addItem(withTitle: UIHelper.shared.localized("osc.\(key)"),
                    action: #selector(self.setPrecision(_:)),
                    target: self, tag: index,
                    stateOn: precision == index)

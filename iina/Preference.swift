@@ -923,7 +923,7 @@ struct Preference {
       case .plugins: key = "plugins"
       case .liveText: key = "live_text"
       }
-      return NSLocalizedString("osc_toolbar.\(key)", comment: key)
+      return UIHelper.shared.localized("osc_toolbar.\(key)")
     }
 
     // Width will be identical

@@ -60,7 +60,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
       let btn = NSButton(image: .sf(imageName, withConfiguration: config)!, target: self, action: action)
       btn.isBordered = false
-      let label = NSLocalizedString("mini_player.\(title)", comment: title)
+      let label = UIHelper.shared.localized("mini_player.\(title)")
       btn.toolTip = label
       btn.setAccessibilityLabel(label)
       btn.imageScaling = .scaleNone
@@ -854,7 +854,7 @@ class PlaylistTrackCellView: NSTableCellView {
   }
 
   func update(pane: SidebarPlaylistPane, player: PlayerCore, item: MPVPlaylistItem, row: Int) {
-    setAccessibilityLabel(item.isPlaying ? NSLocalizedString("playlist.now_playing", comment: "now_playing") : nil)
+    setAccessibilityLabel(item.isPlaying ? UIHelper.shared.localized("playlist.now_playing") : nil)
     // file name
     let filename = item.filenameForDisplay
     let displayStr: String = NSString(string: filename).deletingPathExtension

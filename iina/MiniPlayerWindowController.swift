@@ -194,9 +194,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       .size(height: 48)
 
     let prevBtn = NSButton(image: .nextl, target: self, action: #selector(prevBtnAction))
-    prevBtn.setAccessibilityLabel(NSLocalizedString("mini_player.prev", comment: "prev"))
+    prevBtn.setAccessibilityLabel(UIHelper.shared.localized("mini_player.prev"))
     let nextBtn = NSButton(image: .nextr, target: self, action: #selector(nextBtnAction))
-    nextBtn.setAccessibilityLabel(NSLocalizedString("mini_player.next", comment: "next"))
+    nextBtn.setAccessibilityLabel(UIHelper.shared.localized("mini_player.next"))
 
     self.togglePlaylistButton = NSButton(image: .sf("list.bullet.rectangle")!, target: self, action: #selector(togglePlaylist))
     self.toggleAlbumArtButton = NSButton(image: .sf("photo")!, target: self, action: #selector(toggleVideoView))

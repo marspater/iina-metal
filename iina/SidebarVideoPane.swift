@@ -185,7 +185,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
     indicator.translatesAutoresizingMaskIntoConstraints = false
     indicator.bezelStyle = .smallSquare
     indicator.isBordered = false
-    indicator.setAccessibilityLabel(NSLocalizedString("sidebar.scroll", comment: "scroll"))
+    indicator.setAccessibilityLabel(UIHelper.shared.localized("sidebar.scroll"))
     addSubview(indicator)
     indicator.size(width: 8).padding(.trailing).center(.y)
     scrollView.padding(.vertical, .leading).spacing(.trailing(4), to: indicator)
@@ -674,7 +674,7 @@ fileprivate class EqualizerView: NSView {
       resetButton.isBordered = false
       resetButton.tag = c.tag
       resetButton.setAccessibilityLabel(
-        String(format: NSLocalizedString("sidebar.reset_label", comment: "reset"),
+        String(format: UIHelper.shared.localized("sidebar.reset_label"),
                ui.localized("sidebar.\(c.labelKey)")))
 
       stack.addArrangedSubview(ui.hStack(

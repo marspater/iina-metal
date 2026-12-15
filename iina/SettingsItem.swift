@@ -313,7 +313,7 @@ struct SettingsItem {
         helpButton.translatesAutoresizingMaskIntoConstraints = false
         helpButton.bezelStyle = .helpButton
         helpButton.controlSize = .mini
-        helpButton.setAccessibilityLabel(NSLocalizedString("settings.help_link", comment: "help_link"))
+        helpButton.setAccessibilityLabel(UIHelper.shared.localized("settings.help_link"))
         helpButton.target = self
         helpButton.action = #selector(openHelpLink)
         labelWithHelpButtonStackView.addArrangedSubview(helpButton)
@@ -1335,7 +1335,7 @@ class SettingsAccessory {
         action: #selector(chooseFolder)
       )
       chooseButton.target = self
-      chooseButton.setAccessibilityLabel(NSLocalizedString("settings.choose_folder", comment: "choose_folder"))
+      chooseButton.setAccessibilityLabel(UIHelper.shared.localized("settings.choose_folder"))
     }
 
     @objc func chooseFolder(_ sender: AnyObject) {

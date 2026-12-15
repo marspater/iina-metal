@@ -218,7 +218,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     self.playButton = NSButton(image: .sf("play.fill", withConfiguration: .playIconConfig)!,
                                target: self, action: #selector(playButtonAction))
-    playButton.setAccessibilityLabel(NSLocalizedString("osc.play", comment: "play"))
+    playButton.setAccessibilityLabel(UIHelper.shared.localized("osc.play"))
 
     self.muteButton = VolumeButton(player: player, target: self, action: #selector(muteButtonAction))
     muteButton.size(width: 24, height: 24)

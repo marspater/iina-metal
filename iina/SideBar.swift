@@ -169,7 +169,7 @@ class SidebarViewController: NSViewController {
       image: .sf("sidebar.squares.leading")!,
       target: self, action: #selector(dismissSidebar)
     )
-    closeSidebarBtn.setAccessibilityLabel(NSLocalizedString("sidebar.hide", comment: "hide_sidebar"))
+    closeSidebarBtn.setAccessibilityLabel(UIHelper.shared.localized("sidebar.hide"))
     closeSidebarBtn.widthAnchor.constraint(equalTo: closeSidebarBtn.heightAnchor).isActive = true
     closeSidebarBtnSizeConstraint = closeSidebarBtn.widthAnchor.constraint(equalToConstant: 28)
     closeSidebarBtnSizeConstraint.isActive = true
@@ -400,7 +400,7 @@ extension SidebarViewController {
     /// The text the tab shows and announces.
     var localizedName: String {
       if let displayName { return displayName }
-      return NSLocalizedString("sidebar.\(name)", comment: name)
+      return UIHelper.shared.localized("sidebar.\(name)")
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {

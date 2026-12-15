@@ -107,7 +107,7 @@ class Titlebar: NSView {
     onTopButton.size(height: 16)
     onTopButton.imageScaling = .scaleProportionallyDown
     onTopButton.setAccessibilityRole(.checkBox)
-    onTopButton.setAccessibilityLabel(NSLocalizedString("titlebar.float_on_top", comment: "float_on_top"))
+    onTopButton.setAccessibilityLabel(UIHelper.shared.localized("titlebar.float_on_top"))
     onTopButton.translatesAutoresizingMaskIntoConstraints = false
     onTopButton.bezelStyle = .smallSquare
     onTopButton.isBordered = false

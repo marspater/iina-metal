@@ -154,8 +154,7 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
       let item = NSCustomTouchBarItem(identifier: identifier)
       let exitFullScreenButton = NSButton(image: NSImage(named: NSImage.touchBarExitFullScreenTemplateName)!,
                                           target: self, action: #selector(self.touchBarExitFullScrAction(_:)))
-      exitFullScreenButton.setAccessibilityLabel(NSLocalizedString("touchbar.exit_full_screen",
-                                                                   comment: "Exit Full Screen"))
+      exitFullScreenButton.setAccessibilityLabel(UIHelper.shared.localized("touchbar.exit_full_screen"))
       item.view = exitFullScreenButton
       return item
 
