@@ -344,7 +344,7 @@ class MainWindowController: PlayerWindowController {
         $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
       }
     case PK.enableLiveText.rawValue:
-      if #available(macOS 13, *), let newValue = change[.newKey] as? Bool {
+      if let newValue = change[.newKey] as? Bool {
         osc.highlightToolbarButton(.liveText, newValue)
         if newValue {
           liveText.requestAnalysis()
