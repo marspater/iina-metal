@@ -320,6 +320,13 @@ class OSCLayoutSelector: NSBox {
       translatesAutoresizingMaskIntoConstraints = false
       boxType = .custom
       cornerRadius = 8
+
+      // The tile is a choice, drawn as a filled box with a border when it is the current one, and it
+      // was mouse-only: declare it as one radio button of the group, named after the position it
+      // shows. The picture inside is decoration, so being an element costs nothing but the icon.
+      setAccessibilityElement(true)
+      setAccessibilityRole(.radioButton)
+      setAccessibilityLabel(UIHelper.shared.localized("osc_pos.\(position.description)"))
     }
     
     required init?(coder: NSCoder) {
@@ -332,11 +339,18 @@ class OSCLayoutSelector: NSBox {
         animator().borderWidth = isActive ? 2 : 1
         animator().fillColor = isActive ? .controlAccentColor.withAlphaComponent(0.1) :
           .gray.withAlphaComponent(0.1)
+        setAccessibilityValue(isActive ? 1 : 0)
+        NSAccessibility.post(element: self, notification: .valueChanged)
       }
     }
 
     override func mouseDown(with event: NSEvent) {
       Preference.set(position.rawValue, for: .oscPosition)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+      Preference.set(position.rawValue, for: .oscPosition)
+      return true
     }
   }
 

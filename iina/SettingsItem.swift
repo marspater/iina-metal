@@ -1145,8 +1145,22 @@ class SettingsAccessory {
     private class ClickableBox: NSBox {
       var listener: (() -> Void)?
 
+      /// Whether this choice is the selected one. The box has no cell state: selection is drawn by
+      /// the border and fill its owner sets, so the value has to be set from there too.
+      var isSelected = false {
+        didSet {
+          setAccessibilityValue(isSelected ? 1 : 0)
+          NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+      }
+
       override func mouseDown(with event: NSEvent) {
         listener?()
+      }
+
+      override func accessibilityPerformPress() -> Bool {
+        listener?()
+        return true
       }
     }
 
@@ -1220,6 +1234,12 @@ class SettingsAccessory {
         itemStackView.setHuggingPriority(.init(100), for: .horizontal)
         box.contentView = itemStackView
         box.cornerRadius = 6
+        // A choice is one radio button named after its title, with its description as help: the box
+        // is an element now, so the two labels inside it are no longer read on their own.
+        box.setAccessibilityElement(true)
+        box.setAccessibilityRole(.radioButton)
+        box.setAccessibilityLabel(title)
+        box.setAccessibilityHelp(desc)
         box.listener = { [unowned self] in
           if let transformer = self.customtransformer {
             Preference.set(transformer.0(tag), for: self.key!)
@@ -1297,6 +1317,7 @@ class SettingsAccessory {
         selectedItem.animator().borderColor = .controlAccentColor
         selectedItem.animator().borderWidth = 2
         selectedItem.animator().fillColor = .controlAccentColor.withAlphaComponent(0.1)
+        items.values.forEach { ($0 as? ClickableBox)?.isSelected = ($0 === selectedItem) }
       }
     }
 
