@@ -141,6 +141,9 @@
   let updateTimer = null;
   let prefTimer = null;
   let windowClosed = false;
+  // False from the start of a file until mpv has configured its video. Plans asked for in between would
+  // describe the previous file, and the plan made on video-reconfig covers them.
+  let videoReady = true;
   let lastPrefSig = "";
   let lastPlanSig = "";
   // A chain mpv keeps refusing is retried a few times, then left to the next real change: the
@@ -157,6 +160,10 @@
       loadLowResScaler(),
       readBoolPref("autoOnlyWhenNeeded", true),
     ].join("|");
+  }
+
+  function hasVideoParams() {
+    return safeGetMpvNumber("video-params/w") > 0;
   }
 
   function readVideoInfo() {
@@ -358,17 +365,12 @@
   }
 
   function scheduleUpdate(force = false) {
-    if (windowClosed) return;
-    if (force) {
-      lastPlanSig = "";
-      // A new file or changed video params earns a fresh set of retries for the same plan.
-      failedPlanSig = "";
-      failedPlanCount = 0;
-    }
+    if (windowClosed || !videoReady) return;
+    if (force) lastPlanSig = "";
     if (updateTimer !== null) clearTimeout(updateTimer);
     updateTimer = setTimeout(() => {
       updateTimer = null;
-      if (windowClosed) return;
+      if (windowClosed || !videoReady) return;
       applyPlan(false);
     }, 100);
   }
@@ -498,20 +500,26 @@
         toggleCompare();
       });
 
-      // Re-evaluate on every file load and video parameter change (e.g. 8-bit SDR -> 10-bit HDR in a playlist).
-      iinaEvent.on("iina.file-loaded", () => {
-        reopenWindow();
-        state.bypassCompare = false;
-        scheduleUpdate(true);
-      });
       iinaEvent.on("iina.file-started", () => {
         reopenWindow();
         state.bypassCompare = false;
-        scheduleUpdate(true);
+        // A new file earns a fresh set of retries for the same plan.
+        failedPlanSig = "";
+        failedPlanCount = 0;
+        // Reloading the plugins sends this for a file that already plays, and no video-reconfig follows.
+        videoReady = hasVideoParams();
       });
-      // At file-loaded mpv has no colour or format yet, so that plan can be a guess. This event comes with
-      // the first frame; `mpv.video-params.changed` never does, because the app observes it as a double.
-      iinaEvent.on("mpv.video-reconfig", () => scheduleUpdate(false));
+      // Plan at once, so the chain is in place for the first frame. mpv sends this twice for a file, and
+      // video-out-params can still hold the previous file's size the first time, so every one counts. It
+      // also sends one as a file ends, when there are no params to plan from.
+      iinaEvent.on("mpv.video-reconfig", () => {
+        if (!hasVideoParams()) return;
+        if (!videoReady) lastPlanSig = "";
+        videoReady = true;
+        if (updateTimer !== null) clearTimeout(updateTimer);
+        updateTimer = null;
+        applyPlan(false);
+      });
       // Another plugin or the user adding or removing a shader changes the plan: VR switching on
       // mid-playback must drop the prescalers, and switching off must bring them back. Our own
       // append and remove fire this too, and the plan signature in applyPlan stops the rebuild when
@@ -528,10 +536,13 @@
       prefTimer = setInterval(syncPreferencesFromSettings, 2000);
     });
 
-    iinaEvent.on("iina.window-will-close", () => {
+    const stop = () => {
       windowClosed = true;
       teardown();
-    });
+    };
+    iinaEvent.on("iina.window-will-close", stop);
+    // Disabled, reloaded or updated: the next copy would take shaders left behind for somebody else's.
+    iinaEvent.on("iina.plugin-will-unload", stop);
 
     const sidebarKey = pickFreeShortcut(["Alt+Shift+u", "Meta+Alt+u"]);
     menu.addItem(
