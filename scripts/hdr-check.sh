@@ -855,7 +855,10 @@ check_hdr() {  # rows 10, 11, 14
     # because these rows run against the app.
     [[ "$tgamma" == "$transfer" && "$tprim" == "bt.2020" ]] ||
       { no "$label: target is $tprim/$tgamma, want bt.2020/$transfer"; return; }
-    [[ "${cs^^}" == *"${transfer^^}"* ]] ||
+    local cs_upper transfer_upper
+    cs_upper=$(printf '%s' "$cs" | tr '[:lower:]' '[:upper:]')
+    transfer_upper=$(printf '%s' "$transfer" | tr '[:lower:]' '[:upper:]')
+    [[ "$cs_upper" == *"$transfer_upper"* ]] ||
       { no "$label: layer colour space '$cs' is not the $transfer one"; return; }
     [[ "$edr" == "on" ]] || { no "$label: EDR flag reads '$edr' in the layer-state line, want on"; return; }
     ok "$label: source $vgamma, target bt.2020/$transfer, layer $cs, EDR on"
@@ -874,7 +877,7 @@ check_hdr() {  # rows 10, 11, 14
     fi
   else
     [[ "$tgamma" != "pq" && "$tgamma" != "hlg" ]] || { no "$label: an SDR clip has a $tgamma target"; return; }
-    [[ "${cs^^}" != *"2100"* ]] || { no "$label: layer colour space '$cs' is an HDR one for an SDR clip"; return; }
+    [[ "$(printf '%s' "$cs" | tr '[:lower:]' '[:upper:]')" != *"2100"* ]] || { no "$label: layer colour space '$cs' is an HDR one for an SDR clip"; return; }
     [[ "$edr" != "on" ]] || { no "$label: EDR flag is on for an SDR clip"; return; }
     ok "$label: target $tprim/$tgamma, layer $cs, EDR off"
   fi
