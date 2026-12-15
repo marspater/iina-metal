@@ -149,10 +149,24 @@ and their drop counts are not results:
    empty because the reader looked for a `groups` key that this mpv does not emit; it returns a map
    of group name to pass list. Until `vo-passes` names the shader, a row is a fail, not a result.
 
-The reader is fixed and the re-run is queued. What does exist as proof that each chain renders
-correctly is the capture work: same frame, shader off against shader on, one launch per chain, each
-chain changing the picture by 39-40 dB against the shaders-off frame with all five pixel hashes
-distinct. That proves the chain renders; it does not prove a frame rate.
+3. Third batch (`results/batch-1797305855.json`, the confirming run): reader fixed, and `vo-passes`
+   now returns names — but every one of the five launches reports the identical built-in list,
+   `ortho (vert) upscaling (lanczos)`, `ortho (horiz) upscaling (lanczos), color decoding`,
+   `ortho (vert) upscaling (lanczos)`,
+   `ortho (horiz) upscaling (lanczos), color encoding, dithering (10 bits)`,
+   `frame mixing (1 frame), color encoding, dithering (10 bits)`. No pass in any row is named after
+   a user shader, and the shaders-off control row is byte-identical to the four shader rows. The
+   run is clean (0 drops, 0 delayed, 24.0 fps, `hwdec-current=videotoolbox-copy`, thermal fair) and
+   it is still a fail: it cannot be told apart from the control. Either this mpv reports pass names
+   from its built-in chain only for the group map the property exposes, or the pass list is read
+   before the user chain is built; neither is proven, and both would need a property or timing this
+   harness does not have.
+
+What does exist as proof that each chain renders correctly is the capture work: same frame, shader
+off against shader on, one launch per chain, each chain changing the picture by 39-40 dB against the
+shaders-off frame with all five pixel hashes distinct. That proves the chain renders; it does not
+prove a frame rate, so the upscaler rows stay open and no shader row contributes a drop count to this
+gate.
 
 ### Driver findings
 
