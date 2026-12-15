@@ -102,18 +102,27 @@ Drops and delayed frames are end-minus-start over the row.
 | HDR10+ 4K60, MoltenVK | hdr10plus-ffpictures-lake | 165 | 0 | 0 | 60.0 |
 | DV 8.1 1080p60 pattern, KosmicKrisp | dv-p81-jellyfin-pattern | row lost its counters at shutdown; re-run pending | | | |
 | 1080p60 SDR, no shaders | sdr-1080p60 | 0 | 0 | 0 | 60.0 |
-| 1080p60 SDR, RAVU zoom AR r3 + CfL + deband | sdr-1080p60 | 0 | 0 | 0 | 60.0 |
-| 1080p60 SDR, NNEDI3 nns64 + CfL + deband | sdr-1080p60 | 0 | 0 | 0 | 60.0 |
-| 1080p60 SDR, FSRCNNX x2 16 + CfL + deband | sdr-1080p60 | 2 | 0 | 0 | 60.0 |
-| 1080p60 SDR, ArtCNN C4F16 + CfL + deband | sdr-1080p60 | 0 | 0 | 0 | 60.0 |
+| 1080p60 SDR, RAVU zoom AR r3 + CfL + deband | sdr-1080p60 | n/a | n/a | n/a | invalid: chain not applied |
+| 1080p60 SDR, NNEDI3 nns64 + CfL + deband | sdr-1080p60 | n/a | n/a | n/a | invalid: chain not applied |
+| 1080p60 SDR, FSRCNNX x2 16 + CfL + deband | sdr-1080p60 | n/a | n/a | n/a | invalid: chain not applied |
+| 1080p60 SDR, ArtCNN C4F16 + CfL + deband | sdr-1080p60 | n/a | n/a | n/a | invalid: chain not applied |
 | Faces clip 720p24, no shaders | faces-tears-of-steel | 0 | 0 | 0 | 24.0 |
-| Faces clip 720p24, RAVU zoom AR r3 + CfL + deband | faces-tears-of-steel | 0 | 0 | 0 | 24.0 |
-| Faces clip 720p24, NNEDI3 nns64 + CfL + deband | faces-tears-of-steel | 0 | 0 | 0 | 24.0 |
-| Faces clip 720p24, FSRCNNX x2 16 + CfL + deband | faces-tears-of-steel | 0 | 0 | 0 | 24.0 |
-| Faces clip 720p24, ArtCNN C4F16 + CfL + deband | faces-tears-of-steel | 0 | 0 | 0 | 24.0 |
-| VR 180 SBS stereo, mpv360 | vr-180-sbs-videolan | 0 | 0 | 0 | 29.97 |
+| Faces clip 720p24, RAVU zoom AR r3 + CfL + deband | faces-tears-of-steel | n/a | n/a | n/a | invalid: chain not applied |
+| Faces clip 720p24, NNEDI3 nns64 + CfL + deband | faces-tears-of-steel | n/a | n/a | n/a | invalid: chain not applied |
+| Faces clip 720p24, FSRCNNX x2 16 + CfL + deband | faces-tears-of-steel | n/a | n/a | n/a | invalid: chain not applied |
+| Faces clip 720p24, ArtCNN C4F16 + CfL + deband | faces-tears-of-steel | n/a | n/a | n/a | invalid: chain not applied |
+| VR 180 SBS stereo, mpv360 | vr-180-sbs-videolan | n/a | n/a | n/a | invalid: chain not applied |
 | DV p5 4K60, warm shader cache, second launch | dv-p5-lg-amaze | 7 | 0 | 0 | 60.0 |
 | 1080p SDR, full screen, menu bar hidden | sdr-1080p | 0 | 0 | 0 | 24.0 |
+
+The nine rows marked invalid were measured with a shader list that never took effect: the harness set
+`glsl-shaders` as one comma-joined string, mpv opened that string as a single filename, and the
+renderer silently fell back to the built-in scaler (the batch log records the failed file open). Their
+window was also 640x360 points, so nothing was upscaled. They are kept only to show what was run.
+A dropped-frame count means nothing unless the feature under test is proven active, so from here on
+every row carries its proof: the shader named in `vo-passes`, the driver named in the log, the
+context named by the app. The re-run is one full-screen player per chain with the shaders appended one
+at a time over `change-list glsl-shaders append`.
 
 Reading: decode is hardware on both drivers (`decoder-frame-drop-count` is 0 everywhere), so every
 drop here is presentation-side. On the 4K60 HDR files KosmicKrisp drops three times fewer frames
