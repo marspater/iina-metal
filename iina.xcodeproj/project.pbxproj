@@ -47,7 +47,7 @@
 		5190391530A66E44006E03E8 /* libvorbisenc.2.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 5190390630A66E44006E03E8 /* libvorbisenc.2.dylib */; };
 		5190391630A66E44006E03E8 /* libavdevice.63.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038DA30A66E44006E03E8 /* libavdevice.63.dylib */; };
 		5190391730A66E44006E03E8 /* libsoxr.0.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038FA30A66E44006E03E8 /* libsoxr.0.dylib */; };
-		5190391930A66E44006E03E8 /* libplacebo.387.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.387.dylib */; };
+		5190391930A66E44006E03E8 /* libplacebo.400.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.400.dylib */; };
 		5190391A30A66E44006E03E8 /* libfribidi.0.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038E830A66E44006E03E8 /* libfribidi.0.dylib */; };
 		5190391B30A66E44006E03E8 /* libssl.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038FD30A66E44006E03E8 /* libssl.4.dylib */; };
 		5190391C30A66E44006E03E8 /* libzstd.1.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 5190390A30A66E44006E03E8 /* libzstd.1.dylib */; };
@@ -111,7 +111,7 @@
 		5190395E30A66E71006E03E8 /* libmpv.2.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F430A66E44006E03E8 /* libmpv.2.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190395F30A66E71006E03E8 /* libmujs.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F530A66E44006E03E8 /* libmujs.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396030A66E71006E03E8 /* libogg.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F630A66E44006E03E8 /* libogg.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		5190396130A66E71006E03E8 /* libplacebo.387.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.387.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		5190396130A66E71006E03E8 /* libplacebo.400.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.400.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396230A66E71006E03E8 /* librubberband.3.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F830A66E44006E03E8 /* librubberband.3.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396330A66E71006E03E8 /* libsharpyuv.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396430A66E71006E03E8 /* libsoxr.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038FA30A66E44006E03E8 /* libsoxr.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -444,7 +444,7 @@
 				5190395E30A66E71006E03E8 /* libmpv.2.dylib in Copy Dylibs */,
 				5190395F30A66E71006E03E8 /* libmujs.dylib in Copy Dylibs */,
 				5190396030A66E71006E03E8 /* libogg.0.dylib in Copy Dylibs */,
-				5190396130A66E71006E03E8 /* libplacebo.387.dylib in Copy Dylibs */,
+				5190396130A66E71006E03E8 /* libplacebo.400.dylib in Copy Dylibs */,
 				5190396230A66E71006E03E8 /* librubberband.3.dylib in Copy Dylibs */,
 				5190396330A66E71006E03E8 /* libsharpyuv.0.dylib in Copy Dylibs */,
 				5190396430A66E71006E03E8 /* libsoxr.0.dylib in Copy Dylibs */,
@@ -753,7 +753,7 @@
 		519038F430A66E44006E03E8 /* libmpv.2.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libmpv.2.dylib; path = deps/lib/libmpv.2.dylib; sourceTree = "<group>"; };
 		519038F530A66E44006E03E8 /* libmujs.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libmujs.dylib; path = deps/lib/libmujs.dylib; sourceTree = "<group>"; };
 		519038F630A66E44006E03E8 /* libogg.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libogg.0.dylib; path = deps/lib/libogg.0.dylib; sourceTree = "<group>"; };
-		519038F730A66E44006E03E8 /* libplacebo.387.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libplacebo.387.dylib; path = deps/lib/libplacebo.387.dylib; sourceTree = "<group>"; };
+		519038F730A66E44006E03E8 /* libplacebo.400.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libplacebo.400.dylib; path = deps/lib/libplacebo.400.dylib; sourceTree = "<group>"; };
 		519038F830A66E44006E03E8 /* librubberband.3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = librubberband.3.dylib; path = deps/lib/librubberband.3.dylib; sourceTree = "<group>"; };
 		519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsharpyuv.0.dylib; path = deps/lib/libsharpyuv.0.dylib; sourceTree = "<group>"; };
 		519038FA30A66E44006E03E8 /* libsoxr.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsoxr.0.dylib; path = deps/lib/libsoxr.0.dylib; sourceTree = "<group>"; };
@@ -1224,7 +1224,7 @@
 				5190391530A66E44006E03E8 /* libvorbisenc.2.dylib in Frameworks */,
 				5190391630A66E44006E03E8 /* libavdevice.63.dylib in Frameworks */,
 				5190391730A66E44006E03E8 /* libsoxr.0.dylib in Frameworks */,
-				5190391930A66E44006E03E8 /* libplacebo.387.dylib in Frameworks */,
+				5190391930A66E44006E03E8 /* libplacebo.400.dylib in Frameworks */,
 				5190391A30A66E44006E03E8 /* libfribidi.0.dylib in Frameworks */,
 				5190391B30A66E44006E03E8 /* libssl.4.dylib in Frameworks */,
 				5190391C30A66E44006E03E8 /* libzstd.1.dylib in Frameworks */,
@@ -1402,7 +1402,7 @@
 				519038F430A66E44006E03E8 /* libmpv.2.dylib */,
 				519038F530A66E44006E03E8 /* libmujs.dylib */,
 				519038F630A66E44006E03E8 /* libogg.0.dylib */,
-				519038F730A66E44006E03E8 /* libplacebo.387.dylib */,
+				519038F730A66E44006E03E8 /* libplacebo.400.dylib */,
 				519038F830A66E44006E03E8 /* librubberband.3.dylib */,
 				519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */,
 				519038FA30A66E44006E03E8 /* libsoxr.0.dylib */,
