@@ -91,9 +91,6 @@ class MPVController: NSObject {
 
   // The mpv_handle
   var mpv: OpaquePointer!
-  var mpvRenderContext: OpaquePointer?
-
-  private var openGLContext: CGLContextObj! = nil
 
   /// [DispatchQueue](https://developer.apple.com/documentation/dispatch/dispatchqueue) for reading `mpv`
   /// events.
@@ -640,6 +637,13 @@ class MPVController: NSObject {
       mpv_observe_property(mpv, 0, k, v)
     }
 
+    // The video output is mpv's own, drawing into the layer the app passes as `wid` through Vulkan on
+    // the bundled driver. These are initial options: mpv builds the video output from them, so they go
+    // in before the core is initialized.
+    chkErr(setOptionString(MPVOption.Video.vo, "gpu-next", level: .verbose))
+    chkErr(setOptionString(MPVOption.GPURendererOptions.gpuApi, "vulkan", level: .verbose))
+    chkErr(setOptionString(MPVOption.GPURendererOptions.gpuContext, "maclayer", level: .verbose))
+
     // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
     chkErr(mpv_initialize(mpv))
 
@@ -657,79 +661,72 @@ class MPVController: NSObject {
 
     // Set options that can be override by user's config. mpv will log user config when initialize,
     // so we put them here.
-    chkErr(setOptionString(MPVOption.Video.vo, "libmpv", level: .verbose))
     chkErr(setOptionString(MPVOption.Window.keepaspect, "yes", level: .verbose))
     chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
   }
 
-  /// Initialize the `mpv` renderer.
+  /// Attach mpv's video output to the `VideoView` layer.
   ///
-  /// This method creates and initializes the `mpv` renderer and sets the callback that `mpv` calls when a new video frame is available.
-  ///
-  /// - Note: Advanced control must be enabled for the screenshot command to work when the window flag is used. See issue
-  ///         [#4822](https://github.com/iina/iina/issues/4822) for details.
+  /// The layer is passed as `wid`: an unretained pointer to the `ViewLayer`, which the app keeps alive
+  /// until `mpvUninitRendering` returns. The video output reads the layer's size and scale through the
+  /// closure `ViewLayer` offers and tags its colour space and extended dynamic range flag itself, so
+  /// nothing beyond the pointer is handed over here.
   func mpvInitRendering() {
-    guard let mpv else {
+    guard mpv != nil else {
       fatalError("mpvInitRendering() should be called after mpv handle being initialized!")
     }
-    let apiType = UnsafeMutableRawPointer(mutating: (MPV_RENDER_API_TYPE_OPENGL as NSString).utf8String)
-    var openGLInitParams = mpv_opengl_init_params(get_proc_address: mpvGetOpenGLFunc,
-                                                  get_proc_address_ctx: nil)
-    withUnsafeMutablePointer(to: &openGLInitParams) { openGLInitParams in
-      var advanced: CInt = 1
-      withUnsafeMutablePointer(to: &advanced) { advanced in
-        var params = [
-          mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: apiType),
-          mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: openGLInitParams),
-          mpv_render_param(type: MPV_RENDER_PARAM_ADVANCED_CONTROL, data: advanced),
-          mpv_render_param()
-        ]
-        chkErr(mpv_render_context_create(&mpvRenderContext, mpv, &params))
-      }
-      openGLContext = CGLGetCurrentContext()
-      mpv_render_context_set_update_callback(mpvRenderContext!, mpvUpdateCallback, mutableRawPointerOf(obj: player.mainWindow.videoView.videoLayer))
+    let layer = player.mainWindow.videoView.videoLayer
+    let pointer = Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque())
+    chkErr(setOptionString("wid", String(pointer), level: .verbose))
+  }
+
+  /// A video frame captured with mpv's `screenshot-raw` command.
+  struct RawScreenshot {
+    let width: Int
+    let height: Int
+    let bytesPerRow: Int
+    /// Packed 8-bit RGB, three bytes per pixel.
+    let pixels: [UInt8]
+  }
+
+  /// Capture the frame the video output is showing.
+  ///
+  /// The video output owns the frames, so the frame is taken with mpv's `screenshot-raw` command
+  /// rather than by reading back a surface the app drew. mpv keeps the last frame available, so this
+  /// also works while playback is paused.
+  ///
+  /// - Returns: The frame as packed RGB pixels, or `nil` if mpv could not produce one.
+  func rawScreenshot() -> RawScreenshot? {
+    guard let mpv else { return nil }
+    guard var args = try? MPVNode.create([MPVCommand.screenshotRaw.rawValue, "video", "rgb24"] as [Any?]) else {
+      return nil
     }
+    defer { MPVNode.free(args) }
+    var result = mpv_node()
+    defer { mpv_free_node_contents(&result) }
+    let status = mpv_command_node(mpv, &args, &result)
+    guard status >= 0 else {
+      log("Cannot capture a screenshot, mpv API error: \(String(cString: mpv_error_string(status))) (\(status))",
+          level: .error)
+      return nil
+    }
+    guard let frame = (try? MPVNode.parse(result)) as? [String: Any?],
+          let width = frame["w"] as? Int64, let height = frame["h"] as? Int64,
+          let bytesPerRow = frame["stride"] as? Int64, let pixels = frame["data"] as? [UInt8] else {
+      log("Screenshot reply did not contain a frame", level: .error)
+      return nil
+    }
+    return RawScreenshot(width: Int(width), height: Int(height), bytesPerRow: Int(bytesPerRow), pixels: pixels)
   }
 
-  /// Lock the OpenGL context associated with the mpv renderer and set it to be the current context for this thread.
+  /// Tear down the mpv core.
   ///
-  /// This method is needed to meet this requirement from `mpv/render.h`:
-  ///
-  /// If the OpenGL backend is used, for all functions the OpenGL context must be "current" in the calling thread, and it must be the
-  /// same OpenGL context as the `mpv_render_context` was created with. Otherwise, undefined behavior will occur.
-  ///
-  /// - Reference: [mpv render.h](https://github.com/mpv-player/mpv/blob/master/libmpv/render.h)
-  /// - Reference: [Concurrency and OpenGL](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGL-MacProgGuide/opengl_threading/opengl_threading.html)
-  /// - Reference: [OpenGL Context](https://www.khronos.org/opengl/wiki/OpenGL_Context)
-  /// - Attention: Do not forget to unlock the OpenGL context by calling `unlockOpenGLContext`
-  func lockAndSetOpenGLContext() {
-    CGLLockContext(openGLContext)
-    CGLSetCurrentContext(openGLContext)
-  }
-
-  /// Unlock the OpenGL context associated with the mpv renderer.
-  func unlockOpenGLContext() {
-    CGLUnlockContext(openGLContext)
-  }
-
+  /// The video output is destroyed along with the core; there is no render context to free. The layer
+  /// the video output drew into must stay alive until this returns.
   func mpvUninitRendering() {
-    guard let mpvRenderContext else { return }
-    mpv_render_context_set_update_callback(mpvRenderContext, nil, nil)
-    mpv_render_context_free(mpvRenderContext)
-    self.mpvRenderContext = nil
+    guard mpv != nil else { return }
     mpv_destroy(mpv)
     mpv = nil
-  }
-
-  func mpvReportSwap() {
-    guard let mpvRenderContext else { return }
-    mpv_render_context_report_swap(mpvRenderContext)
-  }
-
-  func shouldRenderUpdateFrame() -> Bool {
-    guard let mpvRenderContext else { return false }
-    let flags: UInt64 = mpv_render_context_update(mpvRenderContext)
-    return flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) > 0
   }
 
   /// Remove observers for IINA preferences and mpv properties.
@@ -1153,9 +1150,8 @@ class MPVController: NSObject {
     case MPV_EVENT_SEEK:
       DispatchQueue.main.async { [self] in
         player.info.isSeeking = true
-        // When playback is paused the display link may be shutdown in order to not waste energy.
-        // It must be running when seeking to avoid slowdowns caused by mpv waiting for IINA to call
-        // mpv_render_report_swap.
+        // Tell the video view that it is no longer idle, so a seek while paused is not counted as
+        // inactivity.
         player.mainWindow.videoView.displayActive()
         if needRecordSeekTime {
           recordedSeekStartTime = CACurrentMediaTime()
@@ -1170,9 +1166,7 @@ class MPVController: NSObject {
     case MPV_EVENT_PLAYBACK_RESTART:
       DispatchQueue.main.async { [self] in
         player.info.isSeeking = false
-        // When playback is paused the display link may be shutdown in order to not waste energy.
-        // The display link will be restarted while seeking. If playback is paused shut it down
-        // again.
+        // Seeking marks the video view as active. If playback is paused, mark it idle again.
         if player.info.state == .paused {
           player.mainWindow.videoView.displayIdle()
         }
@@ -1844,17 +1838,4 @@ class MPVController: NSObject {
           let userOptions = Preference.value(for: .userOptions) as? [[String]] else { return false }
     return userOptions.contains { $0[0] == option }
   }
-}
-
-fileprivate func mpvGetOpenGLFunc(_ ctx: UnsafeMutableRawPointer?, _ name: UnsafePointer<Int8>?) -> UnsafeMutableRawPointer? {
-  let symbolName: CFString = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingASCII);
-  guard let addr = CFBundleGetFunctionPointerForName(CFBundleGetBundleWithIdentifier(CFStringCreateCopy(kCFAllocatorDefault, "com.apple.opengl" as CFString)), symbolName) else {
-    Logger.fatal("Cannot get OpenGL function pointer!")
-  }
-  return addr
-}
-
-fileprivate func mpvUpdateCallback(_ ctx: UnsafeMutableRawPointer?) {
-  let layer = bridge(ptr: ctx!) as ViewLayer
-  layer.update()
 }

@@ -12,7 +12,6 @@ import Cocoa
 class VideoView: NSView {
 
   weak var player: PlayerCore!
-  var link: CVDisplayLink?
 
   lazy var videoLayer: ViewLayer = {
     let layer = ViewLayer(self)
@@ -31,11 +30,13 @@ class VideoView: NSView {
 
   var hasPlayableFiles: Bool = false
 
-  // cached indicator to prevent unnecessary updates of DisplayLink
+  // cached indicator to prevent unnecessary updates of the display rate
   var currentDisplay: CGDirectDisplayID?
 
+  /// Refresh rate last written to mpv, in Hz.
+  private var currentRefreshRate: Double = 0
+
   var isIdle = true
-  private var displayIdleTimer: Timer?
 
   private lazy var hdrSubsystem = Logger.makeSubsystem("hdr\(player.playerNumber)", ["circle.righthalf.filled"])
 
@@ -64,14 +65,11 @@ class VideoView: NSView {
 
     // set up layer
     layer = videoLayer
-    videoLayer.colorspace = VideoView.SRGB
     videoLayer.contentsScale = NSScreen.main!.backingScaleFactor
     wantsLayer = true
 
     // other settings
     autoresizingMask = [.width, .height]
-    wantsBestResolutionOpenGLSurface = true
-    wantsExtendedDynamicRangeOpenGLSurface = true
 
     // dragging init
     registerForDraggedTypes([.nsFilenames, .nsURL, .string])
@@ -83,12 +81,10 @@ class VideoView: NSView {
 
   /// Uninitialize this view.
   ///
-  /// This method will stop drawing and free the mpv render context. This is done before sending a quit command to mpv.
+  /// This method will stop drawing and tear down the mpv core. This is done before sending a quit command to mpv.
   /// - Important: Once mpv has been instructed to quit accessing the mpv core can result in a crash, therefore locks must be
   ///     used to coordinate uninitializing the view so that other threads do not attempt to use the mpv core while it is shutting down.
   func uninit() {
-    player.mpv.lockAndSetOpenGLContext()
-    defer { player.mpv.unlockOpenGLContext() }
     $isUninited.withWriteLock() { isUninited in
       guard !isUninited else { return }
       isUninited = true
@@ -200,269 +196,89 @@ class VideoView: NSView {
     lastMousePosition = nil
   }
 
-  // MARK: Display link
+  // MARK: Display rate
 
-  /// Returns a [Core Video](https://developer.apple.com/documentation/corevideo) display link.
+  /// Hand the window's display refresh rate to mpv.
   ///
-  /// If a display link has already been created then that link will be returned, otherwise a display link will be created and returned.
-  ///
-  /// - Note: Issue [#4520](https://github.com/iina/iina/issues/4520) reports a case where it appears the call to
-  ///[CVDisplayLinkCreateWithActiveCGDisplays](https://developer.apple.com/documentation/corevideo/1456863-cvdisplaylinkcreatewithactivecgd) is failing. In case that failure is
-  ///encountered again this method is careful to log any failure and include the [result code](https://developer.apple.com/documentation/corevideo/1572713-result_codes) in the alert displayed
-  /// by `Logger.fatal`.
-  /// - Returns: A [CVDisplayLink](https://developer.apple.com/documentation/corevideo/cvdisplaylink-k0k).
-  private func obtainDisplayLink() -> CVDisplayLink {
-    if let link { return link }
-    let result = CVDisplayLinkCreateWithActiveCGDisplays(&link)
-    checkResult(result, "CVDisplayLinkCreateWithActiveCGDisplays")
-    guard let link = link else {
-      Logger.fatal("Cannot create display link: \(codeToString(result)) (\(result))")
-    }
-    return link
-  }
-
+  /// mpv paces its own frames, so the app runs no display link and there is nothing to start. What
+  /// mpv needs is the rate of the display the window is on.
   func startDisplayLink() {
-    let link = obtainDisplayLink()
-    guard !CVDisplayLinkIsRunning(link) else { return }
     updateDisplayLink()
-    checkResult(CVDisplayLinkSetOutputCallback(link, displayLinkCallback, mutableRawPointerOf(obj: self)),
-                "CVDisplayLinkSetOutputCallback")
-    checkResult(CVDisplayLinkStart(link), "CVDisplayLinkStart")
-    log("Display link started", level: .verbose)
   }
 
-  @objc func stopDisplayLink() {
-    guard let link, CVDisplayLinkIsRunning(link) else { return }
-    checkResult(CVDisplayLinkStop(link), "CVDisplayLinkStop")
-    log("Display link stopped", level: .verbose)
-  }
+  /// Retained for the callers that stop drawing. mpv paces its own frames, so there is nothing to stop.
+  @objc func stopDisplayLink() {}
 
-  // This should only be called if the window has changed displays
+  /// Write the refresh rate of the window's display to mpv's `display-fps-override`.
+  ///
+  /// The display mode is the source that carries fractional rates such as 59.94 Hz on an external
+  /// display. It can report 0 for the built-in panel of an Apple silicon Mac, so the screen's maximum
+  /// frames per second is the fallback. A rate of 0 or less is never written: mpv would then pace
+  /// frames from nothing.
   func updateDisplayLink() {
-    guard let window, let link, let screen = window.screen,
-          let displayId = screen.displayId else { return }
+    guard let window, let screen = window.screen else { return }
 
-    // Do nothing if on the same display
-    if (currentDisplay == displayId) { return }
+    let displayId = screen.displayId
+    let displayChanged = currentDisplay != displayId
     currentDisplay = displayId
 
-    checkResult(CVDisplayLinkSetCurrentCGDisplay(link, displayId), "CVDisplayLinkSetCurrentCGDisplay")
-    let actualData = CVDisplayLinkGetActualOutputVideoRefreshPeriod(link)
-    let nominalData = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(link)
-    var actualFps: Double = 0
-
-    if (nominalData.flags & Int32(CVTimeFlags.isIndefinite.rawValue)) < 1 {
-      let nominalFps = Double(nominalData.timeScale) / Double(nominalData.timeValue)
-
-      if actualData > 0 {
-        actualFps = 1/actualData
-      }
-
-      if abs(actualFps - nominalFps) > 1 {
-        log("Falling back to nominal display refresh rate: \(nominalFps) from \(actualFps)")
-        actualFps = nominalFps
-      }
-    } else {
-      log("Falling back to standard display refresh rate: 60 from \(actualFps)")
-      actualFps = 60
+    var rate: Double = 0
+    if let displayId, let mode = CGDisplayCopyDisplayMode(displayId) {
+      rate = mode.refreshRate
     }
-    player.mpv.setDouble(MPVOption.Video.displayFpsOverride, actualFps)
+    if !(rate > 0) {
+      rate = Double(screen.maximumFramesPerSecond)
+    }
+    guard rate > 0 else {
+      log("No display refresh rate available, leaving the rate mpv paces from unset", level: .warning)
+      player.mpv.setStringToDefault(MPVOption.Video.displayFpsOverride)
+      currentRefreshRate = 0
+      return
+    }
 
-    refreshEdrMode()
+    let rateChanged = rate != currentRefreshRate
+    if rateChanged {
+      currentRefreshRate = rate
+      log("Display refresh rate is \(rate) Hz", level: .verbose)
+      player.mpv.setDouble(MPVOption.Video.displayFpsOverride, rate)
+    }
+
+    if displayChanged || rateChanged {
+      refreshEdrMode()
+    }
   }
 
   // MARK: - Reducing Energy Use
 
-  /// Starts the display link if it has been stopped in order to save energy.
+  /// Resume the display rate and HDR work that was suspended while idle.
   func displayActive() {
     isIdle = false
-    displayIdleTimer?.invalidate()
     startDisplayLink()
   }
 
-  /// Reduces energy consumption when the display link does not need to be running.
+  /// Mark this player as idle.
   ///
-  /// Adherence to energy efficiency best practices requires that IINA be absolutely idle when there is no reason to be performing any
-  /// processing, such as when playback is paused. The [CVDisplayLink](https://developer.apple.com/documentation/corevideo/cvdisplaylink-k0k)
-  /// is a high-priority thread that runs at the refresh rate of a display. If the display is not being updated it is desirable to stop the
-  /// display link in order to not waste energy on needless processing.
-  ///
-  /// However, IINA will pause playback for short intervals when performing certain operations. In such cases it does not make sense to
-  /// shutdown the display link only to have to immediately start it again. To avoid this a `Timer` is used to delay shutting down the
-  /// display link. If playback becomes active again before the timer has fired then the `Timer` will be invalidated and the display link
-  /// will not be shutdown.
-  ///
-  /// - Note: In addition to playback the display link must be running for operations such seeking, stepping and entering and leaving
-  ///         full screen mode.
+  /// IINA is idle when nothing is changing on screen, which is most of the time when playback is
+  /// paused. With no frames to pace and no display link to run, being idle costs the app nothing; the
+  /// flag is read by the window controller when it decides how the window may be resized.
   func displayIdle() {
     isIdle = true
-    displayIdleTimer?.invalidate()
-    // Because the display link is critical there is an internal setting that can be changed to
-    // disable shutting down the display link should any problems with this energy saving feature
-    // be discovered.
-    guard Preference.bool(for: .enableDisplayIdle) else { return }
-    // The time of 6 seconds was picked to match up with the time QuickTime delays once playback is
-    // paused before stopping audio. As mpv does not provide an event indicating a frame step has
-    // completed the time used must not be too short or will catch mpv still drawing when stepping.
-    displayIdleTimer = Timer(timeInterval: 6.0, target: self, selector: #selector(stopDisplayLink), userInfo: nil, repeats: false)
-    RunLoop.current.add(displayIdleTimer!, forMode: .default)
   }
 
-#if !USE_ICC_PROFILE_AUTO
-  private func findProfilePath() -> String? {
-    guard let displayId = currentDisplay,
-          let uuid = CGDisplayCreateUUIDFromDisplayID(displayId)?.takeRetainedValue() else {
-      return nil
-    }
-    typealias ProfileData = (uuid: CFUUID, profileUrl: URL?)
-    var argResult: ProfileData = (uuid, nil)
-    withUnsafeMutablePointer(to: &argResult) { data in
-      ColorSyncIterateDeviceProfiles({ (dict: CFDictionary?, ptr: UnsafeMutableRawPointer?) -> Bool in
-        if let info = dict as? [String: Any], let current = info["DeviceProfileIsCurrent"] as? Int {
-          let deviceID = info["DeviceID"] as! CFUUID
-          let ptr = ptr!.bindMemory(to: ProfileData.self, capacity: 1)
-          let uuid = ptr.pointee.uuid
-          if current == 1, deviceID == uuid {
-            let profileURL = info["DeviceProfileURL"] as! URL
-            ptr.pointee.profileUrl = profileURL
-            return false
-          }
-        }
-        return true
-      }, data)
-    }
-    guard let iccProfilePath = argResult.profileUrl?.path,
-          FileManager.default.fileExists(atPath: iccProfilePath) else {
-      return nil
-    }
-    return iccProfilePath
-  }
-#endif
-
-  /// Set the ICC profile and adjust the view layer.
-  /// - Important: IINA should be using the mpv
-  ///     [icc-profile-auto](https://mpv.io/manual/stable/#options-icc-profile-auto) option because that allows
-  ///     users to make use of the mpv [icc-profile](https://mpv.io/manual/stable/#options-icc-profile) option
-  ///     in their `mpv.conf` file since setting that option overrides `icc-profile-auto`. But `icc-profile-auto` is not
-  ///     working as reported in mpv issue [#17385](https://github.com/mpv-player/mpv/issues/17385). Until that
-  ///     problem is fixed, IINA must go back to using `icc-profile`. The code to support `icc-profile-auto` can be
-  ///     enabled by setting `USE_ICC_PROFILE_AUTO` in Xcode settings to test a proposed fix to `libmpv`.
+  /// Apply the user's preference for the ICC profile of the display.
+  ///
+  /// The video output tags the layer's colour space from the swapchain it negotiated and macOS colour
+  /// manages the window from that tag, so handing the renderer the display profile as well would
+  /// convert twice. Nothing here writes to the layer any more. The preference now only switches off
+  /// mpv's own profile handling, as it did before, so a `icc-profile` the user sets in `mpv.conf`
+  /// still applies unless the preference is off.
   private func setICCProfile() {
-    let screenColorSpace = player.mainWindow.window?.screen?.colorSpace
-    if !Preference.bool(for: .loadIccProfile) {
-      logHDR("Not using ICC profile due to user preference")
-#if USE_ICC_PROFILE_AUTO
-      player.mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
-#else
-      player.mpv.setString(MPVOption.GPURendererOptions.iccProfile, "")
-#endif
-    } else {
-#if USE_ICC_PROFILE_AUTO
-      if let screenColorSpace {
-        let name = screenColorSpace.localizedName ?? "unnamed"
-        logHDR("Using the ICC profile of the color space \(name)")
-        // Set MPV_RENDER_PARAM_ICC_PROFILE before enabling icc-profile-auto to true as mpv requires
-        // that parameter be set in the render context when icc-profile-auto is in use.
-        videoLayer.setRenderICCProfile(screenColorSpace)
-        player.mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, true)
-      } else {
-        logHDR("Failed find ICC profile to load", level: .error)
-        player.mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
-      }
-#else
-      if let iccProfilePath = findProfilePath() {
-        logHDR("Loading ICC profile: \(iccProfilePath)")
-        player.mpv.setString(MPVOption.GPURendererOptions.iccProfile, iccProfilePath)
-      } else {
-        logHDR("Failed to find ICC profile to load", level: .error)
-        player.mpv.setString(MPVOption.GPURendererOptions.iccProfile, "")
-      }
-#endif
+    guard !Preference.bool(for: .loadIccProfile) else {
+      logHDR("Using the colour space the video output tags on the layer")
+      return
     }
-
-    let sdrColorSpace = screenColorSpace?.cgColorSpace ?? VideoView.SRGB
-    if videoLayer.colorspace != sdrColorSpace {
-      let name: String = {
-        if let name = sdrColorSpace.name { return name as String }
-        if let screenColorSpace, let name = screenColorSpace.localizedName { return name }
-        return "Unspecified"
-      }()
-      log("Setting layer color space to \(name)")
-      videoLayer.colorspace = sdrColorSpace
-      videoLayer.wantsExtendedDynamicRangeContent = false
-      player.mpv.setString(MPVOption.GPURendererOptions.targetTrc, "auto")
-      player.mpv.setString(MPVOption.GPURendererOptions.targetPrim, "auto")
-    }
-  }
-
-  // MARK: - Error Logging
-
-  /// Check the result of calling a [Core Video](https://developer.apple.com/documentation/corevideo) method.
-  ///
-  /// If the result code is not [kCVReturnSuccess](https://developer.apple.com/documentation/corevideo/kcvreturnsuccess)
-  /// then a warning message will be logged. Failures are only logged because previously the result was not checked. We want to see if
-  /// calls have been failing before taking any action other than logging.
-  /// - Note: Error checking was added in response to issue [#4520](https://github.com/iina/iina/issues/4520)
-  ///         where a core video method unexpectedly failed.
-  /// - Parameters:
-  ///   - result: The [CVReturn](https://developer.apple.com/documentation/corevideo/cvreturn)
-  ///           [result code](https://developer.apple.com/documentation/corevideo/1572713-result_codes)
-  ///           returned by the core video method.
-  ///   - method: The core video method that returned the result code.
-  private func checkResult(_ result: CVReturn, _ method: String) {
-    guard result != kCVReturnSuccess else { return }
-    log("Core video method \(method) returned: \(codeToString(result)) (\(result))", level: .warning)
-  }
-
-  /// Return a string describing the given [CVReturn](https://developer.apple.com/documentation/corevideo/cvreturn)
-  ///           [result code](https://developer.apple.com/documentation/corevideo/1572713-result_codes).
-  ///
-  /// What is needed is an API similar to `strerr` for a `CVReturn` code. A search of Apple documentation did not find such a
-  /// method.
-  /// - Parameter code: The [CVReturn](https://developer.apple.com/documentation/corevideo/cvreturn)
-  ///           [result code](https://developer.apple.com/documentation/corevideo/1572713-result_codes)
-  ///           returned by a core video method.
-  /// - Returns: A description of what the code indicates.
-  private func codeToString(_ code: CVReturn) -> String {
-    switch code {
-    case kCVReturnSuccess:
-      return "Function executed successfully without errors"
-    case kCVReturnInvalidArgument:
-      return "At least one of the arguments passed in is not valid. Either out of range or the wrong type"
-    case kCVReturnAllocationFailed:
-      return "The allocation for a buffer or buffer pool failed. Most likely because of lack of resources"
-    case kCVReturnInvalidDisplay:
-      return "A CVDisplayLink cannot be created for the given DisplayRef"
-    case kCVReturnDisplayLinkAlreadyRunning:
-      return "The CVDisplayLink is already started and running"
-    case kCVReturnDisplayLinkNotRunning:
-      return "The CVDisplayLink has not been started"
-    case kCVReturnDisplayLinkCallbacksNotSet:
-      return "The output callback is not set"
-    case kCVReturnInvalidPixelFormat:
-      return "The requested pixelformat is not supported for the CVBuffer type"
-    case kCVReturnInvalidSize:
-      return "The requested size (most likely too big) is not supported for the CVBuffer type"
-    case kCVReturnInvalidPixelBufferAttributes:
-      return "A CVBuffer cannot be created with the given attributes"
-    case kCVReturnPixelBufferNotOpenGLCompatible:
-      return "The Buffer cannot be used with OpenGL as either its size, pixelformat or attributes are not supported by OpenGL"
-    case kCVReturnPixelBufferNotMetalCompatible:
-      return "The Buffer cannot be used with Metal as either its size, pixelformat or attributes are not supported by Metal"
-    case kCVReturnWouldExceedAllocationThreshold:
-      return """
-        The allocation request failed because it would have exceeded a specified allocation threshold \
-        (see kCVPixelBufferPoolAllocationThresholdKey)
-        """
-    case kCVReturnPoolAllocationFailed:
-      return "The allocation for the buffer pool failed. Most likely because of lack of resources. Check if your parameters are in range"
-    case kCVReturnInvalidPoolAttributes:
-      return "A CVBufferPool cannot be created with the given attributes"
-    case kCVReturnRetry:
-      return "a scan hasn't completely traversed the CVBufferPool due to a concurrent operation. The client can retry the scan"
-    default:
-      return "Unrecognized core video return code"
-    }
+    logHDR("Not using ICC profile due to user preference")
+    player.mpv.setString(MPVOption.GPURendererOptions.iccProfile, "")
   }
 }
 
@@ -646,18 +462,4 @@ extension VideoView {
   func log(_ message: @autoclosure () -> String, level: Logger.Level = .debug) {
     Logger.log(message, level: level, subsystem: subsystem)
   }
-}
-
-fileprivate func displayLinkCallback(
-  _ displayLink: CVDisplayLink, _ inNow: UnsafePointer<CVTimeStamp>,
-  _ inOutputTime: UnsafePointer<CVTimeStamp>,
-  _ flagsIn: CVOptionFlags,
-  _ flagsOut: UnsafeMutablePointer<CVOptionFlags>,
-  _ context: UnsafeMutableRawPointer?) -> CVReturn {
-  let videoView = unsafeBitCast(context, to: VideoView.self)
-  videoView.$isUninited.withReadLock() { isUninited in
-    guard !isUninited else { return }
-    videoView.player.mpv.mpvReportSwap()
-  }
-  return kCVReturnSuccess
 }
