@@ -23,15 +23,18 @@ class JavascriptAPISidebarView: JavascriptAPI, JavascriptAPISidebarViewExportabl
   private lazy var messageHub = JavascriptMessageHub(reference: self)
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
-    player!.mainWindow.sidebars.pluginView.removePluginTab(withIdentifier: instance.plugin.identifier)
+    messageHub.clearListeners()
+    guard let plugin = instance.plugin else { return }
+    player?.mainWindow.sidebars.pluginView.removePluginTab(withIdentifier: plugin.identifier)
   }
 
   func loadFile(_ path: String) {
+    guard let pluginInstance, let plugin = pluginInstance.plugin else { return }
     guard player!.mainWindow.loaded else {
       throwError(withMessage: "sidebar.loadFile called when window is not available. Please call it after receiving the \"iina.window-loaded\" event.")
       return
     }
-    let rootURL = pluginInstance.plugin.root
+    let rootURL = plugin.root
     let url = rootURL.appendingPathComponent(path)
     Utility.executeOnMainThread {
       let nav = pluginInstance.sidebarTabView.load(URLRequest(url: url))
@@ -43,12 +46,12 @@ class JavascriptAPISidebarView: JavascriptAPI, JavascriptAPISidebarViewExportabl
   }
 
   func show() {
+    guard let plugin = pluginInstance?.plugin else { return }
     guard player!.mainWindow.loaded else {
       throwError(withMessage: "sidebar.show called when window is not available. Please call it after receiving the \"iina.window-loaded\" event.")
       return
     }
-    let id = pluginInstance.plugin.identifier
-    player!.mainWindow.sidebars.show(sidebar: .plugins, tab: id, force: true, hideIfAlreadyShown: false)
+    player!.mainWindow.sidebars.show(sidebar: .plugins, tab: plugin.identifier, force: true, hideIfAlreadyShown: false)
   }
 
   func hide() {
@@ -60,6 +63,7 @@ class JavascriptAPISidebarView: JavascriptAPI, JavascriptAPISidebarViewExportabl
   }
 
   func postMessage(_ name: String, _ data: JSValue) {
+    guard let pluginInstance else { return }
     messageHub.postMessage(to: pluginInstance.sidebarTabView, name: name, data: data)
   }
 

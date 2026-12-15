@@ -77,4 +77,11 @@ ok("clearing, removing and recreating plugins unload them",
 ok("players created by a plugin reload too, and drop their plugins before they shut down",
   /for player in JavascriptAPIGlobalController\.playerCores where player\.loadsAllPlugins/.test(core) && /\$0\.clearPlugins\(\)\s*\$0\.mainWindow\.close\(\)\s*\$0\.shutdown\(\)/.test(global));
 
+// After an unload
+ok("a permission check fails closed without a plugin", /pluginInstance\?\.plugin\?\.permissions\.contains\(permission\) \?\? false/.test(api));
+ok("a late callback is dropped once the plugin is unloaded", /guard let pluginInstance, !pluginInstance\.isUnloaded else \{ return \}\s*function\.call/.test(api));
+ok("no API file unwraps the plugin of its instance unchecked",
+  ["JavascriptAPI", "JavascriptAPIPreferences", "JavascriptAPIUtils", "JavascriptAPISidebarView", "JavascriptAPIStandaloneWindow", "JavascriptAPIWebSocket"]
+    .every((name) => !/pluginInstance\.plugin\.(?!dataURL|tmpURL)/.test(read(name + ".swift"))));
+
 finish("PLUGIN HOST CHECKS");

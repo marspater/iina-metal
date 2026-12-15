@@ -29,6 +29,7 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   private var inSimpleMode = false
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
+    messageHub.clearListeners()
     guard instance.standaloneWindowCreated else { return }
     Utility.executeOnMainThread {
       instance.standaloneWindow.close()
@@ -36,24 +37,28 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   }
 
   func close() {
+    guard let pluginInstance else { return }
     Utility.executeOnMainThread {
       pluginInstance.standaloneWindow.close()
     }
   }
 
   func open() {
+    guard let pluginInstance else { return }
     Utility.executeOnMainThread {
       pluginInstance.standaloneWindow.makeKeyAndOrderFront(nil)
     }
   }
 
   func isOpen() -> Bool {
+    guard let pluginInstance else { return false }
     return pluginInstance.standaloneWindowCreated && Utility.executeOnMainThread {
        pluginInstance.standaloneWindow.isVisible
     }
   }
 
   func simpleMode() {
+    guard let pluginInstance else { return }
     Utility.executeOnMainThread {
       pluginInstance.standaloneWindow.isEnteringSimpleMode = true
       pluginInstance.standaloneWindow.webView.loadHTMLString(simpleModeHTMLString, baseURL: nil)
@@ -63,7 +68,8 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   }
 
   func loadFile(_ path: String) {
-    let rootURL = pluginInstance.plugin.root
+    guard let pluginInstance, let plugin = pluginInstance.plugin else { return }
+    let rootURL = plugin.root
     let url = rootURL.appendingPathComponent(path)
     inSimpleMode = false
     Utility.executeOnMainThread {
@@ -73,7 +79,7 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   }
 
   func postMessage(_ name: String, _ data: JSValue) {
-    guard pluginInstance.standaloneWindowCreated else { return }
+    guard let pluginInstance, pluginInstance.standaloneWindowCreated else { return }
     messageHub.postMessage(to: pluginInstance.standaloneWindow.webView, name: name, data: data)
   }
 
@@ -100,7 +106,7 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   }
 
   func setProperty(_ properties: JSValue) {
-    guard pluginInstance.standaloneWindowCreated,
+    guard let pluginInstance, let plugin = pluginInstance.plugin, pluginInstance.standaloneWindowCreated,
       let dict = properties.toObject() as? [String: Any] else { return }
     let window = pluginInstance.standaloneWindow;
     func setStyleMask(_ mask: NSWindow.StyleMask, _ value: Any) {
@@ -117,7 +123,7 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
       case "title":
         if let title = value as? String {
           Utility.executeOnMainThread {
-            window.title = title + " — \(pluginInstance.plugin.name)"
+            window.title = title + " — \(plugin.name)"
           }
         }
       case "resizable":
@@ -142,6 +148,7 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
   }
 
   func setFrame(_ w: JSValue, _ h: JSValue, _ x: JSValue, _ y: JSValue) {
+    guard let pluginInstance else { return }
     // we need to get the values on current thread
     let w = w.isNumber ? CGFloat(w.toDouble()) : nil
     let h = h.isNumber ? CGFloat(h.toDouble()) : nil

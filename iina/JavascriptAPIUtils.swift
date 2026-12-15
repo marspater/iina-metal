@@ -37,10 +37,10 @@ fileprivate extension Process {
 
 class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
   func keychainWrite(_ service: String, _ name: String, _ password: String) -> Any {
-    if service.isEmpty {
+    guard !service.isEmpty, let plugin = pluginInstance?.plugin else {
       return false
     }
-    let serviceName = "\(pluginInstance.plugin.identifier) - \(service)"
+    let serviceName = "\(plugin.identifier) - \(service)"
     do {
       try KeychainAccess.write(username: name, password: password, forService: .init(serviceName))
       return true
@@ -50,10 +50,10 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
   }
   
   func keychainRead(_ service: String, _ name: String) -> Any {
-    if service.isEmpty {
+    guard !service.isEmpty, let plugin = pluginInstance?.plugin else {
       return false
     }
-    let serviceName = "\(pluginInstance.plugin.identifier) - \(service)"
+    let serviceName = "\(plugin.identifier) - \(service)"
     do {
       let (_, result) = try KeychainAccess.read(username: name, forService: .init(serviceName))
       return result
