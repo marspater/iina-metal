@@ -165,6 +165,31 @@ distinct. That proves the chain renders; it does not prove a frame rate.
 - Both drivers negotiate `bgr10a2Unorm` with an ITUR_2100_PQ colour space for HDR content and
   report `video-target-params` pq/bt.2020 with the C2 option set.
 
+### Human checkpoint 1 material
+
+Frames for a person to judge, in `~/.capy/artifacts/captain-malicious-puss/renders/META-21/`:
+
+| Sheet | Content |
+|---|---|
+| `hc1-face-eyes-t310.png`, `hc1-face-skin-t310.png`, `hc1-face-hair-t310.png` | 1:1 pixel crops at 1.5x: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, and VideoToolbox super-resolution |
+| `hc1-credits-text-t600.png` | same six at t=600 s, a text and edge-edge check only: that frame is the end credits, not film texture |
+| `hc1-dv-p5-kk-vs-mvk.png`, `hc1-hdr10plus-kk-vs-mvk.png` | KosmicKrisp against MoltenVK, same frame of each user HDR file |
+| `hc1-sdr-trio.png` | KosmicKrisp, MoltenVK and stock IINA on one SDR frame |
+
+How each column was made, because the columns must be comparable:
+
+- The five mpv columns are window captures of one player per chain (mpv 0.42 cannot rebuild a chain in
+  a running session on this build), a 1280x534 source rendered at 1.5x into a 1920-wide layer, then
+  cropped 1:1 with no rescaling anywhere in the sheet.
+- The VideoToolbox column comes from the specialised lane's tool at 1.5x, 1920x801, the same frame
+  (frame 7440 at t=310 s, frame 14400 at t=600 s). Apple's scaler offers only 1.5x, 2x and 4x and
+  refuses sources wider than 1280 px, so 1.5x is the only factor that compares with these.
+- The QuickTime column is **not in the sheet**. QuickTime 10.5 shows its "media isn't compatible"
+  alert for these files (the profile 5 clip's 6-channel E-AC-3 audio), and while that sheet is up its
+  window stays 700x270 with no video, so a capture is a flat grey frame. Dismissing it needs one
+  Continue click that has to come from a person; three automated attempts failed and one was killed
+  before it could report. Recorded as blocked, not as a result.
+
 ### Pending
 
 - The twenty-minute battery rows: both HDR files on KosmicKrisp, and each of the four live-action
