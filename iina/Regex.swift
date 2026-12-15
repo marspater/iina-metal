@@ -8,7 +8,7 @@
 
 import Foundation
 
-class Regex {
+final class Regex: Sendable {
 
   static let aspect = Regex("\\A\\d+(\\.\\d+)?:\\d+(\\.\\d+)?\\Z")
   static let httpFileName = Regex("attachment; filename=(.+?)\\Z")
@@ -19,7 +19,7 @@ class Regex {
   static let githubURL = Regex("^https://github.com/[\\w-]+/[\\w-]+/?$")
   static let githubRepo = Regex("^([^/]+)/([^/]+)/?$")
 
-  var regex: NSRegularExpression?
+  let regex: NSRegularExpression?
 
   init (_ pattern: String) {
     if let exp = try? NSRegularExpression(pattern: pattern, options: []) {

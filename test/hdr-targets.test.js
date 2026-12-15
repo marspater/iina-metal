@@ -91,17 +91,25 @@ check("the SDR arm returns the target to auto", [sdrPrim, sdrTrc], ["auto", "aut
 check("the SDR arm turns the colour-space hint off", sdrHintOff, true, OWNER);
 
 const wideGamut = src.functionBody(video, "private func wantsWideGamutTarget()") || "";
-check("a wide gamut SDR file gets a Display P3 target", [sdrPrims[0], sdrTrcs[0]], ["display-p3", "srgb"], OWNER);
+check("a wide gamut file on the SDR target gets Display P3", [sdrPrims[0], sdrTrcs[0]], ["display-p3", "srgb"], OWNER);
 check(
-  "only wide gamut SDR primaries on a P3 display take it",
+  "only wide gamut primaries on a P3 display take it, HDR files shown in standard range included",
   [
     (wideGamut.match(/\[([^\]]+)\]\.contains\(primaries\)/) || [])[1],
     /canRepresent\(\.p3\)/.test(wideGamut),
-    /gamma != "pq", gamma != "hlg"/.test(wideGamut),
-    /let wideGamut = !hdrVideo && wantsWideGamutTarget\(\)/.test(sdrArm),
+    /let wideGamut = wantsWideGamutTarget\(\)/.test(sdrArm),
   ],
-  ['"display-p3", "dci-p3", "bt.2020"', true, true, true],
+  ['"display-p3", "dci-p3", "bt.2020"', true, true],
   "bt.709 keeps the target it had; on an sRGB display mpv's gamut mapping beats macOS clipping"
+);
+const mpvInit = src.functionBody(src.read("iina/MPVController.swift") || "", "func mpvInit()") || "";
+const userConf = mpvInit.indexOf("MPVOption.ProgramBehavior.configDir");
+const hdrDetail = ['hdrPeakPercentile, "99.995"', 'hdrContrastRecovery, "0.30"'].map((o) => mpvInit.indexOf(o));
+check(
+  "the HDR detail options go in before the user's own configuration",
+  hdrDetail.map((at) => at > 0 && at < userConf),
+  [true, true],
+  "an option set after the user's would override it"
 );
 check(
   "the P3 target uses the piecewise sRGB curve and both arms hand it back",
@@ -273,10 +281,22 @@ check(
   "mpv frees the event data when the next event is read"
 );
 check(
-  "the Live Text snapshot is taken under the uninit read lock",
-  /isUninited\.withReadLock/.test(layer) && /rawScreenshot\(\)/.test(layer),
+  "the Live Text snapshot holds the mpv handle gate",
+  /func rawScreenshot\(\) -> RawScreenshot\? \{\s*handleGate\.use/.test(mpvCtl) && /rawScreenshot\(\)/.test(layer),
   true,
-  "uninit() destroys the mpv handle under the write lock"
+  "it runs off the main thread, which destroys the mpv handle"
+);
+check(
+  "mpv is destroyed after its callback is removed and the other threads have left",
+  /mpv_set_wakeup_callback\(mpv, nil, nil\)\s*handleGate\.close\(\)\s*mpv_destroy\(mpv\)\s*mpv = nil/.test(mpvCtl),
+  true,
+  "a late event would otherwise read a freed handle"
+);
+check(
+  "a layer copy sets no Metal property",
+  /override init\(layer: Any\) \{(?:(?!\n  \})[\s\S])*?\b(device|pixelFormat|colorspace|wantsExtendedDynamicRangeContent) = /.test(layer),
+  false,
+  "Core Animation copies the layer when its scale changes, and the copy has no Metal state"
 );
 check(
   "a display without EDR never takes the HDR arm",

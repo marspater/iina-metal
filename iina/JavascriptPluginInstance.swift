@@ -47,7 +47,10 @@ class JavascriptPluginInstance {
     DispatchQueue(label: "com.colliderli.iina.plugin.\(plugin.identifier)", qos: .background)
   }()
 
-  lazy var subsystem = Logger.makeSubsystem("\(isGlobal ? "global" : "player\(player.label!)") - \(plugin.name)", ["puzzlepiece.extension"])
+  let subsystem: Logger.Subsystem
+
+  /// Set by `unload()`. From then on no callback may enter the plugin's JavaScript.
+  private(set) var isUnloaded = false
 
   var currentFile: URL? {
     currentFileStack.last
@@ -56,6 +59,7 @@ class JavascriptPluginInstance {
 
   init(player: PlayerCore?, plugin: JavascriptPlugin) {
     self.plugin = plugin
+    subsystem = Logger.makeSubsystem("\(player.map { "player\($0.label!)" } ?? "global") - \(plugin.name)", ["puzzlepiece.extension"])
 
     if let player {
       // normal plugin instance
@@ -70,9 +74,23 @@ class JavascriptPluginInstance {
   }
 
   deinit {
-    if let plugin = self.plugin {
-      Logger.log("Unload \(plugin.name)", level: .debug, subsystem: subsystem)
+    if !isUnloaded { tearDown() }
+  }
+
+  /// Ends this instance. Call it before its replacement is created: the two share an identifier, and the hooks of a
+  /// plugin are removed by identifier.
+  func unload() {
+    guard !isUnloaded else { return }
+    isUnloaded = true
+    // A player that has shut down has no mpv left for the plugin to clean up.
+    if let player, ![.shuttingDown, .shutDown].contains(player.info.state) {
+      (apis["event"] as? JavascriptAPIEvent)?.emitWillUnload()
     }
+    tearDown()
+  }
+
+  private func tearDown() {
+    Logger.log("Unload", level: .debug, subsystem: subsystem)
     polyfill.removeAllTimers()
     apis.values.forEach { $0.cleanUp(self) }
   }
@@ -81,7 +99,7 @@ class JavascriptPluginInstance {
     guard let host = url.host else {
       return false
     }
-    guard plugin.domainList.contains(where: { domain -> Bool in
+    guard let plugin, plugin.domainList.contains(where: { domain -> Bool in
       if domain == "*" {
         return true
       } else if domain.hasPrefix("*.") {
@@ -93,6 +111,18 @@ class JavascriptPluginInstance {
       return false
     }
     return true
+  }
+
+  /// Whether a web view of this plugin may load the URL: the plugin's own files, the blank page that simple mode
+  /// loads its HTML into, and the sites in the plugin's domain list.
+  func canNavigate(to url: URL?) -> Bool {
+    guard let url, let plugin else { return false }
+    switch url.scheme?.lowercased() {
+    case "about": return true
+    case "file": return isInsideFolder(url, root: plugin.root)
+    case "http", "https": return canAccess(url: url)
+    default: return false
+    }
   }
 
   @objc func menuItemAction(_ sender: NSMenuItem) {

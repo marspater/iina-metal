@@ -17,7 +17,7 @@ import JavaScriptCore
 
 class JavascriptAPIPreferences: JavascriptAPI, JavascriptAPIPreferencesExportable {
   @objc func get(_ key: String) -> Any? {
-    let plugin = pluginInstance.plugin!
+    guard let plugin = pluginInstance?.plugin else { return nil }
     if let value = plugin.preferences[key] {
       return value
     }
@@ -29,10 +29,10 @@ class JavascriptAPIPreferences: JavascriptAPI, JavascriptAPIPreferencesExportabl
   }
 
   @objc func set(_ key: String, _ value: Any) {
-    pluginInstance.plugin.preferences[key] = value
+    pluginInstance?.plugin?.preferences[key] = value
   }
 
   @objc func sync() {
-    pluginInstance.plugin.syncPreferences()
+    pluginInstance?.plugin?.syncPreferences()
   }
 }

@@ -133,7 +133,6 @@ class ThumbnailCache {
       file.write(jpegData)
     }
 
-    CacheManager.shared.needsRefresh = true
     log("Finished writing thumbnail cache.")
   }
 

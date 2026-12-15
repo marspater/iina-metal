@@ -48,4 +48,55 @@ ok("http.download writes off main and rejects when the file cannot be written", 
 ok("http completions go back to main", (http.match(/DispatchQueue\.main\.async/g) || []).length >= 2);
 ok("message hub escapes names and payloads", /JSONEncoder\(\)\.encode\(string\)/.test(hub) && !/_emit\(`/.test(hub));
 
+// Web views: WebKit only calls this method when its handler type matches the SDK's
+for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneWindow", "GuideWindowController", "SettingsPagePlugin"]) {
+  ok(name + " declares the navigation policy with the SDK's handler type",
+    /decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable \(WKNavigationActionPolicy\) -> Void\)/.test(read(name + ".swift")));
+}
+const instance = read("JavascriptPluginInstance.swift");
+for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneWindow"]) {
+  ok(name + " allows only what canNavigate accepts", /canNavigate\(to: navigationAction\.request\.url\) == true \? \.allow : \.cancel/.test(read(name + ".swift")));
+}
+ok("canNavigate allows the plugin's files, blank pages and listed sites, and nothing else",
+  /func canNavigate[^]*?case "about": return true\s*case "file": return isInsideFolder\(url, root: plugin\.root\)\s*case "http", "https": return canAccess\(url: url\)\s*default: return false/.test(instance));
+
+// Unload
+const core = read("PlayerCore.swift");
+const plugin = read("JavascriptPlugin.swift");
+const event = read("JavascriptAPIEvent.swift");
+const global = read("JavascriptAPIGlobal.swift");
+ok("unload runs once and tells the plugin before it tears down",
+  /func unload\(\) \{\s*guard !isUnloaded else \{ return \}\s*isUnloaded = true[^]*?emitWillUnload\(\)[^]*?tearDown\(\)\s*\}/.test(instance));
+ok("the unload event reaches only the plugin's own listeners", /for \(id, name\) in addedListeners where name == \.pluginWillUnload/.test(event));
+ok("a reload unloads the old instance before it creates the new one",
+  /func reloadPlugin\(_[^]*?instance\.unload\(\)[^]*?JavascriptPluginInstance\(player: self, plugin: plugin\)/.test(core) &&
+  /unloadGlobalInstance\(\)\s*globalInstance = \.init/.test(plugin));
+ok("clearing, removing and recreating plugins unload them",
+  /func clearPlugins\(\)[^]*?forEach \{ \$0\.unload\(\) \}/.test(core) && /func remove\(\) -> Int\? \{\s*unloadGlobalInstance\(\)/.test(plugin) &&
+  /func recreateAllPlugins\(\) \{\s*plugins\.forEach \{ \$0\.unloadGlobalInstance\(\) \}/.test(plugin));
+ok("players created by a plugin reload too, and drop their plugins before they shut down",
+  /for player in JavascriptAPIGlobalController\.playerCores where player\.loadsAllPlugins/.test(core) && /\$0\.clearPlugins\(\)\s*\$0\.mainWindow\.close\(\)\s*\$0\.shutdown\(\)/.test(global));
+
+// After an unload
+ok("a permission check fails closed without a plugin", /pluginInstance\?\.plugin\?\.permissions\.contains\(permission\) \?\? false/.test(api));
+ok("a late callback is dropped once the plugin is unloaded", /guard let pluginInstance, !pluginInstance\.isUnloaded else \{ return \}\s*function\.call/.test(api));
+ok("no API file unwraps the plugin of its instance unchecked",
+  ["JavascriptAPI", "JavascriptAPIPreferences", "JavascriptAPIUtils", "JavascriptAPISidebarView", "JavascriptAPIStandaloneWindow", "JavascriptAPIWebSocket"]
+    .every((name) => !/pluginInstance\.plugin\.(?!dataURL|tmpURL)/.test(read(name + ".swift"))));
+
+// Threads: JavaScript is entered on main only
+ok("exec hooks run on main, the last one queued before EOF is signalled",
+  /output\.finish\(\) \{\s*DispatchQueue\.main\.async \{ hook\.call[^]*?\}\s*\}\s*eof\.signal\(\)/.test(utils) &&
+  /forHook: hook != nil\) \{\s*DispatchQueue\.main\.async \{ hook\?\.call/.test(utils));
+ok("the xmlrpc result returns to main", /xmlrpc\.call\(method, args\) \{ response in\s*DispatchQueue\.main\.async/.test(http));
+ok("the web socket send result returns to main", /callback: \{ error in\s*DispatchQueue\.main\.async/.test(ws));
+ok("every web socket callback forwards to main",
+  (server.match(/(newConnectionHandler|stateUpdateHandler) = \{ \[weak self\] \w+ in\s*DispatchQueue\.main\.async/g) || []).length === 3 &&
+  /DispatchQueue\.main\.async \{\s*self\?\.delegate\?\.connection\(connID, receivedData/.test(server));
+
+const devTool = read("JavascriptDevTool.swift");
+ok("the developer tool forgets its window and context on close", /window\.onClose = [^]*?exceptionHandler = previousHandler[^]*?logHandler = nil\s*windows\[ctx\] = nil/.test(devTool));
+ok("the developer tool never waits for main from inside JavaScript", !/executeOnMainThread|main\.sync/.test(devTool));
+ok("a collected listener is skipped", !/listeners\[name\] else|callback\.value\.call/.test(hub) && !/callback\?\.value\.call/.test(read("PluginInputManager.swift")));
+
 finish("PLUGIN HOST CHECKS");

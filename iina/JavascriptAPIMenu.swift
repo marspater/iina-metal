@@ -41,33 +41,34 @@ class JavascriptAPIMenu: JavascriptAPI, JavascriptAPIMenuExportable {
   }
 
   func addItem(_ item: JavascriptPluginMenuItem) {
-    self.pluginInstance.menuItems.append(item)
+    pluginInstance?.menuItems.append(item)
   }
 
   func items() -> [JavascriptPluginMenuItem] {
-    return self.pluginInstance.menuItems
+    return pluginInstance?.menuItems ?? []
   }
 
   func removeAt(_ index: Int) -> Bool {
-    guard let item = self.pluginInstance.menuItems[at: index] else {
+    guard let pluginInstance, let item = pluginInstance.menuItems[at: index] else {
       return false
     }
     if let action = item.action {
       JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
     }
-    self.pluginInstance.menuItems.remove(at: index)
+    pluginInstance.menuItems.remove(at: index)
     return true
   }
 
   func removeAllItems() {
-    for item in self.pluginInstance.menuItems {
+    guard let pluginInstance else { return }
+    for item in pluginInstance.menuItems {
       item.forAllSubItems {
         if let action = $0.action {
           JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
         }
       }
     }
-    self.pluginInstance.menuItems.removeAll()
+    pluginInstance.menuItems.removeAll()
   }
 
   func forceUpdate() {

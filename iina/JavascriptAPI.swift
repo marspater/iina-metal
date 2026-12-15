@@ -9,6 +9,23 @@
 import Foundation
 import JavaScriptCore
 
+/// A JavaScript function that native code calls later. The call is dropped once the plugin has been unloaded.
+final class JavascriptCallback {
+  private let function: JSValue
+  private weak var pluginInstance: JavascriptPluginInstance?
+
+  init(_ function: JSValue, _ pluginInstance: JavascriptPluginInstance?) {
+    self.function = function
+    self.pluginInstance = pluginInstance
+  }
+
+  /// Must be called on main, like every other entry into a plugin's JavaScript.
+  func call(withArguments args: [Any]) {
+    guard let pluginInstance, !pluginInstance.isUnloaded else { return }
+    function.call(withArguments: args)
+  }
+}
+
 class JavascriptAPI: NSObject {
   weak var context: JSContext!
   weak var player: PlayerCore?
@@ -40,7 +57,7 @@ class JavascriptAPI: NSObject {
   }
 
   func permitted(to permission: JavascriptPlugin.Permission) -> Bool {
-    return pluginInstance.plugin.permissions.contains(permission)
+    return pluginInstance?.plugin?.permissions.contains(permission) ?? false
   }
 
   /// Checks whether the plugin is permitted to open the URL and returns the normalized URL string.
@@ -77,8 +94,11 @@ class JavascriptAPI: NSObject {
   func extraSetup() { }
   func cleanUp(_ instance: JavascriptPluginInstance) { }
 
-  func createPromise(_ block: @escaping @convention(block) (JSValue, JSValue) -> Void) -> JSValue {
-    return context.objectForKeyedSubscript("Promise")!.construct(withArguments: [JSValue(object: block, in: context)!])
+  func createPromise(_ block: @escaping (JavascriptCallback, JavascriptCallback) -> Void) -> JSValue {
+    let executor: @convention(block) (JSValue, JSValue) -> Void = { [weak pluginInstance] resolve, reject in
+      block(JavascriptCallback(resolve, pluginInstance), JavascriptCallback(reject, pluginInstance))
+    }
+    return context.objectForKeyedSubscript("Promise")!.construct(withArguments: [JSValue(object: executor, in: context)!])
   }
 
   /// Expand the magic strings such as `@tmp`, `@data` and `@plugin` in the path.
@@ -87,17 +107,18 @@ class JavascriptAPI: NSObject {
   ///   - forceLocalPath: whether the path must be a file system path
   /// - Returns: `local`: whether the path is inside the plugin's private folder
   func parsePath(_ path: String, forceLocalPath: Bool = true, forWrite: Bool = false) -> (path: String?, local: Bool) {
+    guard let plugin = pluginInstance?.plugin else { return (nil, false) }
     if path.hasPrefix("@tmp/") {
-      return (expandPath(path, byReplacing: "tmp", with: pluginInstance.plugin.tmpURL), true)
+      return (expandPath(path, byReplacing: "tmp", with: plugin.tmpURL), true)
     } else if path.hasPrefix("@data/") {
-      return (expandPath(path, byReplacing: "data", with: pluginInstance.plugin.dataURL), true)
+      return (expandPath(path, byReplacing: "data", with: plugin.dataURL), true)
     } else if path.hasPrefix("@plugin/") {
       // The plugin's own files are readable by anyone, but changing them needs the file system permission.
       if forWrite && !permitted(to: .accessFileSystem) {
         throwError(withMessage: "Writing to @plugin requires the permission \"\(JavascriptPlugin.Permission.accessFileSystem.rawValue)\" in its Info.json.")
         return (nil, false)
       }
-      return (expandPath(path, byReplacing: "plugin", with: pluginInstance.plugin.root), false)
+      return (expandPath(path, byReplacing: "plugin", with: plugin.root), false)
     }
 
     let trackType: MPVTrack.TrackType? =
@@ -130,8 +151,8 @@ class JavascriptAPI: NSObject {
       }
       return (
         absPath,
-        isInsideFolder(URL(fileURLWithPath: absPath), root: pluginInstance.plugin.dataURL) ||
-        isInsideFolder(URL(fileURLWithPath: absPath), root: pluginInstance.plugin.tmpURL)
+        isInsideFolder(URL(fileURLWithPath: absPath), root: plugin.dataURL) ||
+        isInsideFolder(URL(fileURLWithPath: absPath), root: plugin.tmpURL)
       )
     } ?? (nil, false)
   }

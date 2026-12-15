@@ -8,6 +8,7 @@
 
 import Cocoa
 import JavaScriptCore
+import Synchronization
 import VideoToolbox
 
 fileprivate let yes_str = "yes"
@@ -82,6 +83,52 @@ struct MPVHookValue {
   }
 }
 
+/// Resumes one run of an mpv hook, at most once.
+///
+/// Plugins may call the `next` they are given twice, or keep it and call it later. mpv documents a second
+/// `mpv_hook_continue` for the same run as undefined behavior.
+final class HookContinuation {
+  private let pending: Mutex<(() -> Void)?>
+
+  init(_ resume: @escaping () -> Void) { pending = Mutex(resume) }
+
+  func callAsFunction() {
+    let resume = pending.withLock { pending in
+      defer { pending = nil }
+      return pending
+    }
+    resume?()
+  }
+}
+
+/// Keeps the mpv handle alive while code that is not on the main thread uses it.
+///
+/// The handle is destroyed on the main thread. Every use on another thread goes through `use`, and the main
+/// thread calls `close` before it destroys the handle.
+/// - Important: `body` must never wait for the main thread, because `close` blocks it.
+final class MPVHandleGate: Sendable {
+  private let isClosed = Mutex(false)
+  private let users = DispatchGroup()
+
+  /// Runs `body`, or returns `nil` without running it if the handle is being destroyed.
+  func use<R>(_ body: () throws -> R) rethrows -> R? {
+    let entered = isClosed.withLock { isClosed in
+      // Entering under the lock, so `close` either sees this user or turns it away.
+      if !isClosed { users.enter() }
+      return !isClosed
+    }
+    guard entered else { return nil }
+    defer { users.leave() }
+    return try body()
+  }
+
+  /// Turns new users away and waits for the current ones.
+  func close() {
+    isClosed.withLock { $0 = true }
+    users.wait()
+  }
+}
+
 // Global functions
 
 class MPVController: NSObject {
@@ -89,8 +136,10 @@ class MPVController: NSObject {
     static let screenshot: UInt64 = 1000000
   }
 
-  // The mpv_handle
+  // The mpv_handle. Off the main thread, use it only inside `handleGate.use`.
   var mpv: OpaquePointer!
+
+  let handleGate = MPVHandleGate()
 
   /// [DispatchQueue](https://developer.apple.com/documentation/dispatch/dispatchqueue) for reading `mpv`
   /// events.
@@ -113,6 +162,9 @@ class MPVController: NSObject {
 
   @Atomic private var hooks: [UInt64: MPVHookValue] = [:]
   private var hookCounter: UInt64 = 1
+
+  /// Plugin hooks mpv is waiting for, by mpv's hook ID. Only used on the main thread.
+  private var hooksInProgress: [UInt64: (pluginID: String, next: HookContinuation)] = [:]
 
   let observeProperties: [String: mpv_format] = [
     MPVProperty.trackList: MPV_FORMAT_NONE,
@@ -580,6 +632,11 @@ class MPVController: NSObject {
       Preference.bool(for: key) ? "avfoundation" : "coreaudio"
     }
 
+    // The HDR half of mpv's high-quality profile, set before the user's options so those win. The scaler
+    // half is left out: the upscaler plugin sets it when enlarging, and 4K60 Dolby Vision already drops frames.
+    chkErr(setOptionString(MPVOption.GPURendererOptions.hdrPeakPercentile, "99.995", level: .verbose))
+    chkErr(setOptionString(MPVOption.GPURendererOptions.hdrContrastRecovery, "0.30", level: .verbose))
+
     // Set user defined conf dir.
     if Preference.bool(for: .enableAdvancedSettings),
        Preference.bool(for: .useUserDefinedConfDir),
@@ -723,6 +780,10 @@ class MPVController: NSObject {
   ///
   /// - Returns: The frame as packed RGB pixels, or `nil` if mpv could not produce one.
   func rawScreenshot() -> RawScreenshot? {
+    handleGate.use { takeRawScreenshot() } ?? nil
+  }
+
+  private func takeRawScreenshot() -> RawScreenshot? {
     guard let mpv else { return nil }
     guard var args = try? MPVNode.create([MPVCommand.screenshotRaw.rawValue, "video", "bgra"] as [Any?]) else {
       return nil
@@ -751,6 +812,8 @@ class MPVController: NSObject {
   /// the video output drew into must stay alive until this returns.
   func mpvUninitRendering() {
     guard mpv != nil else { return }
+    mpv_set_wakeup_callback(mpv, nil, nil)
+    handleGate.close()
     mpv_destroy(mpv)
     mpv = nil
   }
@@ -763,6 +826,7 @@ class MPVController: NSObject {
     // Remove observers for IINA preferences. Must not attempt to change a mpv setting in response
     // to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
+    guard mpv != nil else { return }
     // Remove observers for mpv properties. Because 0 was passed for reply_userdata when registering
     // mpv property observers all observers can be removed in one call.
     mpv_unobserve_property(mpv, 0)
@@ -782,6 +846,7 @@ class MPVController: NSObject {
     // Remove observers for IINA preference. Must not attempt to change a mpv setting
     // in response to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
+    guard mpv != nil else { return }
     // Remove observers for mpv properties. Because 0 was passed for reply_userdata when
     // registering mpv property observers all observers can be removed in one call.
     mpv_unobserve_property(mpv, 0)
@@ -791,6 +856,9 @@ class MPVController: NSObject {
   }
 
   // MARK: - Command & property
+
+  // Work queued on the main thread can still get here after the core is gone, and mpv does not accept a null
+  // handle. Reads then return an empty value.
 
   private func makeCArgs(_ command: MPVCommand, _ args: [String?]) -> [String?] {
     if args.count > 0 && args.last == nil {
@@ -824,6 +892,7 @@ class MPVController: NSObject {
   }
 
   func command(rawString: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     log("Run command: \(rawString)", level: level)
     return mpv_command_string(mpv, rawString)
   }
@@ -848,23 +917,27 @@ class MPVController: NSObject {
   }
 
   func observe(property: String, format: mpv_format = MPV_FORMAT_DOUBLE) {
+    guard mpv != nil else { return }
     mpv_observe_property(mpv, 0, property, format)
   }
 
   // Set property
   func setFlag(_ name: String, _ flag: Bool, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(flag)", level: level)
     var data: Int32 = flag ? 1 : 0
     mpv_set_property(mpv, name, MPV_FORMAT_FLAG, &data)
   }
 
   func setInt(_ name: String, _ value: Int, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = Int64(value)
     mpv_set_property(mpv, name, MPV_FORMAT_INT64, &data)
   }
 
   func setDouble(_ name: String, _ value: Double, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = value
     mpv_set_property(mpv, name, MPV_FORMAT_DOUBLE, &data)
@@ -872,12 +945,14 @@ class MPVController: NSObject {
 
   @discardableResult
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     log("Set property: \(name)=\(value)", level: level)
     return mpv_set_property_string(mpv, name, value)
   }
 
   @discardableResult
   func setStringToDefault(_ name: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     guard let value = MPVOptionDefaults.shared.getString(name) else {
       log("Failed to obtain default for option: \(name)", level: .error)
       return MPV_ERROR_OPTION_NOT_FOUND.rawValue
@@ -894,24 +969,28 @@ class MPVController: NSObject {
   }
 
   func getInt(_ name: String) -> Int {
+    guard mpv != nil else { return 0 }
     var data = Int64()
     mpv_get_property(mpv, name, MPV_FORMAT_INT64, &data)
     return Int(data)
   }
 
   func getDouble(_ name: String) -> Double {
+    guard mpv != nil else { return 0 }
     var data = Double()
     mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &data)
     return data
   }
 
   func getFlag(_ name: String) -> Bool {
+    guard mpv != nil else { return false }
     var data = Int32()
     mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &data)
     return data > 0
   }
 
   func getString(_ name: String) -> String? {
+    guard mpv != nil else { return nil }
     let cstr = mpv_get_property_string(mpv, name)
     let str: String? = cstr == nil ? nil : String(cString: cstr!)
     mpv_free(cstr)
@@ -920,6 +999,7 @@ class MPVController: NSObject {
 
   /** Get filter. only "af" or "vf" is supported for name */
   func getFilters(_ name: String) -> [MPVFilter] {
+    guard mpv != nil else { return [] }
     Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "getFilters() do not support \(name)!")
 
     var result: [MPVFilter] = []
@@ -968,6 +1048,7 @@ class MPVController: NSObject {
   /// - Parameter index: Index of the filter to be removed.
   /// - Returns: `true` if the filter was successfully removed, `false` if the filter was not removed.
   func removeFilter(_ name: String, _ index: Int) -> Bool {
+    guard mpv != nil else { return false }
     Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "removeFilter() does not support \(name)!")
 
     // Get the current list of filters from mpv as a mpv_node tree.
@@ -1049,6 +1130,7 @@ class MPVController: NSObject {
   }
 
   func getNode(_ name: String) -> Any? {
+    guard mpv != nil else { return nil }
     var node = mpv_node()
     mpv_get_property(mpv, name, MPV_FORMAT_NODE, &node)
     let parsed = try? MPVNode.parse(node)
@@ -1057,6 +1139,7 @@ class MPVController: NSObject {
   }
 
   func setNode(_ name: String, _ value: Any) {
+    guard mpv != nil else { return }
     guard var node = try? MPVNode.create(value) else {
       log("setNode: cannot encode value for \(name)", level: .error)
       return
@@ -1081,6 +1164,7 @@ class MPVController: NSObject {
   // MARK: - Hooks
 
   func addHook(_ name: MPVHook, priority: Int32 = 0, hook: MPVHookValue) {
+    guard mpv != nil else { return }
     $hooks.withLock {
       mpv_hook_add(mpv, hookCounter, name.rawValue, priority)
       $0[hookCounter] = hook
@@ -1089,28 +1173,60 @@ class MPVController: NSObject {
   }
 
   func removeHooks(withIdentifier id: String) {
-    $hooks.withLock { hooks in
-      hooks.filter { (k, v) in v.isJavascript && v.id == id }.keys.forEach { hooks.removeValue(forKey: $0) }
+    // Releasing a hook waits for JavaScript to leave its context, and a script inside `addHook` waits for
+    // this lock. So the removed hooks are released after the lock.
+    let removed = $hooks.withLock { hooks in
+      hooks.filter { (k, v) in v.isJavascript && v.id == id }.keys.map { hooks.removeValue(forKey: $0) }
     }
+    _ = removed
+    DispatchQueue.main.async { [self] in
+      // A hook that has started may be waiting for a timer that died with the plugin.
+      hooksInProgress.values.filter { $0.pluginID == id }.forEach { $0.next() }
+    }
+  }
+
+  /// Run the given hook and let mpv continue when it is done.
+  ///
+  /// Plugins run on the main thread only. mpv waits until `mpv_hook_continue` is called.
+  private func runHook(_ userData: UInt64, hookID: UInt64) {
+    guard let hook = $hooks.withLock({ $0[userData] }) else {
+      // Hook not found, probably because it's from an unloaded plugin.
+      // Still need to call hook_continue otherwise it will stuck.
+      log("Hook \(hookID) not found", level: .warning)
+      continueHook(hookID)
+      return
+    }
+    let next = HookContinuation { [weak self] in
+      DispatchQueue.main.async { self?.continueHook(hookID) }
+    }
+    if hook.isJavascript, let pluginID = hook.id {
+      hooksInProgress[hookID] = (pluginID, next)
+    }
+    hook.call { next() }
+  }
+
+  private func continueHook(_ hookID: UInt64) {
+    hooksInProgress[hookID] = nil
+    guard let mpv else { return }
+    mpv_hook_continue(mpv, hookID)
   }
 
   // MARK: - Events
 
   // Read event and handle it async
   private func readEvents() {
-    queue.async {
-      while ((self.mpv) != nil) {
-        let event = mpv_wait_event(self.mpv, 0)!
-        let eventId = event.pointee.event_id
-        // Do not deal with mpv-event-none
-        if eventId == MPV_EVENT_NONE {
-          break
-        }
-        self.handleEvent(event)
-        // Must stop reading events once the mpv core is shutdown.
-        if eventId == MPV_EVENT_SHUTDOWN {
-          break
-        }
+    queue.async { [self] in
+      var hasMore = true
+      while hasMore {
+        hasMore = handleGate.use {
+          let event = mpv_wait_event(mpv, 0)!
+          let eventId = event.pointee.event_id
+          // Do not deal with mpv-event-none
+          guard eventId != MPV_EVENT_NONE else { return false }
+          handleEvent(event)
+          // Must stop reading events once the mpv core is shutdown.
+          return eventId != MPV_EVENT_SHUTDOWN
+        } ?? false
       }
     }
   }
@@ -1137,16 +1253,7 @@ class MPVController: NSObject {
       let userData = event.pointee.reply_userdata
       let hookEvent = event.pointee.data.bindMemory(to: mpv_event_hook.self, capacity: 1).pointee
       let hookID = hookEvent.id
-      guard let hook = $hooks.withLock({ $0[userData] }) else {
-        // Hook not found, probably because it's from an unloaded plugin.
-        // Still need to call hook_continue otherwise it will stuck.
-        log("Hook \(hookID) not found", level: .warning)
-        mpv_hook_continue(self.mpv, hookID)
-        break
-      }
-      hook.call {
-        mpv_hook_continue(self.mpv, hookID)
-      }
+      DispatchQueue.main.async { self.runHook(userData, hookID: hookID) }
 
     case MPV_EVENT_PROPERTY_CHANGE:
       let dataOpaquePtr = OpaquePointer(event.pointee.data)

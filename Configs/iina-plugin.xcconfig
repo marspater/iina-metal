@@ -11,3 +11,5 @@
 
 LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 PRODUCT_NAME = $(TARGET_NAME)
+
+SWIFT_VERSION = 6.0

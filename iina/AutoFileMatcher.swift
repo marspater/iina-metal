@@ -92,6 +92,8 @@ class AutoFileMatcher {
       if hasWildcard { p.deleteLast(2) }
       // handle absolute paths
       let pathURL = path.hasPrefix("/") || path.hasPrefix("~") ? URL(fileURLWithPath: p, isDirectory: true) : currentFolder.appendingPathComponent(p, isDirectory: true)
+      // Subtitles are not looked for on network and cloud volumes.
+      if Utility.isOnRemoteVolume(pathURL.standardizedFileURL.path) { continue }
       // handle wildcards
       if hasWildcard {
         // append all sub dirs
@@ -106,7 +108,7 @@ class AutoFileMatcher {
     log("Searching subtitles from \(subDirs.count) directories...")
     log("\(subDirs)", level: .verbose)
     // get all possible sub files
-    var subtitles = filesGroupedByMediaType[.sub]!
+    var subtitles = Utility.isOnRemoteVolume(currentFolder.path) ? [] : filesGroupedByMediaType[.sub]!
     for subDir in subDirs {
       try checkTicket()
       if let contents = try? fm.contentsOfDirectory(at: subDir, includingPropertiesForKeys: nil, options: searchOptions) {
@@ -130,17 +132,19 @@ class AutoFileMatcher {
         addedCurrentVideo = true
       } else if addedCurrentVideo {
         try checkTicket()
-        player.appendToPlaylist(video.path, silent: true)
+        player.mpv.handleGate.use { player.appendToPlaylist(video.path, silent: true) }
       } else {
-        let count = player.mpv.getInt(MPVProperty.playlistCount)
-        let current = player.mpv.getInt(MPVProperty.playlistPos)
-        try checkTicket()
-        player.appendToPlaylist(video.path, silent: true)
-        player.mpv.command(.playlistMove, args: ["\(count)", "\(current)"], checkError: false,
-                           level: .verbose) { err in
-          if err == MPV_ERROR_COMMAND.rawValue { needQuit = true }
-          if err != 0 {
-            self.log("Error \(err) when adding files to playlist", level: .error)
+        try player.mpv.handleGate.use {
+          let count = player.mpv.getInt(MPVProperty.playlistCount)
+          let current = player.mpv.getInt(MPVProperty.playlistPos)
+          try checkTicket()
+          player.appendToPlaylist(video.path, silent: true)
+          player.mpv.command(.playlistMove, args: ["\(count)", "\(current)"], checkError: false,
+                             level: .verbose) { err in
+            if err == MPV_ERROR_COMMAND.rawValue { needQuit = true }
+            if err != 0 {
+              self.log("Error \(err) when adding files to playlist", level: .error)
+            }
           }
         }
       }

@@ -561,6 +561,15 @@ class NowPlayingInfoManager {
     let isNetworkResource = player.info.isNetworkResource
     let ticket = artworkTicket
     let tracks = player.info.videoTracks
+    let needsQLThumbnail = artworkKind.need(.qlThumbnail)
+    // Quick Look thumbnail generation may initially fail due to thumbnail creation taking too
+    // long. But because the generator caches thumbnails a following request for the same
+    // thumbnail may succeed. Thus we want to retry generation requests, but limit the number
+    // of retries as the generator may be failing due to it not supporting the kind of media.
+    // Quick Look opens the file again and reads from the middle of it. On a remote volume that competes with
+    // playback for the connection.
+    let mayTryQuickLook = !player.info.isStreamed && needsQLThumbnail && artworkQLGenerationRetries < artworkQLGenerationMaxRetries
+    if mayTryQuickLook { artworkQLGenerationRetries += 1 }
     artworkQueue.async { [self] in
       // Look for front cover artwork. If found, no need to do anything more.
       guard !searchTracksForArtwork(player, url, ticket, tracks) else { return }
@@ -574,12 +583,8 @@ class NowPlayingInfoManager {
         return
       }
 
-      // If we already have a Quick Look thumbnail then nothing more to do. NOTE that we are
-      // reading artworkKind from a background thread and it may not represent the media item
-      // currently being processed in artworkQueue and could change at any point in time. This
-      // is not a problem has actions are coordinated using the ticket once running on the main
-      // thread.
-      guard artworkKind.need(.qlThumbnail) else {
+      // If we already have a Quick Look thumbnail then nothing more to do.
+      guard needsQLThumbnail else {
         DispatchQueue.main.async { [self] in
           defer { artworkUpdateComplete() }
           guard artworkTicket == ticket else { return }
@@ -588,15 +593,8 @@ class NowPlayingInfoManager {
         return
       }
 
-      // Quick Look thumbnail generation may initially fail due to thumbnail creation taking too
-      // long. But because the generator caches thumbnails a following request for the same
-      // thumbnail may succeed. Thus we want to retry generation requests, but limit the number
-      // of retries as the generator may be failing due to it not supporting the kind of media.
-      if artworkQLGenerationRetries == artworkQLGenerationMaxRetries {
-        log("Maximum number of Quick Look thumbnail generation attempts reached", level: .verbose)
-      }
-      artworkQLGenerationRetries += 1
-      guard artworkQLGenerationRetries <= artworkQLGenerationMaxRetries else {
+      guard mayTryQuickLook else {
+        log("Not generating a Quick Look thumbnail: too many attempts, or the file is remote", level: .verbose)
         // Skip Quick Look generation and fall back to using an OSC thumbnail for the artwork.
         DispatchQueue.main.async { [self] in
           defer { artworkUpdateComplete() }

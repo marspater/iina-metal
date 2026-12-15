@@ -154,13 +154,6 @@ func terminateTaskIfRunning() {
   }
 }
 
-[SIGTERM, SIGINT].forEach { sig in
-  signal(sig) { _ in
-    terminateTaskIfRunning()
-    exit(1)
-  }
-}
-
 atexit {
   if isStdin || keepRunning {
     terminateTaskIfRunning()
@@ -168,6 +161,24 @@ atexit {
 }
 
 task.launch()
+
+// A signal handler may only call async-signal-safe functions, which `terminate` and `exit` are not, so
+// the signals arrive on a queue instead. Not the main queue: `waitUntilExit` blocks it. They are
+// ignored only after the launch, because a child inherits ignored signals.
+let signalSources = [SIGTERM, SIGINT].map { sig in
+  signal(sig, SIG_IGN)
+  let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+  // `@Sendable` keeps the closure off the main actor, which it would otherwise trap on. `_exit` skips the
+  // `atexit` closure for the same reason.
+  source.setEventHandler { @Sendable [task] in
+    if task.isRunning {
+      task.terminate()
+    }
+    _exit(1)
+  }
+  source.resume()
+  return source
+}
 
 if isStdin || keepRunning {
   task.waitUntilExit()

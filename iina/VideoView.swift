@@ -583,13 +583,13 @@ extension VideoView {
     mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
-  /// Whether this SDR file has colours outside sRGB that the window's display can show.
+  /// Whether this file has colours outside sRGB that the window's display can show in standard range.
   ///
-  /// mpv's automatic SDR target is sRGB, which squeezes such a file before macOS sees it. On a display
-  /// that is not P3 that is still the better result: mpv maps the gamut where macOS would clip it.
+  /// mpv's automatic SDR target is sRGB, which squeezes such a file before macOS sees it. An HDR file
+  /// shown in standard range is one too. On a display that is not P3 that is still the better result:
+  /// mpv maps the gamut where macOS would clip it.
   private func wantsWideGamutTarget() -> Bool {
     guard window?.screen?.canRepresent(.p3) == true,
-          let gamma = player.mpv.getString(MPVProperty.videoParamsGamma), gamma != "pq", gamma != "hlg",
           let primaries = player.mpv.getString(MPVProperty.videoParamsPrimaries) else { return false }
     return ["display-p3", "dci-p3", "bt.2020"].contains(primaries)
   }
@@ -619,7 +619,7 @@ extension VideoView {
   /// With tone mapping disabled these options will be set to their default values.
   private func setToneMappingForSDR(hdrVideo: Bool) {
     guard let mpv = player.mpv else { return }
-    let wideGamut = !hdrVideo && wantsWideGamutTarget()
+    let wideGamut = wantsWideGamutTarget()
     if wideGamut {
       logHDR("Asking mpv for a Display P3 target")
       // macOS decodes a Display P3 layer with the piecewise sRGB curve. Encoding it as a pure power

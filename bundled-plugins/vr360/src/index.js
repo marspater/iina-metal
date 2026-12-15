@@ -707,7 +707,7 @@ event.on("iina.window-screen.changed", scheduleAspect);
 event.on("iina.pip.changed", scheduleAspect);
 event.on("iina.music-mode.changed", scheduleAspect);
 
-event.on("iina.window-will-close", function () {
+function stop() {
   windowClosed = true;
   if (aspectTimer !== null) {
     clearTimeout(aspectTimer);
@@ -719,7 +719,10 @@ event.on("iina.window-will-close", function () {
   }
   restoreAspectRatio();
   session.teardown();
-});
+}
+event.on("iina.window-will-close", stop);
+// Disabled, reloaded or updated: without this mpv keeps projecting with nothing left to turn it off.
+event.on("iina.plugin-will-unload", stop);
 
 buildMenu();
 

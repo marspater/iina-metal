@@ -43,6 +43,20 @@ ok("background tasks are counted, not flagged",
   /backgroundTaskCount \+= 1/.test(core) && /backgroundTaskCount -= 1/.test(core) && !/backgroundTaskInUse = (true|false)/.test(core));
 ok("cross-thread PlaybackInfo properties are atomic",
   ["currentURL", "videoDuration", "currentSubsInfo", "currentVideosInfo"].every((n) => new RegExp("@Atomic var " + n + "\\b").test(info)));
-ok("thumbnail cache read is checked against the current file", /guard self\.info\.mpvMd5 == cacheName/.test(core));
+ok("thumbnail cache read is checked against the current file", /guard info\.mpvMd5 == cacheName, info\.state\.active/.test(core));
+ok("late thumbnails are compared with the current file on the main thread",
+  /func didGenerate\([^{]*\{\s*DispatchQueue\.main\.async \{ \[self\] in\s*guard let url = info\.currentURL, url\.path == filename/.test(core));
+ok("no attribute is written to a file on a remote volume",
+  /url\.isFileURL, !info\.isRemoteFile \{[\s\S]{0,700}setxattr/.test(core));
+
+const mpvSource = src.read("iina/MPVController.swift") || "";
+ok("every mpv accessor returns when the handle is gone",
+  ["command(rawString", "setFlag(", "setInt(", "setDouble(", "setString(", "getInt(", "getDouble(", "getFlag(", "getString(", "getNode(", "setNode("]
+    .every((name) => /^[^\n]*\n\s*guard mpv != nil else/.test(src.functionBody(mpvSource, "func " + name) || "")));
+
+const subtitleSearch = src.functionBody(src.read("iina/AutoFileMatcher.swift") || "", "func getAllPossibleSubs()") || "";
+ok("subtitles are not looked for on a remote volume, next to the video or in a search folder",
+  /isOnRemoteVolume\(currentFolder\.path\) \? \[\] :/.test(subtitleSearch) &&
+  /isOnRemoteVolume\(pathURL[^\n]*\{ continue \}[\s\S]*contentsOfDirectory/.test(subtitleSearch));
 
 finish("WINDOW LIFECYCLE CHECKS");

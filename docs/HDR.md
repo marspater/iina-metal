@@ -38,7 +38,7 @@ which of the two is right is a visual call against QuickTime that has not been m
 | Content | `target-colorspace-hint` | `target-trc` | `target-prim` | `target-peak` |
 |---|---|---|---|---|
 | SDR | off, with `target-trc`/`target-prim` back to `auto` (`setToneMappingForSDR()`) | `auto` | `auto` | `auto` |
-| SDR with P3 or BT.2020 primaries, on a P3 display | on (`setToneMappingForSDR()`) | `srgb`, with `treat-srgb-as-power22=no` | `display-p3` | `auto` |
+| P3 or BT.2020 primaries in standard range, on a P3 display | on (`setToneMappingForSDR()`) | `srgb`, with `treat-srgb-as-power22=no` | `display-p3` | `auto` |
 | HDR10 (PQ, BT.2020) | on | `pq` | `bt.2020` | display peak, below |
 | HLG | on | `hlg` | `bt.2020` | display peak |
 | Dolby Vision profile 5 / 8 | on | `pq` | `bt.2020` | display peak |
@@ -46,7 +46,7 @@ which of the two is right is a visual call against QuickTime that has not been m
 `target-colorspace-hint` is what makes the driver negotiate an extended-range swapchain; `auto` is not
 used because mpv does not implement it on macOS.
 
-**Why wide gamut SDR gets a Display P3 target.** With the hint off the swapchain is sRGB, so mpv squeezed a
+**Why wide gamut video in standard range gets a Display P3 target.** With the hint off the swapchain is sRGB, so mpv squeezed a
 P3 file into sRGB before macOS saw it. The layer is now tagged Display P3 and the squeeze is gone. The
 `treat-srgb-as-power22=no` is what keeps the brightness: macOS decodes the layer with the piecewise sRGB
 curve, and mpv's default encodes a pure 2.2 power. Measured off-screen on the shipped libraries, as
@@ -58,8 +58,15 @@ curve, and mpv's default encodes a pure 2.2 power. Measured off-screen on the sh
 | Display P3, mpv's default curve | 44 | 65 | 104 | 208 | 512 | 832 |
 | Display P3, `treat-srgb-as-power22=no` | 13 | 31 | 77 | 194 | 516 | 837 |
 
-BT.709 files, and any file on a display that cannot show P3, keep the sRGB target. An HDR file with HDR
-off also keeps it. The comparison with QuickTime on the panel has not been made (**untested**).
+BT.709 files, and any file on a display that cannot show P3, keep the sRGB target. An HDR file shown in
+standard range takes the P3 one: on the patch clip the greys from 100 to 1000 nits move by at most 6 of
+1023. The comparison with QuickTime on the panel has not been made (**untested**).
+
+**Tone mapping detail.** The app sets `hdr-peak-percentile=99.995` and `hdr-contrast-recovery=0.30`, the HDR
+half of mpv's `high-quality` profile, before the user's own options. The 100 to 1000 nit greys are unchanged
+by it. The scaler half is left out: the upscaler plugin already sets `ewa_lanczossharp` when it enlarges a video, and Dolby Vision
+4K60 at 3420x2148 already drops frames with the default scaler (71 to 297 of about 720 over four runs,
+against 180 to 505 with it and 10 to 319 with the HDR half alone).
 
 **Why `bt.2020` and not the file's primaries.** The driver tags the layer from the swapchain, and a PQ
 swapchain is BT.2020, so asking mpv for Display P3 output into a BT.2020-tagged layer would make macOS
@@ -182,12 +189,13 @@ The outcomes differ in tone mapping:
 | Outcome | Tone mapping | Layer tag | `hdrAvailable` |
 |---|---|---|---|
 | HDR file, HDR on, headroom | `setToneMappingForHDR()` (`applyEdrDecision()`) | PQ or HLG | true |
-| HDR file, HDR switched off | `setToneMappingForSDR()` | none, `target-colorspace-hint` back to `off`, and the ICC path runs | true |
-| HDR file, panel can show EDR but has no live headroom | `setToneMappingForSDR()` (`applyEdrDecision()`) | none, `target-colorspace-hint` back to `off` | true |
-| HDR file, panel without EDR | `setToneMappingForSDR()` (`applyEdrDecision()`) | none, `target-colorspace-hint` back to `off` | false |
-| Not a HDR file | `setToneMappingForSDR()` (`applyEdrDecision()`) | none | false |
+| HDR file, HDR switched off | `setToneMappingForSDR()` | Display P3 for P3 or BT.2020 primaries on a P3 display, else sRGB; the ICC path runs | true |
+| HDR file, panel can show EDR but has no live headroom | `setToneMappingForSDR()` (`applyEdrDecision()`) | as above | true |
+| HDR file, panel without EDR | `setToneMappingForSDR()` (`applyEdrDecision()`) | as above | false |
+| Not a HDR file | `setToneMappingForSDR()` (`applyEdrDecision()`) | as above | false |
 
-Except for wide gamut SDR, `setToneMappingForSDR()` turns `target-colorspace-hint` off, returns `target-trc` and `target-prim` to `auto` and
+Without a P3 target, `setToneMappingForSDR()` turns `target-colorspace-hint` off and returns `target-trc` and
+`target-prim` to `auto`. Either way it returns
 `target-peak`, `tone-mapping` and `tone-mapping-param` to `auto`/`default`, or to mpv's defaults when
 tone mapping is off. An HDR file that ends here keeps the target peak, algorithm and parameter the user
 set; an SDR file gets `auto`.

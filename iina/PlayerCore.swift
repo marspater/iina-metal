@@ -359,16 +359,27 @@ class PlayerCore: NSObject {
 
   static func reloadPluginForAll(_ plugin: JavascriptPlugin, forced: Bool = false) {
     playerCores.forEach { $0.reloadPlugin(plugin, forced: forced) }
+    // Players created by a plugin are not in `playerCores`. Without `enablePlugins` such a player holds only its
+    // owner's instance, and it is closed when the owner is unloaded.
+    for player in JavascriptAPIGlobalController.playerCores where player.loadsAllPlugins {
+      let isCurrent = player.plugins.contains { $0.plugin === plugin }
+      player.reloadPlugin(plugin, forced: forced && !isCurrent)
+    }
     AppDelegate.shared.menuController?.updatePluginMenu()
   }
 
+  private var loadsAllPlugins = false
+
   func clearPlugins() {
+    let instances = plugins
     pluginMap.removeAll()
     plugins.removeAll()
+    instances.forEach { $0.unload() }
   }
 
   func loadPlugins() {
-    pluginMap.removeAll()
+    loadsAllPlugins = true
+    clearPlugins()
     plugins = JavascriptPlugin.plugins.compactMap { plugin in
       guard plugin.enabled else { return nil }
       let instance = JavascriptPluginInstance(player: self, plugin: plugin)
@@ -379,16 +390,14 @@ class PlayerCore: NSObject {
 
   func reloadPlugin(_ plugin: JavascriptPlugin, forced: Bool = false) {
     let id = plugin.identifier
-    if let _ = pluginMap[id] {
-      if plugin.enabled {
-        // no need to reload, unless forced
-        guard forced else { return }
-        pluginMap[id] = JavascriptPluginInstance(player: self, plugin: plugin)
-      } else {
-        pluginMap.removeValue(forKey: id)
-      }
-    } else {
-      guard plugin.enabled else { return }
+    if let instance = pluginMap[id] {
+      // no need to reload, unless forced
+      guard forced || !plugin.enabled else { return }
+      pluginMap.removeValue(forKey: id)
+      plugins.removeAll { $0 === instance }
+      instance.unload()
+    }
+    if plugin.enabled {
       pluginMap[id] = JavascriptPluginInstance(player: self, plugin: plugin)
     }
 
@@ -526,6 +535,7 @@ class PlayerCore: NSObject {
     info.currentURL = url
     info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     info.isNetworkResource = isNetwork
+    info.isRemoteFile = url.isFileURL && Utility.isOnRemoteVolume(url.path)
     info.audioTracks = []
     info.chapters = []
     info.playlist = []
@@ -2071,9 +2081,11 @@ class PlayerCore: NSObject {
       info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     }
     info.isNetworkResource = !info.currentURL!.isFileURL
+    info.isRemoteFile = info.currentURL!.isFileURL && Utility.isOnRemoteVolume(path)
 
-    // set "date last opened" attribute
-    if let url = info.currentURL, url.isFileURL {
+    // set "date last opened" attribute. Not on a remote volume: those that cannot store attributes get a
+    // "._" file next to the video instead, and it is a network request on the main thread.
+    if let url = info.currentURL, url.isFileURL, !info.isRemoteFile {
       let time = Date().timeIntervalSince1970
       // Data mimics timespec struct
       let ts = [UInt64(time), UInt64(time.truncatingRemainder(dividingBy: 1) * 1_000_000_000)]
@@ -2110,13 +2122,13 @@ class PlayerCore: NSObject {
             guard !loadedSubs.contains(sub) else { continue }
             loadedSubs.insert(sub)
             try checkTicket(currentTicket)
-            loadExternalSubFile(sub, suppressError: true)
+            mpv.handleGate.use { loadExternalSubFile(sub, suppressError: true) }
           }
           // set sub to the first one
           try checkTicket(currentTicket)
-          setTrack(1, forType: .sub)
+          mpv.handleGate.use { setTrack(1, forType: .sub) }
         }
-        autoSearchOnlineSub()
+        autoSearchOnlineSub(ticket: currentTicket)
       } catch TicketExpiredError.ticketExpired {
         log("Background task stopping due to ticket expiration")
       } catch let err {
@@ -2340,6 +2352,7 @@ class PlayerCore: NSObject {
       }
       info.currentURL = nil
       info.isNetworkResource = false
+      info.isRemoteFile = false
     }
     receivedEndFileWhileLoading = false
     // close the window if stopped
@@ -2609,19 +2622,17 @@ class PlayerCore: NSObject {
     }
   }
 
-  private func autoSearchOnlineSub() {
-    Thread.sleep(forTimeInterval: 0.5)
-    if Preference.bool(for: .autoSearchOnlineSub) && !info.isNetworkResource &&
-      (info.videoDuration?.second ?? 0.0) >= Preference.double(for: .autoSearchThreshold) * 60 {
-      info.$subTracks.withLock {
-        if $0.isEmpty {
-          DispatchQueue.main.async {
-            self.mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)
-          }
-        }
-      }
+  private func autoSearchOnlineSub(ticket: Int) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+      // The ticket changes when another file starts or the player stops.
+      guard backgroundQueueTicket == ticket, info.state.active,
+            Preference.bool(for: .autoSearchOnlineSub), !info.isNetworkResource,
+            (info.videoDuration?.second ?? 0.0) >= Preference.double(for: .autoSearchThreshold) * 60,
+            info.$subTracks.withLock({ $0.isEmpty }) else { return }
+      mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)
     }
   }
+
   /**
    Add files in the same folder to playlist.
    It basically follows the following steps:
@@ -2685,7 +2696,7 @@ class PlayerCore: NSObject {
       // The timer can't be stopped if the mini player is being used as it always displays the OSC
       // or if the timer is updating the information being displayed in the Touch Bar.
       useTimer = true
-    } else if info.isNetworkResource {
+    } else if info.isStreamed {
       // May need to show, hide, or update buffering indicator at any time.
       useTimer = true
     } else {
@@ -2841,11 +2852,12 @@ class PlayerCore: NSObject {
 
     case .time:
       let isNetworkStream = info.isNetworkResource
+      let isStreamed = info.isStreamed
       syncPosition()
       info.videoRemaining?.second = Preference.bool(for: .scaleRemainingTime) ?
       mpv.getDouble(MPVProperty.playtimeRemainingFull) :
       mpv.getDouble(MPVProperty.timeRemainingFull)
-      if isNetworkStream {
+      if isStreamed {
         // Update cache info
         info.pausedForCache = mpv.getFlag(MPVProperty.pausedForCache)
         let cacheState = mpv.getNode(MPVProperty.demuxerCacheState) as? [String: Any] ?? [:]
@@ -2859,7 +2871,7 @@ class PlayerCore: NSObject {
         if !self.isInMiniPlayer && mainWindow.fsState.isFullscreen && mainWindow.displayTimeAndBatteryInFullScreen && !mainWindow.additionalInfoView.isHidden {
           self.mainWindow.additionalInfoView.update()
         }
-        if isNetworkStream {
+        if isStreamed {
           self.mainWindow.bufferIndicatorView.updateNetworkState()
         }
       }
@@ -2887,6 +2899,7 @@ class PlayerCore: NSObject {
       }
     }
     DispatchQueue.main.async {
+      guard self.info.state.active else { return }
       self.mainWindow.displayOSD(osd,
                                  autoHide: autoHide,
                                  forcedTimeout: forcedTimeout,
@@ -2913,40 +2926,36 @@ class PlayerCore: NSObject {
       log("...stopped because cannot get file path", level: .warning)
       return
     }
-    if !Preference.bool(for: .enableThumbnailForRemoteFiles) {
-      if let attrs = try? url.resourceValues(forKeys: Set([.volumeIsLocalKey])), !attrs.volumeIsLocal! {
-        log("...stopped because file is on a mounted remote drive", level: .warning)
-        return
-      }
+    if info.isRemoteFile && !Preference.bool(for: .enableThumbnailForRemoteFiles) {
+      log("...stopped because file is on a remote drive")
+      return
     }
-    if Preference.bool(for: .enableThumbnailPreview) {
-      if let cacheName = info.mpvMd5, ThumbnailCache.fileIsCached(forName: cacheName, forVideo: info.currentURL) {
-        log("Found thumbnail cache")
-        thumbnailQueue.async {
-          if let thumbnails = ThumbnailCache.read(forName: cacheName) {
-            DispatchQueue.main.async {
-              // The file may have changed while the cache was being read.
-              guard self.info.mpvMd5 == cacheName else { return }
-              self.info.thumbnails = thumbnails
-              self.info.thumbnailsReady = true
-              self.info.thumbnailsProgress = 1
-              self.refreshTouchBarSlider()
-              // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now
-              // available.
-              NowPlayingInfoManager.shared.updateInfo()
-            }
-          } else {
-            self.log("Cannot read thumbnail from cache", level: .error)
-          }
+    guard Preference.bool(for: .enableThumbnailPreview), let cacheName = info.mpvMd5 else { return }
+    let thumbWidth = Int32(Preference.integer(for: .thumbnailWidth)) * 2
+    thumbnailQueue.async { [self] in
+      let cached = ThumbnailCache.fileIsCached(forName: cacheName, forVideo: url) ?
+        ThumbnailCache.read(forName: cacheName) : nil
+      DispatchQueue.main.async { [self] in
+        // The file may have changed while the cache was being read.
+        guard info.mpvMd5 == cacheName, info.state.active else { return }
+        if let cached {
+          log("Found thumbnail cache")
+          thumbnailsCompleted(cached)
+        } else {
+          log("Request new thumbnails")
+          ffmpegController.generateThumbnail(forFile: url.path, thumbWidth: thumbWidth)
         }
-      } else {
-        log("Request new thumbnails")
-        ffmpegController.generateThumbnail(
-          forFile: url.path,
-          thumbWidth:Int32(Preference.integer(for: .thumbnailWidth)) * 2
-        )
       }
     }
+  }
+
+  private func thumbnailsCompleted(_ thumbnails: [FFThumbnail]) {
+    info.thumbnails = thumbnails
+    info.thumbnailsReady = true
+    info.thumbnailsProgress = 1
+    refreshTouchBarSlider()
+    // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now available.
+    NowPlayingInfoManager.shared.updateInfo()
   }
 
   func makeTouchBar() -> NSTouchBar {
@@ -3008,16 +3017,14 @@ class PlayerCore: NSObject {
   }
 
   func getPlaylist() {
-    info.$playlist.withLock { playlist in
-      playlist.removeAll()
-      let playlistCount = mpv.getInt(MPVProperty.playlistCount)
-      for index in 0..<playlistCount {
-        let playlistItem = MPVPlaylistItem(filename: mpv.getString(MPVProperty.playlistNFilename(index))!,
-                                           isCurrent: mpv.getFlag(MPVProperty.playlistNCurrent(index)),
-                                           isPlaying: mpv.getFlag(MPVProperty.playlistNPlaying(index)),
-                                           title: mpv.getString(MPVProperty.playlistNTitle(index)))
-        playlist.append(playlistItem)
-      }
+    // One request for the whole list, and no lock held while waiting for mpv.
+    let nodes = mpv.getNode(MPVProperty.playlist) as? [[String: Any?]] ?? []
+    info.playlist = nodes.compactMap { node in
+      guard let filename = node["filename"] as? String else { return nil }
+      return MPVPlaylistItem(filename: filename,
+                             isCurrent: node["current"] as? Bool ?? false,
+                             isPlaying: node["playing"] as? Bool ?? false,
+                             title: node["title"] as? String)
     }
   }
 
@@ -3188,6 +3195,9 @@ class PlayerCore: NSObject {
    It may take some time to run this method, so it should be used in background.
    */
   func refreshCachedVideoInfo(forVideoPath path: String) {
+    // Probing a file on a cloud drive downloads the parts that hold its index. Doing that for every row of
+    // the playlist made the video being opened wait about ten times longer.
+    guard !Utility.isOnRemoteVolume(path) else { return }
     guard let dict = FFmpegController.probeVideoInfo(forFile: path) else { return }
     let progress: VideoTime? = {
       let url = URL(fileURLWithPath: path)
@@ -3218,28 +3228,28 @@ class PlayerCore: NSObject {
 
 extension PlayerCore: FFmpegControllerDelegate {
 
+  // These are called on the thumbnail generator's queue. The current file is compared on the main thread, in
+  // the same step that uses the result, so a late result cannot reach the next file or its cache.
+
   func didUpdate(_ thumbnails: [FFThumbnail]?, forFile filename: String, withProgress progress: Int) {
-    guard let currentFilePath = info.currentURL?.path, currentFilePath == filename else { return }
-    log("Got new thumbnails, progress \(progress)")
-    if let thumbnails {
-      info.$thumbnails.withLock { $0.append(contentsOf: thumbnails) }
+    DispatchQueue.main.async { [self] in
+      guard info.currentURL?.path == filename, !info.thumbnailsReady else { return }
+      log("Got new thumbnails, progress \(progress)")
+      if let thumbnails {
+        info.$thumbnails.withLock { $0.append(contentsOf: thumbnails) }
+      }
+      info.thumbnailsProgress = Double(progress) / Double(ffmpegController.thumbnailCount)
+      refreshTouchBarSlider()
     }
-    info.thumbnailsProgress = Double(progress) / Double(ffmpegController.thumbnailCount)
-    refreshTouchBarSlider()
   }
 
   func didGenerate(_ thumbnails: [FFThumbnail], forFile filename: String, succeeded: Bool) {
-    guard let currentFilePath = info.currentURL?.path, currentFilePath == filename else { return }
-    log("Got all thumbnails, succeeded=\(succeeded)")
-    if succeeded {
-      info.thumbnails = thumbnails
-      info.thumbnailsReady = true
-      info.thumbnailsProgress = 1
-      refreshTouchBarSlider()
-      // OSC thumbnails may be used in Now Playing. Notify the manager thumbnails are now available.
-      DispatchQueue.main.async { NowPlayingInfoManager.shared.updateInfo() }
+    DispatchQueue.main.async { [self] in
+      guard let url = info.currentURL, url.path == filename else { return }
+      log("Got all thumbnails, succeeded=\(succeeded)")
+      guard succeeded else { return }
+      thumbnailsCompleted(thumbnails)
       if let cacheName = info.mpvMd5 {
-        let url = info.currentURL
         backgroundQueue.async {
           ThumbnailCache.write(thumbnails, forName: cacheName, forVideo: url)
         }

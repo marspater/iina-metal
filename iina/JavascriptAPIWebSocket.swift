@@ -28,6 +28,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
   var connStateHandler: JSManagedValue?
 
   func createServer(_ options: [String : Any]) {
+    guard let pluginInstance, !pluginInstance.isUnloaded, let plugin = pluginInstance.plugin else { return }
     if let previousServer = server {
       previousServer.stop()
       self.server = nil
@@ -36,7 +37,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
       throwError(withMessage: "ws.createServer: port not specified")
       return
     }
-    server = WebSocketServer(port: port, label: "\(pluginInstance.plugin.identifier).ws")
+    server = WebSocketServer(port: port, label: "\(plugin.identifier).ws")
     // The server should be created without any issue at this step,
     // but errors may occur if we add TLS support in the future.
     if server == nil {
@@ -48,6 +49,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
   }
 
   override func cleanUp(_ instance: JavascriptPluginInstance) {
+    server?.delegate = nil
     server?.stop()
     server = nil
   }
@@ -113,10 +115,12 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
       }
       do {
         try server.send(data: data, to: connEntry, callback: { error in
-          if let error {
-            reject.call(withArguments: [error.toDict()])
-          } else {
-            resolve.call(withArguments: ["success"])
+          DispatchQueue.main.async {
+            if let error {
+              reject.call(withArguments: [error.toDict()])
+            } else {
+              resolve.call(withArguments: ["success"])
+            }
           }
         })
       } catch (let error) {

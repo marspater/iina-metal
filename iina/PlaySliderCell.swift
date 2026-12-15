@@ -110,7 +110,7 @@ class PlaySliderCell: NSSliderCell {
     /// How far progressed the current video is, used for drawing the bar background
     var progress : CGFloat = 0;
 
-    if info.isNetworkResource,
+    if info.isStreamed,
       info.cacheTime != 0,
       let duration = info.videoDuration,
       duration.second != 0 {

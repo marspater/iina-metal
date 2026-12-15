@@ -15,7 +15,7 @@ class SafariExtensionHandler: SFSafariExtensionHandler {
       $0?.getActivePage {
         $0?.getPropertiesWithCompletionHandler {
           $0?.url.flatMap {
-            self.launchIINA(withURL: $0.absoluteString)
+            Self.launchIINA(withURL: $0.absoluteString)
           }
         }
       }
@@ -39,19 +39,19 @@ class SafariExtensionHandler: SFSafariExtensionHandler {
     case "OpenInIINA":
       page.getPropertiesWithCompletionHandler {
         $0?.url.flatMap {
-          self.launchIINA(withURL: $0.absoluteString)
+          Self.launchIINA(withURL: $0.absoluteString)
         }
       }
     case "OpenLinkInIINA":
       (userInfo?["url"] as? String).flatMap {
-        launchIINA(withURL: $0)
+        Self.launchIINA(withURL: $0)
       }
     default:
       assertionFailure("Invalid command")
     }
   }
 
-  func launchIINA(withURL url: String) {
+  private static func launchIINA(withURL url: String) {
     guard let escapedURL = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
       let url = URL(string: "iina://weblink?url=\(escapedURL)") else {
         return

@@ -36,6 +36,7 @@ class JavascriptAPIGlobalController: JavascriptAPI, JavascriptAPIGlobalControlle
   override func cleanUp(_ instance: JavascriptPluginInstance) {
     messageHub.clearListeners()
     instances.values.forEach {
+      $0.clearPlugins()
       $0.mainWindow.close()
       $0.shutdown()
       Self.playerCores.remove($0)
@@ -45,6 +46,7 @@ class JavascriptAPIGlobalController: JavascriptAPI, JavascriptAPIGlobalControlle
   }
 
   func createPlayerInstance(_ options: [String: Any]) -> Any {
+    guard let pluginInstance, !pluginInstance.isUnloaded else { return false }
     let url: String?
     if let urlString = options["url"] as? String {
       guard let allowedURL = shouldOpenURL(urlString) else {
@@ -105,9 +107,9 @@ class JavascriptAPIGlobalController: JavascriptAPI, JavascriptAPIGlobalControlle
       childAPIs[id]?.messageHub.callListener(forEvent: name, withDataObject: data.toObject())
     } else if target.isString {
       let label = target.toString()
-      if let pc = PlayerCore.playerCores.first(where: { $0.label == label }) {
-        let childPluginInstance = pc.plugins.first { $0.plugin == pluginInstance.plugin }!
-        let childAPI = childPluginInstance.apis["global"] as! JavascriptAPIGlobalChild
+      if let plugin = pluginInstance?.plugin,
+         let pc = PlayerCore.playerCores.first(where: { $0.label == label }),
+         let childAPI = pc.plugins.first(where: { $0.plugin == plugin })?.apis["global"] as? JavascriptAPIGlobalChild {
         childAPI.messageHub.callListener(forEvent: name, withDataObject: data.toObject())
       }
     }
@@ -122,6 +124,10 @@ class JavascriptAPIGlobalController: JavascriptAPI, JavascriptAPIGlobalControlle
 class JavascriptAPIGlobalChild: JavascriptAPI, JavascriptAPIGlobalChildExportable {
   var parentAPI: JavascriptAPIGlobalController!
   lazy var messageHub = JavascriptMessageHub(reference: self)
+
+  override func cleanUp(_ instance: JavascriptPluginInstance) {
+    messageHub.clearListeners()
+  }
 
   func getLabel() -> Any {
     return player?.userLabel ?? NSNull()

@@ -55,7 +55,7 @@ return -1;\
   double _timestamp;
 }
 
-- (int)getPeeksForFile:(NSString *)file thumbnailsWidth:(int)thumbnailsWidth;
+- (int)getPeeksForFile:(NSString *)file thumbnailsWidth:(int)thumbnailsWidth isCancelled:(BOOL (^)(void))isCancelled;
 - (void)saveThumbnail:(AVFrame *)pFrame width:(int)width height:(int)height index:(int)index realTime:(int)second forFile:(NSString *)file;
 
 @end
@@ -90,7 +90,10 @@ return -1;\
       return;
     }
     self->_timestamp = CACurrentMediaTime();
-    int success = [self getPeeksForFile:file thumbnailsWidth:thumbWidth];
+    int success = [self getPeeksForFile:file thumbnailsWidth:thumbWidth isCancelled:^{ return [weakOp isCancelled]; }];
+    if ([weakOp isCancelled]) {
+      return;
+    }
     if (self.delegate) {
       [self.delegate didGenerateThumbnails:[NSArray arrayWithArray:self->_thumbnails]
                                    forFile: file
@@ -102,8 +105,17 @@ return -1;\
 
 - (int)getPeeksForFile:(NSString *)file
        thumbnailsWidth:(int)thumbnailsWidth
+           isCancelled:(BOOL (^)(void))isCancelled
 {
   int i, ret;
+
+  // Freed in @finally, which every return below passes through.
+  AVFormatContext *pFormatCtx = NULL;
+  AVCodecContext *pCodecCtx = NULL;
+  AVFrame *pFrame = NULL;
+  AVFrame *pFrameRGB = NULL;
+  uint8_t *pFrameRGBBuffer = NULL;
+  struct SwsContext *sws_ctx = NULL;
 
   char *cFilename = strdup(file.fileSystemRepresentation);
   [_thumbnails removeAllObjects];
@@ -114,9 +126,9 @@ return -1;\
   // av_register_all();
 
   // Open video file
-  AVFormatContext *pFormatCtx = NULL;
   ret = avformat_open_input(&pFormatCtx, cFilename, NULL, NULL);
   free(cFilename);
+  @try {
   CHECK_SUCCESS(ret, @"Cannot open video")
 
   // Find stream information
@@ -148,15 +160,13 @@ return -1;\
   CHECK_NOTNULL(pCodec, @"Unsupported codec")
 
   // Open codec
-  AVCodecContext *pCodecCtx = avcodec_alloc_context3(pCodec);
+  pCodecCtx = avcodec_alloc_context3(pCodec);
   AVDictionary *optionsDict = NULL;
 
   avcodec_parameters_to_context(pCodecCtx, pVideoStream->codecpar);
   pCodecCtx->time_base = pVideoStream->time_base;
 
   if (pCodecCtx->pix_fmt < 0 || pCodecCtx->pix_fmt >= AV_PIX_FMT_NB) {
-    avcodec_free_context(&pCodecCtx);
-    avformat_close_input(&pFormatCtx);
     LOG_ERROR(@"Error when getting thumbnails: Pixel format is null");
     return -1;
   }
@@ -165,7 +175,7 @@ return -1;\
   CHECK_SUCCESS(ret, @"Cannot open codec")
 
   // Allocate video frame
-  AVFrame *pFrame = av_frame_alloc();
+  pFrame = av_frame_alloc();
   CHECK_NOTNULL(pFrame, @"Cannot alloc video frame")
 
   // Allocate the output frame
@@ -173,7 +183,7 @@ return -1;\
   int thumbWidth = thumbnailsWidth;
   int thumbHeight = (float)thumbWidth / ((float)pCodecCtx->width / pCodecCtx->height);
 
-  AVFrame *pFrameRGB = av_frame_alloc();
+  pFrameRGB = av_frame_alloc();
   CHECK_NOTNULL(pFrameRGB, @"Cannot alloc RGBA frame")
 
   pFrameRGB->width = thumbWidth;
@@ -182,7 +192,7 @@ return -1;\
 
   // Determine required buffer size and allocate buffer
   int size = av_image_get_buffer_size(pFrameRGB->format, thumbWidth, thumbHeight, 1);
-  uint8_t *pFrameRGBBuffer = (uint8_t *)av_malloc(size);
+  pFrameRGBBuffer = (uint8_t *)av_malloc(size);
 
   // Assign appropriate parts of buffer to image planes in pFrameRGB
   ret = av_image_fill_arrays(pFrameRGB->data,
@@ -195,10 +205,10 @@ return -1;\
 
   // Create a sws context for converting color space and resizing
   CHECK(pCodecCtx->pix_fmt != AV_PIX_FMT_NONE, @"Pixel format is none")
-  struct SwsContext *sws_ctx = sws_getContext(pCodecCtx->width, pCodecCtx->height, pCodecCtx->pix_fmt,
-                                              pFrameRGB->width, pFrameRGB->height, pFrameRGB->format,
-                                              SWS_BILINEAR,
-                                              NULL, NULL, NULL);
+  sws_ctx = sws_getContext(pCodecCtx->width, pCodecCtx->height, pCodecCtx->pix_fmt,
+                           pFrameRGB->width, pFrameRGB->height, pFrameRGB->format,
+                           SWS_BILINEAR,
+                           NULL, NULL, NULL);
 
   // Get duration and interval
   int64_t duration = av_rescale_q(pFormatCtx->duration, AV_TIME_BASE_Q, pVideoStream->time_base);
@@ -208,6 +218,9 @@ return -1;\
 
   // For each preview point
   for (i = 0; i <= self.thumbnailCount; i++) {
+    // The player has moved on to another file, whose thumbnails wait for this to return.
+    if (isCancelled()) { return -1; }
+
     int64_t seek_pos = interval * i + pVideoStream->start_time;
 
     avcodec_flush_buffers(pCodecCtx);
@@ -277,22 +290,18 @@ return -1;\
       }
     }
   }
-  // Free the scaler
-  sws_freeContext(sws_ctx);
-
-  // Free the RGB image
-  av_free(pFrameRGBBuffer);
-  av_frame_free(&pFrameRGB);
-  // Free the YUV frame
-  av_frame_free(&pFrame);
-
-  // Free the codec
-  avcodec_free_context(&pCodecCtx);
-  // Close the video file
-  avformat_close_input(&pFormatCtx);
 
   // LOG_DEBUG(@"Thumbnails generated.");
   return 0;
+  } @finally {
+    // Each of these accepts a NULL pointer.
+    sws_freeContext(sws_ctx);
+    av_free(pFrameRGBBuffer);
+    av_frame_free(&pFrameRGB);
+    av_frame_free(&pFrame);
+    avcodec_free_context(&pCodecCtx);
+    avformat_close_input(&pFormatCtx);
+  }
 }
 
 

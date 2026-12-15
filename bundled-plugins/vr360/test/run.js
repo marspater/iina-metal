@@ -452,6 +452,45 @@ check("window closed after will-close", ctx.windowClosed, true);
 try { handlers["iina.file-loaded"](); } catch (e) { /* the stub host cannot play a file */ }
 check("file-loaded reopens a closed window", ctx.windowClosed, false);
 
+// Disabling the plugin while a VR file plays must leave mpv as it was found.
+var mpvState = { "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes" };
+var fakes = {
+  mpv: {
+    getNative: function (name) { return mpvState[name]; },
+    getString: function (name) { return mpvState[name]; },
+    getNumber: function () { return 0; },
+    set: function (name, value) { mpvState[name] = value; },
+    command: function (name, args) {
+      if (args[0] !== "glsl-shaders") return;
+      if (args[1] === "append") mpvState["glsl-shaders"].push(args[2]);
+      else mpvState["glsl-shaders"] = mpvState["glsl-shaders"].filter(function (s) { return s !== args[2]; });
+    },
+  },
+  event: { on: function (n, cb) { handlers[n] = cb; } },
+  preferences: { get: function () { return null; } },
+  core: { status: { videoWidth: 3840, videoHeight: 1920, url: "/v/Clip_180x180_3dh_LR.mp4" }, window: {} },
+  utils: { resolvePath: function (p) { return p.replace("@data", "/data"); } },
+};
+handlers = {};
+global.iina = new Proxy({}, { get: function (t, k) { return fakes[k] || host; } });
+ctx = {
+  iina: global.iina,
+  require: function (f) { return require(path.join(PLUGIN, "src", f)); },
+  setTimeout: function () { return 1; },
+  clearTimeout: function () {},
+};
+["session.js", "diag.js"].forEach(function (f) { delete require.cache[path.join(PLUGIN, "src", f)]; });
+vm.createContext(ctx);
+vm.runInContext(indexSource, ctx);
+handlers["iina.file-loaded"]();
+check("a VR file attaches the shader", mpvState, {
+  "glsl-shaders": ["/user/own.glsl", "/data/mpv360.glsl"], "keepaspect-window": "no",
+});
+handlers["iina.plugin-will-unload"]();
+check("unloading the plugin leaves mpv as it was", mpvState, {
+  "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes",
+});
+
 // ---------------------------------------------------------------------------
 
 if (failures.length) {

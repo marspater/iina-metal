@@ -560,6 +560,38 @@ class Utility {
     return contents.filter { $0.creationDate != nil }.max { $0.creationDate! < $1.creationDate! }
   }
 
+  /// Whether reading the file at the given path means using the network.
+  ///
+  /// True for network volumes, FUSE volumes, which report themselves as local, and folders that a cloud
+  /// service keeps in `~/Library/CloudStorage`.
+  ///
+  /// This reads the kernel's mount table and never touches the file, so it returns at once even if the volume
+  /// has stopped responding. Asking the file itself would block for as long as the volume does.
+  static func isOnRemoteVolume(_ path: String) -> Bool {
+    if path.contains("/Library/CloudStorage/") { return true }
+    var mounts: UnsafeMutablePointer<statfs>?
+    let count = getmntinfo_r_np(&mounts, MNT_NOWAIT)
+    guard count > 0, let mounts else { return false }
+    defer { free(mounts) }
+    var longest = 0
+    var isRemote = false
+    for index in 0..<Int(count) {
+      var mount = mounts[index]
+      let folder = withUnsafeBytes(of: &mount.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+      guard folder.utf8.count >= longest, folder == "/" || path == folder || path.hasPrefix(folder + "/") else { continue }
+      let type = withUnsafeBytes(of: &mount.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+      longest = folder.utf8.count
+      isRemote = mount.f_flags & UInt32(MNT_LOCAL) == 0 || type.contains("fuse")
+    }
+    return isRemote
+  }
+
+  /// Whether the file can be offered to the user. A file on a remote volume is assumed to be there, because
+  /// checking could block the main thread.
+  static func isProbablyAvailable(_ url: URL) -> Bool {
+    !url.isFileURL || isOnRemoteVolume(url.path) || FileManager.default.fileExists(atPath: url.path)
+  }
+
   /// Make sure the block is executed on the main thread. Be careful since it uses `sync`. Keep the block minimal.
   @discardableResult
   static func executeOnMainThread<T>(block: () -> T) -> T {
