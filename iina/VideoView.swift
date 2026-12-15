@@ -362,11 +362,14 @@ extension VideoView {
     // The driver owns the layer's colour space and its extended dynamic range metadata: it tags
     // them from the swapchain, so the app only tells mpv what the display can show. A PQ swapchain
     // is BT.2020, which is why the target primaries follow the swapchain and not the file.
-    logHDR("Asking mpv for a BT.2020 PQ target")
+    // A HLG file keeps its own transfer: the system decoders hand HLG frames to the compositor, so
+    // converting them to PQ on the way to the layer changes the curve the display is calibrated for.
+    // PQ files go out as PQ.
+    let transfer = mpv.getString(MPVProperty.videoParamsGamma) == "hlg" ? "hlg" : "pq"
+    logHDR("Asking mpv for a BT.2020 \(transfer.uppercased()) target")
     mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, true)
     mpv.setString(MPVOption.GPURendererOptions.targetPrim, "bt.2020")
-    // PQ videos are displayed as they are, HLG videos are converted to PQ.
-    mpv.setString(MPVOption.GPURendererOptions.targetTrc, "pq")
+    mpv.setString(MPVOption.GPURendererOptions.targetTrc, transfer)
     return true
   }
 
@@ -379,7 +382,7 @@ extension VideoView {
   /// because an extension cannot add a stored property to the view.
   private func headroomAllowsHDR(on screen: NSScreen, allowResume: Bool) -> Bool {
     let live = screen.maximumExtendedDynamicRangeColorComponentValue
-    let engaged = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc) == "pq"
+    let engaged = hdrTargetEngaged()
     if engaged {
       let allowed = live > 1.0
       if !allowed {
@@ -398,6 +401,12 @@ extension VideoView {
       return true
     }
     return false
+  }
+
+  /// Whether mpv is rendering to an HDR transfer rather than the SDR one.
+  private func hdrTargetEngaged() -> Bool {
+    let target = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
+    return target == "pq" || target == "hlg"
   }
 
   /// Live headroom that brings HDR back after it dropped out at 1.0.
@@ -425,7 +434,7 @@ extension VideoView {
     guard player.mainWindow.loaded, player.info.state.loaded,
           let screen = window?.screen else { return }
     let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
-    let hasHDR = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc) == "pq"
+    let hasHDR = hdrTargetEngaged()
     if wantsHDR != hasHDR {
       applyEdrDecision(allowResumeAfterSuspend: false)
     }

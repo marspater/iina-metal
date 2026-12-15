@@ -15,6 +15,8 @@
 #                            with --ui (AppleScript, Accessibility permission) and are skipped
 #                            otherwise
 #   23 HDR at full brightness    screenshot at 100% and at 50% display brightness
+#   24 HLG keeps its transfer  a HLG file stays on the HLG curve through the layer, at 100% and
+#                            at 50% display brightness
 #
 # The layer's own state comes from the `layer-state:` line the app writes to its log, and for
 # standalone mpv from mpv's own layer log, which this script captures to a file per run.
@@ -23,7 +25,7 @@
 #   --app <path>      IINA Metal.app (default: $IINA_APP, else build/Build/Products/Debug/IINA Metal.app)
 #   --media <dir>     clip directory (default: $IINA_METAL_ROOT/scratch/media)
 #   --only <names>    hdr10-patches,hdr10-4k,hlg,sdr,patches,transitions,brightness,psnr,
-#                     upscaler,windowmodes,endurance
+#                     upscaler,windowmodes,endurance,hlg-iphone
 #   --shaders <list>  comma separated shader files for row 16 (default: the upscaler plugin's
 #                     render list, see UPSCALER_SHADERS)
 #   --ui              also drive Picture in Picture and the mini player through the menus
@@ -734,8 +736,10 @@ for reading, want_hdr in zip(readings, [True, False, True, False]):
             reading["file"], reading.get("source_primaries"), reading.get("source_gamma"),
             "HDR" if want_hdr else "SDR"))
     if want_hdr:
-        if reading.get("target_gamma") != "pq":
-            sys.exit("%s: target transfer %s, want pq" % (reading["file"], reading.get("target_gamma")))
+        want_gamma = reading.get("source_gamma") or "pq"
+        if reading.get("target_gamma") != want_gamma:
+            sys.exit("%s: target transfer %s, want %s" % (
+                reading["file"], reading.get("target_gamma"), want_gamma))
         if reading.get("target_primaries") != "bt.2020":
             sys.exit("%s: target primaries %s, want bt.2020" % (
                 reading["file"], reading.get("target_primaries")))
@@ -861,7 +865,7 @@ PY
   fi
 }
 
-check_brightness() {  # row 23
+display_helper() {  # the display brightness helper both brightness legs use
   local helper="$run/edr"
   if [[ ! -x "$helper" ]]; then
     cat >"$run/edr.swift" <<'SWIFT'
@@ -915,6 +919,12 @@ MainActor.assumeIsolated { run() }
 SWIFT
     xcrun swiftc -O -suppress-warnings -framework AppKit "$run/edr.swift" -o "$helper" 2>/dev/null
   fi
+  printf '%s' "$helper"
+}
+
+check_brightness() {  # row 23
+  local helper
+  helper=$(display_helper)
   if [[ ! -x "$helper" ]]; then
     skipping "brightness sweep: the display helper did not build"
     return
@@ -969,6 +979,91 @@ PY
   note "      headroom after restoring brightness: $after_restore"
 }
 
+check_hlg() {  # row 24
+  local clip="$media/hlg-1080p.mp4" name="hlg-1080p"
+  local iphone="$media/user/IMG_8960.MOV"
+  if [[ -f "$iphone" ]]; then clip="$iphone"; name="IMG_8960.MOV"; fi
+  local json="$run/hlg-transfer.json"
+  player probe "$binary" "$run/hlg-transfer.mpvlog" "$clip" >"$json" 2>"$run/hlg-transfer.err"
+  if [[ ! -s "$json" ]]; then
+    no "HLG passthrough: no reading ($(tail -2 "$run/hlg-transfer.err" 2>/dev/null | head -1))"
+    return
+  fi
+  local result status
+  result=$(python3 - "$json" 2>&1 <<'PY3'
+import json, sys
+
+d = json.load(open(sys.argv[1]))
+vp = d["props"].get("video-params") or {}
+tp = d["props"].get("video-target-params") or {}
+layer = d.get("layer") or {}
+if vp.get("gamma") != "hlg":
+    sys.exit("the clip read as %s, not HLG" % vp.get("gamma"))
+if tp.get("gamma") != "hlg":
+    sys.exit("the target transfer is %s, want hlg: HLG content was conformed to another curve"
+             % tp.get("gamma"))
+if tp.get("primaries") != "bt.2020":
+    sys.exit("target primaries %s, want bt.2020" % tp.get("primaries"))
+cs = layer.get("colorspace") or ""
+if "HLG" not in cs.upper():
+    sys.exit("layer colour space %r is not an HLG one" % cs)
+edr = (layer.get("edr") or "").lower()
+if edr in ("", "off", "no", "false", "disabled"):
+    sys.exit("the EDR flag reads %r on an HLG layer" % (layer.get("edr"),))
+print("HLG stays HLG: target bt.2020/hlg, layer %s, EDR %s" % (cs, layer.get("edr")))
+PY3
+)
+  status=$?
+  if [[ $status -eq 0 ]]; then ok "$name: $result"; else no "HLG passthrough, $name: $result"; fi
+
+  local helper
+  helper=$(display_helper)
+  if [[ ! -x "$helper" ]] || ! "$helper" read >/dev/null 2>&1; then
+    skipping "HLG at 100% and 50% brightness: the display brightness helper is unavailable"
+    return
+  fi
+  player hold "$binary" "$run/hlg-brightness.mpvlog" 30 "$clip" >/dev/null 2>"$run/hlg-brightness.err" &
+  local holder=$!
+  sleep 8
+  local png100="$run/hlg-bright-100.png" png50="$run/hlg-bright-50.png"
+  "$helper" set 1.0 >/dev/null
+  sleep 2
+  "$helper" read | sed 's/^/      brightness 100%: /'
+  screencapture -x -o "$png100" 2>/dev/null
+  "$helper" set 0.5 >/dev/null
+  sleep 2
+  "$helper" read | sed 's/^/      brightness 50%: /'
+  screencapture -x -o "$png50" 2>/dev/null
+  "$helper" set restore >/dev/null
+  wait $holder 2>/dev/null
+  if [[ ! -s "$png100" || ! -s "$png50" ]]; then
+    skipping "HLG at 100% and 50% brightness: screen capture unavailable (Screen Recording permission)"
+    return
+  fi
+  local measured
+  if measured=$(python3 - "$png100" "$png50" <<'PY3'
+import subprocess, sys
+
+
+def mean(png):
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-i", png,
+                          "-vf", "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True).stdout
+    return raw[0] if raw else 0
+
+
+a, b = mean(sys.argv[1]), mean(sys.argv[2])
+delta = abs(a - b) / max(a, b, 1) * 100.0
+print("100%% mean %d, 50%% mean %d, difference %.1f%%" % (a, b, delta))
+sys.exit(0 if delta <= 10.0 else 1)
+PY3
+); then
+    ok "$name at 100% and at 50% display brightness: $measured"
+  else
+    no "$name at 100% and at 50% display brightness: picture changed by more than 10% ($measured)"
+  fi
+}
+
 check_endurance() {  # row 17
   if [[ $endurance -ne 1 ]]; then
     skipping "hdr10-4k endurance run (pass --endurance; needs the bench lock and battery power)"
@@ -1009,6 +1104,7 @@ want transitions && check_transitions
 want upscaler && check_upscaler
 want windowmodes && check_window_modes
 want brightness && check_brightness
+want hlg-iphone && check_hlg
 want psnr && check_psnr
 want endurance && check_endurance
 
