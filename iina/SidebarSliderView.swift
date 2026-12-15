@@ -130,7 +130,11 @@ class SidebarSliderView: NSView {
         constraint.constant = xPos
       }
     }
+    let shownAt = indicatorConstraint.constant
     updateIndicator()
+    if indicatorConstraint.constant != shownAt {
+      super.layout()  // the pass above placed the label for the old width
+    }
   }
 
   func xOffset(_ p: CGFloat) -> CGFloat {

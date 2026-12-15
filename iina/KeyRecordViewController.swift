@@ -190,7 +190,7 @@ class KeyRecordView: NSView {
   private func setupLayer() {
     wantsLayer = true
     layer?.backgroundColor = NSColor.keyRecordViewBackgroundActive.cgColor
-    layer?.cornerRadius = 4
+    layer?.cornerRadius = .itemCornerRadius
   }
 
   override func viewDidChangeEffectiveAppearance() {

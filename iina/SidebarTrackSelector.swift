@@ -33,7 +33,7 @@ class TrackSelector: NSScrollView, NSTableViewDelegate, NSTableViewDataSource {
     documentView = tableView
     drawsBackground = false
     wantsLayer = true
-    layer?.cornerRadius = 8
+    layer?.cornerRadius = .cardCornerRadius
     heightAnchor.constraint(greaterThanOrEqualToConstant: heightOfRow * 4).isActive = true
     heightAnchor.constraint(lessThanOrEqualToConstant: heightOfRow * 20).isActive = true
     let initialHeight = heightAnchor.constraint(equalToConstant: heightOfRow * 6)
@@ -116,7 +116,7 @@ class TrackSelector: NSScrollView, NSTableViewDelegate, NSTableViewDataSource {
       self.selectedIndicator = ColoredView(color: .controlAccentColor, cornerRadius: 2)
       selectedIndicator.translatesAutoresizingMaskIntoConstraints = false
 
-      self.languageTag = ColoredView(color: .controlColor, cornerRadius: 3)
+      self.languageTag = ColoredView(color: .controlColor, cornerRadius: .tagCornerRadius)
       languageTag.translatesAutoresizingMaskIntoConstraints = false
 
       self.languageLabel = NSTextField(labelWithString: "")

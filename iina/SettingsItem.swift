@@ -64,7 +64,7 @@ struct SettingsItem {
       view.addSubview(customView)
       customView.padding(.all)
       view.wantsLayer = true
-      view.layer?.cornerRadius = 6
+      view.layer?.cornerRadius = .controlCornerRadius
       view.layer?.masksToBounds = true
       return view
     }
@@ -1232,7 +1232,7 @@ class SettingsAccessory {
         itemStackView.alignment = .leading
         itemStackView.setHuggingPriority(.init(100), for: .horizontal)
         box.contentView = itemStackView
-        box.cornerRadius = 6
+        box.cornerRadius = .controlCornerRadius
         // A choice is one radio button named after its title, with its description as help: the box
         // is an element now, so the two labels inside it are no longer read on their own.
         box.setAccessibilityElement(true)

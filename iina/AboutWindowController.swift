@@ -382,7 +382,7 @@ class AboutWindowButton: NSButton {
     isBordered = false
     lineBreakMode = .byTruncatingTail
     wantsLayer = true
-    layer?.cornerRadius = 4
+    layer?.cornerRadius = .itemCornerRadius
   }
 
   required init?(coder: NSCoder) {

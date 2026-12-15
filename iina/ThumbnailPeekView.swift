@@ -21,7 +21,7 @@ class ThumbnailPeekView: NSView {
 
   private func setup() {
     wantsLayer = true
-    layer?.cornerRadius = 4
+    layer?.cornerRadius = .itemCornerRadius
     layer?.masksToBounds = true
     layer?.borderWidth = 1
     layer?.borderColor = CGColor(gray: 0.6, alpha: 0.5)
@@ -34,7 +34,7 @@ class ThumbnailPeekView: NSView {
     imageView = NSImageView()
     imageView.translatesAutoresizingMaskIntoConstraints = false
     imageView.wantsLayer = true
-    imageView.layer?.cornerRadius = 4
+    imageView.layer?.cornerRadius = .itemCornerRadius
     imageView.layer?.masksToBounds = true
     imageView.imageScaling = .scaleAxesIndependently
     addSubview(imageView)

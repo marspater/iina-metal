@@ -2594,6 +2594,7 @@ class MainWindowController: PlayerWindowController {
   override func updateVolume() {
     guard loaded else { return }
     super.updateVolume()
+    muteButton.toolTip = muteButton.accessibilityLabel()
   }
 
   // MARK: - IBActions

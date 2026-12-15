@@ -324,6 +324,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         updateBtn.target = self
         updateBtn.action = #selector(updateBtnAction)
+        updateBtn.setIconLabel(UIHelper.shared.localized("settings.update_plugin"))
 
         devLabel = NSTextField(labelWithString: "DEV")
         devLabel.isHidden = !plugin.isExternal
@@ -332,7 +333,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         devLabel.drawsBackground = true
         devLabel.backgroundColor = .systemIndigo
         devLabel.wantsLayer = true
-        devLabel.layer?.cornerRadius = 3
+        devLabel.layer?.cornerRadius = .tagCornerRadius
 
         let nameStackView = NSStackView()
         nameStackView.translatesAutoresizingMaskIntoConstraints = false
@@ -349,6 +350,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         actionsBtn.isBordered = false
         actionsBtn.target = self
         actionsBtn.action = #selector(actionsBtnAction)
+        actionsBtn.setIconLabel(UIHelper.shared.localized("menu.more_plugin"))
         actionsBtn.size(width: 16, height: 16)
 
         [enabledSwitch, nameLabel, progressIndicator, versionLabel, updateBtn, devLabel, actionsBtn].forEach {
@@ -374,6 +376,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         aboutBtn.translatesAutoresizingMaskIntoConstraints = false
         aboutBtn.target = self
         aboutBtn.action = #selector(aboutBtnAction)
+        aboutBtn.setIconLabel(UIHelper.shared.localized("settings.more_info"))
 
         self.addSubview(stackView)
         self.addSubview(aboutBtn)
@@ -603,19 +606,19 @@ fileprivate class PluginDetailsWindow: NSWindow {
     }
 
     contentView.addSubview(iconView)
-    iconView.padding(.leading(16), .top(20))
+    iconView.padding(.leading(.sheetMargin), .top(.sheetMargin + 4))
     contentView.addSubview(nameLabel)
-    nameLabel.padding(.top(16)).spacing(.leading(8), to: iconView)
+    nameLabel.padding(.top(.sheetMargin)).spacing(.leading(8), to: iconView)
     contentView.addSubview(versionLabel)
     versionLabel.spacing(.top(4), to: nameLabel).spacing(.leading(8), to: iconView)
     contentView.addSubview(segControl)
-    segControl.padding(.top(16), .trailing(16))
+    segControl.padding(.top(.sheetMargin), .trailing(.sheetMargin))
     contentView.addSubview(okButton)
-    okButton.padding(.bottom(16), .trailing(16))
+    okButton.padding(.bottom(.sheetMargin), .trailing(.sheetMargin))
 
     createWebView()
     contentView.addSubview(webView)
-    webView.padding(.horizontal(16))
+    webView.padding(.horizontal(.sheetMargin))
       .spacing(.top(12), to: segControl)
       .spacing(.bottom(16), to: okButton)
 

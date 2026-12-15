@@ -1147,6 +1147,12 @@
 "settings.help_link" = "Open help page";
 "settings.choose_folder" = "Choose Folder";
 "settings.more_info" = "More Information";
+"settings.update_plugin" = "Update Plugin";
+"settings.add_key_binding" = "Add Key Binding";
+"settings.edit_key_binding" = "Edit Key Binding";
+"settings.remove_key_binding" = "Remove Key Binding";
+"settings.add_mpv_option" = "Add Option";
+"settings.remove_mpv_option" = "Remove Option";
 "settings.search" = "Search";
 "titlebar.float_on_top" = "Float on Top";
 "sidebar.hide" = "Hide Sidebar";

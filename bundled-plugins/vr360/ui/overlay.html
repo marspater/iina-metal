@@ -40,13 +40,16 @@
 
       #hud {
         position: absolute;
-        top: 68px;
-        right: 18px;
+        /* Where the player puts its own messages: below the title bar, beside the sidebar. Those are
+           on the left; when both do not fit side by side, this goes below them. */
+        --room: calc(100vw - var(--iina-inset-left, 0px) - var(--iina-inset-right, 0px));
+        top: calc(var(--iina-inset-top, 56px) + 8px + clamp(0px, (780px - var(--room)) * 999, 62px));
+        right: calc(var(--iina-inset-right, 0px) + 8px);
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 8px 12px;
-        border-radius: 10px;
+        padding: 8px 16px;
+        border-radius: 16px;
         color: #fff;
         background: rgba(0, 0, 0, 0.6);
         -webkit-backdrop-filter: blur(14px);
@@ -241,8 +244,6 @@
           }
           conf.aspect = data.aspect > 0 ? data.aspect : window.innerWidth / window.innerHeight;
           surface.style.top = (data.topSafeArea || 0) + "px";
-          // Clear of the title bar, on the side where IINA does not show its own messages.
-          hud.style.top = (data.topSafeArea || 0) + 12 + "px";
           surface.style.bottom = (data.bottomSafeArea || 0) + "px";
           surface.classList.toggle("off", !(data.enabled && data.dragToPan));
           draw();

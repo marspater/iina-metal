@@ -40,6 +40,9 @@ when the app quits.
 Web views of a plugin (overlay, sidebar, standalone window) load the plugin's own files, `about:` pages and the sites in
 its `allowedDomains`. Everything else is cancelled, frames included, and so are `data:` and `blob:` frames.
 
+An overlay spans the whole window. The player sets `--iina-inset-top`, `--iina-inset-left` and `--iina-inset-right` on
+its page: how much the title bar and the sidebars cover, updated as they move. Give them a fallback, for other players.
+
 ## Upscaler
 
 Photographic and animation prescalers for the GPU renderer, with all their shaders vendored inside

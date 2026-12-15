@@ -89,7 +89,7 @@ class SidebarScrollView: NSScrollView, SidebarPane {
       clipsToBounds = true
       boxType = .custom
       borderColor = .sidebarContainerBorder
-      cornerRadius = 8
+      cornerRadius = .cardCornerRadius
       fillColor = .gray.withAlphaComponent(0.1)
       block(view)
     }

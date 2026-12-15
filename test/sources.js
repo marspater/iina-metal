@@ -43,8 +43,8 @@ const TEXT_EXTENSIONS = new Set([
 /** Directories that hold code and configuration; `deps` is a binary drop and `test` holds the tests. */
 const ROOTS = ["iina", "OpenInIINA", "browser", "Configs", "iina-cli"];
 
-/** What `git archive` extracts: the scanned roots plus the command-line tool, which only plugin-install reads by name. */
-const ARCHIVE_PATHS = [...ROOTS, "iina-plugin"];
+/** What `git archive` extracts: the scanned roots plus what suites read by name: the command-line tool and the bundled plugins. */
+const ARCHIVE_PATHS = [...ROOTS, "iina-plugin", "bundled-plugins"];
 
 const materialized = {};
 const temporary = [];

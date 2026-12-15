@@ -51,6 +51,39 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
   func attachTo(windowController: MainWindowController) {
     windowController.pluginOverlayViewContainer.addSubview(self)
     Utility.quickConstraints(["H:|[v]|", "V:|[v]|"], ["v": self])
+    let sidebars = windowController.sidebars.sideBars.map(\.view)
+    for view in [self, windowController.titleBarView!] + sidebars {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(updateInsets), name: NSView.frameDidChangeNotification, object: view)
+    }
+  }
+
+  private var sentInsets: String?
+
+  /// Tells the page how much of each edge the title bar and the sidebars cover, so it can keep a
+  /// read-out where the player would put one: the CSS variables `--iina-inset-top`, `-left` and
+  /// `-right`. The overlay itself always spans the window.
+  @objc private func updateInsets() {
+    guard let container = superview,
+          let mainWindow = window?.windowController as? MainWindowController else { return }
+    let bounds = container.bounds
+    let titleBar = container.convert(mainWindow.titleBarView.bounds, from: mainWindow.titleBarView)
+    var left: CGFloat = 0, right: CGFloat = 0
+    // A hidden panel is parked past the window's edge, which leaves its side at zero.
+    for panel in mainWindow.sidebars.sideBars {
+      let frame = container.convert(panel.view.bounds, from: panel.view)
+      if frame.midX < bounds.midX {
+        left = max(left, frame.maxX)
+      } else {
+        right = max(right, bounds.maxX - frame.minX)
+      }
+    }
+    let script = [("top", bounds.maxY - titleBar.minY), ("left", left), ("right", right)].map {
+      "document.documentElement.style.setProperty('--iina-inset-\($0)', '\(max(0, $1))px')"
+    }.joined(separator: ";")
+    guard script != sentInsets else { return }
+    sentInsets = script
+    evaluateJavaScript(script)
   }
 
   static func create(pluginInstance: JavascriptPluginInstance) -> PluginOverlayView {
@@ -99,6 +132,8 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!){
+    sentInsets = nil  // a new page has none of them
+    updateInsets()
     if let wc = window?.windowController as? PlayerWindowController {
       wc.player.events.emit(.pluginOverlayLoaded)
     }

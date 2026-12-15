@@ -144,7 +144,7 @@ fileprivate class VisibilitySwitch: NSSwitch {
     super.init(frame: .zero)
 
     if #available(macOS 26, *) {
-      controlSize = .mini
+      controlSize = .small
     }
     target = self
     action = #selector(switchAction)

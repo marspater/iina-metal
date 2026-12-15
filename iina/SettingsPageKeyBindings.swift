@@ -195,13 +195,15 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     kbTableView.addTableColumn(column)
 
     addConfBtn.translatesAutoresizingMaskIntoConstraints = false
-    addConfBtn.image = .init(systemSymbolName: "square.grid.3x1.folder.badge.plus", accessibilityDescription: "Add Configuration")
+    addConfBtn.image = .init(systemSymbolName: "square.grid.3x1.folder.badge.plus", accessibilityDescription: nil)
     addConfBtn.target = self
     addConfBtn.action = #selector(addConfBtnAction)
+    addConfBtn.setIconLabel(UIHelper.shared.localized("settings.$NewKeyBindingSet"))
     delConfBtn.translatesAutoresizingMaskIntoConstraints = false
-    delConfBtn.image = .init(systemSymbolName: "trash", accessibilityDescription: "Delete Configuration")
+    delConfBtn.image = .init(systemSymbolName: "trash", accessibilityDescription: nil)
     delConfBtn.target = self
     delConfBtn.action = #selector(deleteConfFileAction)
+    delConfBtn.setIconLabel(UIHelper.shared.localized("alert.delete_keybindingset.title"))
 
     let chooserStackView = ui.hStack(chooserPopupButton, delConfBtn, addConfBtn)
     chooserView.addSubview(chooserStackView)
@@ -213,6 +215,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     addKeyMappingBtn.image = .sf("plus")
     addKeyMappingBtn.target = self
     addKeyMappingBtn.action = #selector(addKeyMappingAction)
+    addKeyMappingBtn.setIconLabel(UIHelper.shared.localized("settings.add_key_binding"))
     addKeyMappingBtn.size(width: 26, height: 26)
 
     let headerViewContainer = NSView()
@@ -551,22 +554,23 @@ fileprivate class KeyMappingCell: NSTableCellView {
       spacer.translatesAutoresizingMaskIntoConstraints = false
       spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-      func createActionButton(symbol: String, action: Selector) -> ButtonWithObject {
+      func createActionButton(symbol: String, label: String, action: Selector) -> ButtonWithObject {
         let image = NSImage.sf(symbol)!
         let button = ButtonWithObject(
           title: "", image: image, target: editor, action: action)
         button.bezelStyle = .circular
         button.size(width: 20, height: 20)
         button.isHidden = true
+        button.setIconLabel(UIHelper.shared.localized(label))
         return button
       }
 
       self.editButton = createActionButton(
-        symbol: "pencil", action: #selector(editor.editKeyMappingAction))
+        symbol: "pencil", label: "settings.edit_key_binding", action: #selector(editor.editKeyMappingAction))
       self.removeButton = createActionButton(
-        symbol: "trash.fill", action: #selector(editor.removeKeyMappingAction))
+        symbol: "trash.fill", label: "settings.remove_key_binding", action: #selector(editor.removeKeyMappingAction))
       self.lockHelpButton = createActionButton(
-        symbol: "custom.lock.badge.questionmark", action: #selector(editor.showHelpForLockedSetAction))
+        symbol: "custom.lock.badge.questionmark", label: "settings.$Help", action: #selector(editor.showHelpForLockedSetAction))
 
       let keyBox = NSBox()
       keyBox.translatesAutoresizingMaskIntoConstraints = false
@@ -575,7 +579,7 @@ fileprivate class KeyMappingCell: NSTableCellView {
       keyBox.borderWidth = 1
       keyBox.borderColor = .separatorColor
       keyBox.fillColor = .controlBackgroundColor
-      keyBox.cornerRadius = 4
+      keyBox.cornerRadius = .itemCornerRadius
       keyBox.contentViewMargins = .zero
       let keyLabel = NSTextField(labelWithAttributedString: NSAttributedString(string: ""))
       keyLabel.translatesAutoresizingMaskIntoConstraints = false

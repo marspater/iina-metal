@@ -52,7 +52,7 @@ class OSDView: TranslucentView {
     progressBar.heightAnchor.constraint(equalToConstant: 12).isActive = true
     progressBar.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-    super.init(liquidGlassCornerRadius: 16, vevCornerRadius: 10, padding: (16, 8))
+    super.init(liquidGlassCornerRadius: .messageCornerRadius, vevCornerRadius: .messageFallbackCornerRadius, padding: (16, 8))
 
     stackView.addArrangedSubview(titleStack)
     stackView.addArrangedSubview(secondaryLabel)

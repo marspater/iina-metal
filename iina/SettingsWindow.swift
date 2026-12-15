@@ -570,7 +570,7 @@ extension SettingsWindow {
           sectionLabel.textColor = .textBackgroundColor
           sectionLabel.translatesAutoresizingMaskIntoConstraints = false
           sectionLabel.wantsLayer = true
-          sectionLabel.layer?.cornerRadius = 3
+          sectionLabel.layer?.cornerRadius = .tagCornerRadius
           sectionLabel.drawsBackground = true
           sectionLabel.backgroundColor = .secondaryLabelColor
           addSubview(sectionLabel)
@@ -604,7 +604,7 @@ extension SettingsWindow {
           sectionLabel.textColor = .textBackgroundColor
           sectionLabel.translatesAutoresizingMaskIntoConstraints = false
           sectionLabel.wantsLayer = true
-          sectionLabel.layer?.cornerRadius = 3
+          sectionLabel.layer?.cornerRadius = .tagCornerRadius
           sectionLabel.drawsBackground = true
           sectionLabel.backgroundColor = .secondaryLabelColor
           addSubview(sectionLabel)

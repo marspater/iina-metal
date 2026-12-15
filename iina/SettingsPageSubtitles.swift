@@ -195,7 +195,7 @@ fileprivate class SButton: NSButton {
   private func setup() {
     self.wantsLayer = true
     self.layer?.borderWidth = 1
-    self.layer?.cornerRadius = 6
+    self.layer?.cornerRadius = .controlCornerRadius
     self.layer?.borderColor = NSColor.tertiaryLabelColor.cgColor
     self.bezelStyle = .smallSquare
     self.isBordered = false

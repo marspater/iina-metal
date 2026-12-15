@@ -67,7 +67,7 @@ class PluginStorePanel: NSWindow {
     contentView?.addSubview(closeBtn)
 
     hostingView.padding(.top(0), .horizontal(0)).spacing(.bottom, to: closeBtn)
-    closeBtn.padding(.bottom(16), .trailing(16))
+    closeBtn.padding(.bottom(.sheetMargin), .trailing(.sheetMargin))
   }
 
   override func cancelOperation(_ sender: Any?) {
@@ -225,7 +225,7 @@ struct PluginStoreView: View {
       }
       listDownloaded = true
     }
-    .padding(20)
+    .padding(.sheetMargin)
   }
 }
 
@@ -449,7 +449,7 @@ struct RepoDetailView: View {
           Color.gray.opacity(0.2)
         }
         .frame(width: 36, height: 36)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: .controlCornerRadius))
 
         VStack(alignment: .leading) {
           Text(repo.name)

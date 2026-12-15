@@ -90,4 +90,22 @@ ok("D4 the OSD remembers its message, so its clock keeps running", /osdLastMessa
 ok("D5 leaving full screen updates the controls even when the video is closing", /iinaFullscreenChanged, object: self, userInfo: \["enable": false\]\)[^]{0,250}guard player\.info\.state\.active/.test(mainWindow));
 ok("D6 the inspector reads HDR from the layer", /isHdr = layer\.wantsExtendedDynamicRangeContent/.test(read("iina/InspectorWindowController.swift")));
 
+// One value per role: a radius written as a number is a panel about to look different.
+const layout = read("iina/LayoutValue.swift");
+const value = (name) => Number((layout.match(new RegExp("static let " + name + "[^=]*= (?:LayoutValue\\()?(\\d+)")) || [])[1]);
+const ownRadius = /^iina\/(MiniPlayerWindowController|OSC\w+View|TimePreviewView|GuideWindowController|AboutWindowContributorAvatarItem|SideBar|SidebarTrackSelector)\.swift$/;
+const strays = require("node:fs").readdirSync(src.root + "/iina").map((f) => "iina/" + f).filter((f) => f.endsWith(".swift") && !ownRadius.test(f) && /[cC]ornerRadius(:| =) [1-9]/.test(read(f)));
+ok("D7 corner radii come from the shared values" + (strays.length ? ": " + strays.join(", ") : ""), strays.length === 0);
+ok("D7 sidebar switches are one size", !["Layout", "Video", "Audio", "Subtitles"].some((n) => /size: \.mini\)|^ {6}controlSize = \.mini/m.test(read("iina/Sidebar" + n + "Pane.swift"))));
+const panel = read("bundled-plugins/upscaler/sidebar.html");
+const px = (css, selector, property) => Number(((css.split(selector + " {")[1] || "").split("}")[0].match(new RegExp(property + ": (?:\\S+ )?(\\d+)px;")) || [])[1]);
+ok("D8 the upscaler panel uses the sidebar's card, control and margin",
+  px(panel, "#scaler-status, button", "border-radius") === value("cardCornerRadius") &&
+  px(panel, ".seg2 button, .seg3 button", "border-radius") === value("controlCornerRadius") &&
+  px(panel, "body", "padding") === value("sidebarMargin"));
+const readout = read("bundled-plugins/vr360/ui/overlay.html");
+ok("D8 the VR360 read-out looks like the player's messages", px(readout, "#hud", "border-radius") === value("messageCornerRadius") && /#hud \{[^}]*padding: 8px 16px;/.test(readout) && /padding: \(16, 8\)/.test(read("iina/OSDView.swift")));
+const overlay = read("iina/PluginOverlayView.swift");
+ok("D9 the player sends overlays the edges that the read-out uses", ["top", "left", "right"].every((side) => overlay.includes('("' + side + '",') && readout.includes("--iina-inset-" + side)));
+
 finish("ui-state checks");

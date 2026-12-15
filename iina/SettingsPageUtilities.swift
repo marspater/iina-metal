@@ -207,10 +207,10 @@ fileprivate class SetAsDefaultSheetWindow: NSWindow {
     contentView?.addSubview(okButton)
     contentView?.addSubview(cancelButton)
 
-    stackView.padding(.leading(24), .trailing(24), .top(24))
+    stackView.padding(.leading(.sheetMargin), .trailing(.sheetMargin), .top(.sheetMargin))
       .spacing(.bottom(16), to: okButton)
     cancelButton.center(.y, with: okButton)
-    okButton.padding(.bottom(24), .trailing(24))
+    okButton.padding(.bottom(.sheetMargin), .trailing(.sheetMargin))
       .spacing(.leading(8), to: cancelButton)
   }
 

@@ -8,10 +8,10 @@
 
 import Cocoa
 
-fileprivate let topPadding: ALConstraint = .top(15)
-fileprivate let bottomPadding: ALConstraint = .bottom(15)
-fileprivate let leadingPadding: ALConstraint = .leading(20)
-fileprivate let trailingPadding: ALConstraint = .trailing(20)
+fileprivate let topPadding: ALConstraint = .top(.sheetMargin)
+fileprivate let bottomPadding: ALConstraint = .bottom(.sheetMargin)
+fileprivate let leadingPadding: ALConstraint = .leading(.sheetMargin)
+fileprivate let trailingPadding: ALConstraint = .trailing(.sheetMargin)
 fileprivate let saperatorPadding: ALConstraint = .top(15)
 fileprivate let gridColumnSpacing: CGFloat = 15
 
@@ -258,7 +258,7 @@ class TrackPropertyField: CommonField {
         drawsBackground = true
         wantsLayer = true
         backgroundColor = NSColor.darkGray
-        layer?.cornerRadius = 3
+        layer?.cornerRadius = .tagCornerRadius
       } else {
         drawsBackground = false
         wantsLayer = false
@@ -615,7 +615,7 @@ class FileVC: NSViewController, InspectorTabUpdating {
     view.addSubview(pathVerticalStack)
 
     pathVerticalStack.spacing(.top(4), to: filePathLabel)
-    pathVerticalStack.padding(leadingPadding, .trailing(15))
+    pathVerticalStack.padding(leadingPadding, trailingPadding)
     filePathContainer.widthAnchor.constraint(equalTo: pathVerticalStack.widthAnchor).isActive = true
     urlTextField.widthAnchor.constraint(equalTo: pathVerticalStack.widthAnchor).isActive = true
 

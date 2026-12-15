@@ -142,7 +142,7 @@ class SettingsPage {
 
   static var corderRadius: CGFloat = {
     if #available(macOS 26, *) {
-      12
+      .cardCornerRadius
     } else {
       4
     }
