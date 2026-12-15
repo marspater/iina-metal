@@ -272,8 +272,8 @@
 "menu.seek_backward" = "חזרה %@ שניות אחורה";
 "menu.speed_up" = "הגבר מהירות ב%@x";
 "menu.speed_down" = "הפחת מהירות ב%@x";
-"menu.volume_up" = "הגבר עוצמת שמע ב%@%";
-"menu.volume_down" = "הפחת עוצמת שמע ב%@%";
+"menu.volume_up" = "הגבר עוצמת שמע ב%@%%";
+"menu.volume_down" = "הפחת עוצמת שמע ב%@%%";
 "menu.audio_delay_up" = "עיכוב שמע: הוסף %@ שניות";
 "menu.audio_delay_down" = "עיכוב שמע: הפחת %@ שניות";
 "menu.sub_delay_up" = "עיכוב כתוביות: הוסף %@ שניות";

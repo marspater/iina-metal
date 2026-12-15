@@ -343,7 +343,7 @@
 
 "alert.extra_option.cannot_read" = "Kullanıcı tanımlı ek mpv seçenekleri okunamıyor.";
 "alert.extra_option.empty" = "Anahtar veya değer boş olamaz!";
-"alert.extra_option.error" = "%d dönüş değeriyle %@=%@ seçeneği ayarlanırken hata. Lütfen “Ayarlar → Gelişmiş” konumundan ek seçenek ayarınızı denetleyin.";
+"alert.extra_option.error" = "--%@=%@ seçeneği %d dönüş değeriyle ayarlanırken hata. Lütfen “Ayarlar → Gelişmiş” konumundan ek seçenek ayarınızı denetleyin.";
 "alert.extra_option.config_folder" = "“%@” yapılandırma dizini ayarlanırken hata oluştu.";
 
 "alert.playlist.error_deleting" = "Silme hatası: %@";

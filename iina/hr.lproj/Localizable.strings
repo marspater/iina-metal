@@ -272,8 +272,8 @@
 "menu.seek_backward" = "Korak natrag %@s";
 "menu.speed_up" = "Ubrzaj %@×";
 "menu.speed_down" = "Uspori %@×";
-"menu.volume_up" = "Glasnoća + %@% %";
-"menu.volume_down" = "Glasnoća − %@% %";
+"menu.volume_up" = "Glasnoća + %@%%";
+"menu.volume_down" = "Glasnoća − %@%%";
 "menu.audio_delay_up" = "Kašnjenje zvuka + %@s";
 "menu.audio_delay_down" = "Kašnjenje zvuka − %@s";
 "menu.sub_delay_up" = "Kašnjenje titlova + %@s";

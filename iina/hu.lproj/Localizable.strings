@@ -272,8 +272,8 @@
 "menu.seek_backward" = "Hátra ugrás %@ másodpercet";
 "menu.speed_up" = "Gyorsítás ennyivel: %@x";
 "menu.speed_down" = "Lassítás ennyivel: %@x";
-"menu.volume_up" = "Hangerő: %@";
-"menu.volume_down" = "Hangerő: %@";
+"menu.volume_up" = "Hangerő: %@%%";
+"menu.volume_down" = "Hangerő: %@%%";
 "menu.audio_delay_up" = "Hangkésleltetés + %@ másodperccel";
 "menu.audio_delay_down" = "Hangkésleltetés: %@mp-el később";
 "menu.sub_delay_up" = "Felirat késleltetés + %@ másodperccel";

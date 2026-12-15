@@ -256,7 +256,7 @@
 "menu.exit_mini_player" = "退出音乐模式";
 "menu.pause" = "暂停";
 "menu.resume" = "继续";
-"menu.speed" = "播放速度";
+"menu.speed" = "播放速度：%@x";
 "menu.chapters" = "显示章节面板";
 "menu.hide_chapters" = "隐藏章节面板";
 "menu.playlist" = "显示播放列表面板";
