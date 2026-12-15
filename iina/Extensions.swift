@@ -634,9 +634,6 @@ extension URL {
     guard isFileURL else {
       return absoluteString
     }
-    guard #available(macOS 13.0, *) else {
-      return path
-    }
     return path(percentEncoded: false)
   }
 
