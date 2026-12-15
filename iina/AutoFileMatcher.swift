@@ -92,18 +92,13 @@ class AutoFileMatcher {
       if hasWildcard { p.deleteLast(2) }
       // handle absolute paths
       let pathURL = path.hasPrefix("/") || path.hasPrefix("~") ? URL(fileURLWithPath: p, isDirectory: true) : currentFolder.appendingPathComponent(p, isDirectory: true)
+      // Subtitles are not looked for on network and cloud volumes.
+      if Utility.isOnRemoteVolume(pathURL.standardizedFileURL.path) { continue }
       // handle wildcards
       if hasWildcard {
         // append all sub dirs
         if let contents = try? fm.contentsOfDirectory(at: pathURL, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
-          var folders = contents.filter { $0.isExistingDirectory }
-          // Each folder listing on a cloud drive is a network request that competes with playback.
-          // shortcut: in a large folder only names containing "sub" are searched; search all of them if
-          // listings ever become cheap.
-          if folders.count > 20, Utility.isOnRemoteVolume(pathURL.path) {
-            folders.removeAll { !$0.lastPathComponent.lowercased().contains("sub") }
-          }
-          subDirs.append(contentsOf: folders)
+          subDirs.append(contentsOf: contents.filter { $0.isExistingDirectory })
         }
       } else {
         subDirs.append(pathURL)
@@ -113,7 +108,7 @@ class AutoFileMatcher {
     log("Searching subtitles from \(subDirs.count) directories...")
     log("\(subDirs)", level: .verbose)
     // get all possible sub files
-    var subtitles = filesGroupedByMediaType[.sub]!
+    var subtitles = Utility.isOnRemoteVolume(currentFolder.path) ? [] : filesGroupedByMediaType[.sub]!
     for subDir in subDirs {
       try checkTicket()
       if let contents = try? fm.contentsOfDirectory(at: subDir, includingPropertiesForKeys: nil, options: searchOptions) {

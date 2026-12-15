@@ -54,4 +54,9 @@ ok("every mpv accessor returns when the handle is gone",
   ["command(rawString", "setFlag(", "setInt(", "setDouble(", "setString(", "getInt(", "getDouble(", "getFlag(", "getString(", "getNode(", "setNode("]
     .every((name) => /^[^\n]*\n\s*guard mpv != nil else/.test(src.functionBody(mpvSource, "func " + name) || "")));
 
+const subtitleSearch = src.functionBody(src.read("iina/AutoFileMatcher.swift") || "", "func getAllPossibleSubs()") || "";
+ok("subtitles are not looked for on a remote volume, next to the video or in a search folder",
+  /isOnRemoteVolume\(currentFolder\.path\) \? \[\] :/.test(subtitleSearch) &&
+  /isOnRemoteVolume\(pathURL[^\n]*\{ continue \}[\s\S]*contentsOfDirectory/.test(subtitleSearch));
+
 finish("WINDOW LIFECYCLE CHECKS");
