@@ -28,7 +28,10 @@ const LAYOUTS = {
   rgb24: { bitsPerPixel: 24, bitsPerComponent: 8, alpha: "none", byteOrder32Little: false },
 };
 
-const controller = sources.read("iina/MPVController.swift");
+// IINA_SOURCE_REF=wip/metal-layer reads that branch instead of the working tree, so the snapshot
+// checks can be run against the fix before it merges.
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const controller = src.read("iina/MPVController.swift") || "";
 const call = controller.match(/\[MPVCommand\.screenshotRaw\.rawValue,\s*"([^"]+)"(?:,\s*"([^"]+)")?\]/);
 
 // ---------------------------------------------------------------------------
@@ -102,11 +105,11 @@ if (!call) {
       (inspectingSource ? " (read from mpv's command table)" : " (pinned command table)"),
     formats.includes(format),
     "asked for " + JSON.stringify(format) + ", mpv accepts " + JSON.stringify(formats),
-    "red on metal; the fix is in the wip/metal-layer working tree (`bgra`), unchanged by this lane"
+    "red on metal; fixed on wip/metal-layer (b353a0f0) — re-run with IINA_SOURCE_REF=wip/metal-layer"
   );
 
   const layout = LAYOUTS[format];
-  const viewLayer = sources.read("iina/ViewLayer.swift");
+  const viewLayer = src.read("iina/ViewLayer.swift") || "";
   const image = viewLayer.match(/CGImage\(\s*width:[\s\S]*?intent:/);
 
   if (!layout || !image) {
@@ -130,17 +133,19 @@ if (!call) {
 
     // An untagged or device colour space is what makes a snapshot look washed out, because the
     // 8-bit RGB mpv produces is standard range and the tag is what says so.
+    // Either bound into the CGImage call or into a guard above it: what matters is that the space
+    // this file tags a snapshot with names itself and is not the device space.
     check(
       "the snapshot is tagged with a named RGB colour space",
-      /CGColorSpaceCreateDeviceRGB\(\)/.test(bitmap),
+      /CGColorSpaceCreateDeviceRGB\(\)/.test(viewLayer),
       false,
-      "red on metal; sRGB tagging is in the wip/metal-layer working tree, unchanged by this lane"
+      "red on metal; fixed on wip/metal-layer (302aa641) — re-run with IINA_SOURCE_REF=wip/metal-layer"
     );
     check(
       "the snapshot colour space is sRGB",
-      /CGColorSpace\(name:\s*CGColorSpace\.(?:sRGB|extendedSRGB|itur_709)\)/.test(bitmap),
+      /CGColorSpace\(name:\s*CGColorSpace\.(?:sRGB|extendedSRGB|itur_709)\)/.test(viewLayer),
       true,
-      "red on metal; sRGB tagging is in the wip/metal-layer working tree, unchanged by this lane"
+      "red on metal; fixed on wip/metal-layer (302aa641) — re-run with IINA_SOURCE_REF=wip/metal-layer"
     );
   }
 }

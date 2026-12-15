@@ -16,12 +16,16 @@ const sources = require("./sources");
 
 const REPO = path.resolve(__dirname, "..");
 const ROOT = path.resolve(REPO, "..", "..", "..");
+// `IINA_SOURCE_REF=wip/metal-layer` reads that branch instead of the working tree, so a suite can be
+// checked against the fix before it merges. The deps drop and a built bundle are always the local ones.
+const src = sources.at(process.env.IINA_SOURCE_REF);
 const MANIFEST = "vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";
 const DRIVER = "libvulkan_kosmickrisp.dylib";
 const LOADER = "libvulkan.1.dylib";
 
-function readSource(relative) {
-  return fs.readFileSync(path.join(REPO, relative), "utf8");
+if (!src.root) {
+  skip("the app sources", "IINA_SOURCE_REF=" + process.env.IINA_SOURCE_REF + " cannot be read");
+  finish("BUNDLE CHECKS");
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +68,7 @@ if (!fs.existsSync(depsManifest)) {
 // The app's side of C3
 // ---------------------------------------------------------------------------
 
-const appDelegate = readSource("iina/AppDelegate.swift");
+const appDelegate = src.read("iina/AppDelegate.swift") || "";
 
 /**
  * The manifest path the app appends to its resource directory. Read from the source rather than
@@ -83,8 +87,8 @@ const willFinish = (appDelegate.match(/func applicationWillFinishLaunching\([\s\
 match("AppDelegate selects the driver when the app finishes launching", willFinish, /selectVulkanDriver\(\)/);
 
 const driverWriters = [];
-for (const file of sources.swiftFiles()) {
-  if (fs.readFileSync(file, "utf8").includes("VK_DRIVER_FILES")) driverWriters.push(path.relative(REPO, file));
+for (const file of src.swiftFiles()) {
+  if (fs.readFileSync(file, "utf8").includes("VK_DRIVER_FILES")) driverWriters.push(path.relative(src.root, file));
 }
 check("only AppDelegate selects the Vulkan driver", driverWriters, ["iina/AppDelegate.swift"]);
 
@@ -92,7 +96,7 @@ check("only AppDelegate selects the Vulkan driver", driverWriters, ["iina/AppDel
 // The copy phase
 // ---------------------------------------------------------------------------
 
-const project = readSource("iina.xcodeproj/project.pbxproj");
+const project = src.read("iina.xcodeproj/project.pbxproj") || "";
 const phases = [...project.matchAll(/shellScript = "((?:[^"\\]|\\.)*)"/g)].map((m) =>
   m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"')
 );
@@ -106,10 +110,9 @@ match("the copy phase re-signs the dylibs it copies", bundlePhase, /codesign\s+-
 // The phase treats a missing deps/vulkan as nothing to do, so a checkout without the drop builds an
 // app that launches and then asks the system for a Vulkan driver: the MoltenVK fallback that once
 // read as a driver defect. The copy has to fail the build instead.
-const vulkanSection = bundlePhase.slice(bundlePhase.indexOf("${deps}/vulkan") - 200, bundlePhase.indexOf("${deps}/vulkan") + 400);
 ok(
   "the copy fails the build when the ICD drop is missing",
-  /exit 1/.test(vulkanSection.split("${deps}/lib")[0]),
+  sources.failsOnMissing(bundlePhase, 'if [[ -d "${deps}/vulkan" ]]'),
   "deps/vulkan is guarded by [[ -d ... ]] and the build carries on; add an `echo ... >&2; exit 1` to that branch",
   "red on metal and on every branch: the project file is E2's, so the fix is a one-line change on its side"
 );

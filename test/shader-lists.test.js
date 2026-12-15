@@ -24,8 +24,9 @@ const planner = require(path.join(PLUGINS, "upscaler", "planner.js"));
 
 // The app hands the whole list to no one: it has the option name for completeness and every write in
 // this fork is the plugin's, entry by entry.
-const appWriters = sources
-  .find(/\bglslShaders\b/g, sources.swiftFiles())
+const appSources = sources.at();
+const appWriters = appSources
+  .find(/\bglslShaders\b/g, appSources.swiftFiles())
   .filter((hit) => hit.file !== "iina/MPVOption.swift")
   .map((hit) => hit.file + ":" + hit.line);
 check("the app never writes glsl-shaders itself", appWriters, []);

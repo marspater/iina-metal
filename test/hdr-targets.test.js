@@ -21,15 +21,16 @@
 const { check, skip, finish } = require("./harness");
 const sources = require("./sources");
 
-const REF = process.env.HDR_SOURCE_REF || null;
-const video = sources.readAt("iina/VideoView.swift", REF);
+// HDR_SOURCE_REF wins so this suite can follow one branch while the rest of the tree stays local.
+const src = sources.at(process.env.HDR_SOURCE_REF || process.env.IINA_SOURCE_REF);
+const video = src.read("iina/VideoView.swift");
 
 const OWNER =
   "red on metal; the HDR target decision is on wip/hdr — run with HDR_SOURCE_REF=wip/hdr to check " +
   "that branch before it merges";
 
 if (!video) {
-  skip("the HDR target table", "iina/VideoView.swift is not readable at " + (REF || "the working tree"));
+  skip("the HDR target table", "iina/VideoView.swift is not readable at " + src.label);
   finish("HDR TARGET CHECKS");
 }
 
@@ -37,7 +38,7 @@ if (!video) {
 // The predicate, read out of isHDRVideo()
 // ---------------------------------------------------------------------------
 
-const hdrTest = sources.functionBody(video, "private func isHDRVideo()") || "";
+const hdrTest = src.functionBody(video, "private func isHDRVideo()") || "";
 const gammas = [...hdrTest.matchAll(/gamma == "(\w+)"/g)].map((m) => m[1]);
 const primariesSwitch = hdrTest.slice(hdrTest.indexOf("switch primaries"), hdrTest.lastIndexOf("}"));
 const primariesVerdicts = {};
@@ -57,8 +58,8 @@ function isHDR(gamma, primaries) {
 // The values the two arms write, read out of the functions that write them
 // ---------------------------------------------------------------------------
 
-const hdrArm = sources.functionBody(video, "func requestEdrMode()") || "";
-const sdrArm = sources.functionBody(video, "private func setToneMappingForSDR()") || "";
+const hdrArm = src.functionBody(video, "func requestEdrMode()") || "";
+const sdrArm = src.functionBody(video, "private func setToneMappingForSDR()") || "";
 
 const hdrPrim = (hdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
 const hdrHint = /targetColorspaceHint,\s*true/.test(hdrArm);

@@ -1,12 +1,20 @@
 "use strict";
 
-// Source walking for the repo-level suites. The app has no test target, so several contracts are
+// Source access for the repo-level suites. The app has no test target, so several contracts are
 // checked by reading the sources: which options the app can name, which properties it writes, and
-// when it writes them. Only files with a text extension are read, so the icons that happen to hold
-// the bytes CGL are never mistaken for a call.
+// when it writes them.
+//
+// Two ways to read them:
+//   sources.at()        the working tree
+//   sources.at("wip/hdr")  that branch, without checking it out (git archive into a temp directory)
+//
+// The second is what lets a suite validate a fix before it merges. Only files with a text extension
+// are read, so an icon that happens to hold the bytes CGL is never mistaken for a call.
 
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const REPO = path.resolve(__dirname, "..");
 
@@ -35,7 +43,48 @@ const TEXT_EXTENSIONS = new Set([
 /** Directories that hold code and configuration; `deps` is a binary drop and `test` holds the tests. */
 const ROOTS = ["iina", "OpenInIINA", "browser", "Configs", "iina-cli"];
 
-function walk(directory, out) {
+const materialized = {};
+const temporary = [];
+
+process.on("exit", () => {
+  for (const dir of temporary) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      // A temp directory left behind is not worth failing a suite over.
+    }
+  }
+});
+
+/** The directory holding one revision's sources: the repository itself, or a temp checkout of a branch. */
+function rootFor(ref) {
+  if (!ref) return REPO;
+  // test/run.js materialises the revision once and hands every suite the same directory.
+  if (process.env.IINA_SOURCE_ROOT && fs.existsSync(process.env.IINA_SOURCE_ROOT)) {
+    materialized[ref] = process.env.IINA_SOURCE_ROOT;
+    return materialized[ref];
+  }
+  if (ref in materialized) return materialized[ref];
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iina-src-"));
+  const archive = spawnSync("git", ["-C", REPO, "archive", "--format=tar", ref, ...ROOTS, "iina.xcodeproj"], {
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+  if (archive.status !== 0) {
+    materialized[ref] = null;
+    return null;
+  }
+  const extract = spawnSync("tar", ["-x", "-C", dir], { input: archive.stdout, maxBuffer: 1024 * 1024 * 1024 });
+  if (extract.status !== 0) {
+    materialized[ref] = null;
+    return null;
+  }
+  temporary.push(dir);
+  materialized[ref] = dir;
+  return dir;
+}
+
+function walk(root, directory, out) {
   let entries;
   try {
     entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -46,7 +95,7 @@ function walk(directory, out) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === "deps" || entry.name === "test" || entry.name === ".git") continue;
-      walk(full, out);
+      walk(root, full, out);
     } else if (TEXT_EXTENSIONS.has(path.extname(entry.name))) {
       out.push(full);
     }
@@ -54,41 +103,9 @@ function walk(directory, out) {
   return out;
 }
 
-/** Every text file of the app sources, with the project file, as absolute paths. */
-function textFiles() {
-  const files = [];
-  for (const root of ROOTS) walk(path.join(REPO, root), files);
-  files.push(path.join(REPO, "iina.xcodeproj", "project.pbxproj"));
-  return files;
-}
-
-/** The Swift files of the app, as absolute paths. */
-function swiftFiles() {
-  return textFiles().filter((file) => file.endsWith(".swift"));
-}
-
-function read(relative) {
-  return fs.readFileSync(path.join(REPO, relative), "utf8");
-}
-
-/**
- * A source file's text, from the working tree or from a branch this lane may not check out.
- * `ref` is a git revision (`wip/hdr`), or null/undefined for the working tree. Returns null when the
- * file is not there, so a caller can skip with a reason instead of failing on a missing branch.
- */
-function readAt(relative, ref) {
-  if (!ref) {
-    try {
-      return read(relative);
-    } catch (e) {
-      return null;
-    }
-  }
-  const result = require("node:child_process").spawnSync("git", ["-C", REPO, "show", `${ref}:${relative}`], {
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  return result.status === 0 ? result.stdout : null;
+/** 1-based line number of a match offset, for failure messages. */
+function lineAt(text, index) {
+  return text.slice(0, index).split("\n").length;
 }
 
 /**
@@ -111,41 +128,102 @@ function functionBody(text, signature) {
   return null;
 }
 
-/** 1-based line number of a match offset, for failure messages. */
-function lineAt(text, index) {
-  return text.slice(0, index).split("\n").length;
+/**
+ * Whether a shell guard reports a missing input by failing the build. `guard` is the condition text,
+ * and the answer is whether that guard's own `else` arm exits non-zero — a stray `exit 1` elsewhere
+ * in the script does not count.
+ */
+function failsOnMissing(script, guard) {
+  const start = script.indexOf(guard);
+  if (start < 0) return false;
+  const end = script.indexOf("\nfi", start);
+  const block = end < 0 ? script.slice(start) : script.slice(start, end);
+  const elseAt = block.search(/\n\s*else[\s;]/);
+  if (elseAt < 0) return false;
+  return /\bexit 1\b/.test(block.slice(elseAt));
 }
 
-/**
- * Every `match` of `regex` in every file, as `{ file, line, text }`. The regex is applied to a copy
- * with the global flag so partial matches cannot loop.
- */
-function find(regex, files) {
-  const hits = [];
-  for (const file of files || textFiles()) {
-    const text = fs.readFileSync(file, "utf8");
-    const scan = new RegExp(regex.source, regex.flags.includes("g") ? regex.flags : regex.flags + "g");
-    let m;
-    while ((m = scan.exec(text)) !== null) {
-      hits.push({
-        file: path.relative(REPO, file),
-        line: lineAt(text, m.index),
-        text: m[0].trim(),
-      });
-      if (m[0].length === 0) scan.lastIndex += 1;
+/** One readable copy of the sources: the working tree, or one branch of it. */
+function at(ref) {
+  const root = rootFor(ref);
+  const label = ref || "the working tree";
+  const prefix = ref ? ref + ":" : "";
+
+  // One read per file for the whole suite: the contract checks run a dozen patterns over the same
+  // 650 files, and re-reading them for each pattern is most of the suite's runtime.
+  const texts = new Map();
+
+  function cachedRead(absolute) {
+    if (!texts.has(absolute)) {
+      let text = null;
+      try {
+        text = fs.readFileSync(absolute, "utf8");
+      } catch (e) {
+        text = null;
+      }
+      texts.set(absolute, text);
     }
+    return texts.get(absolute);
   }
-  return hits;
+
+  return {
+    ref: ref || null,
+    label: label,
+    root: root,
+
+    /** A file's text, or null when it is not there. */
+    read(relative) {
+      if (!root) return null;
+      return cachedRead(path.join(root, relative));
+    },
+
+    /** Every text file of the app sources, with the project file, as absolute paths. */
+    textFiles() {
+      if (!root) return [];
+      const files = [];
+      for (const directory of ROOTS) walk(root, path.join(root, directory), files);
+      const project = path.join(root, "iina.xcodeproj", "project.pbxproj");
+      if (fs.existsSync(project)) files.push(project);
+      return files;
+    },
+
+    swiftFiles() {
+      return this.textFiles().filter((file) => file.endsWith(".swift"));
+    },
+
+    /**
+     * Every match of `regex` in `files` (default: all text files), as `{ file, line, text }` where
+     * `file` names the revision when one was read.
+     */
+    find(regex, files) {
+      const hits = [];
+      for (const file of files || this.textFiles()) {
+        const text = cachedRead(file);
+        if (text === null) continue;
+        const scan = new RegExp(regex.source, regex.flags.includes("g") ? regex.flags : regex.flags + "g");
+        let m;
+        while ((m = scan.exec(text)) !== null) {
+          hits.push({
+            file: prefix + path.relative(root, file),
+            line: lineAt(text, m.index),
+            text: m[0].trim(),
+          });
+          if (m[0].length === 0) scan.lastIndex += 1;
+        }
+      }
+      return hits;
+    },
+
+    functionBody: functionBody,
+  };
 }
 
 module.exports = {
   REPO: REPO,
   TEXT_EXTENSIONS: TEXT_EXTENSIONS,
-  textFiles: textFiles,
-  swiftFiles: swiftFiles,
-  read: read,
-  readAt: readAt,
+  at: at,
+  rootFor: rootFor,
   functionBody: functionBody,
+  failsOnMissing: failsOnMissing,
   lineAt: lineAt,
-  find: find,
 };

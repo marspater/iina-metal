@@ -14,6 +14,7 @@
 
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
+const sources = require("./sources");
 
 const suites = [
   "vulkan-bundle.test.js",
@@ -27,10 +28,21 @@ const suites = [
 ];
 
 const json = process.argv.includes("--json");
+
+// When a branch is read instead of the working tree, unpack it once here rather than per suite.
+const env = { ...process.env };
+if (process.env.IINA_SOURCE_REF) {
+  const root = sources.rootFor(process.env.IINA_SOURCE_REF);
+  if (!root) {
+    console.error(`test/run.js: cannot read ${process.env.IINA_SOURCE_REF}`);
+    process.exit(2);
+  }
+  env.IINA_SOURCE_ROOT = root;
+}
 const totals = { suites: 0, passed: 0, failed: 0, skipped: 0, ran: 0, names: [] };
 
 for (const suite of suites) {
-  const result = spawnSync(process.execPath, [path.join(__dirname, suite)], { encoding: "utf8" });
+  const result = spawnSync(process.execPath, [path.join(__dirname, suite)], { encoding: "utf8", env: env });
   const output = (result.stdout || "") + (result.stderr || "");
   if (!json) console.log(`\n== ${suite}\n` + output.replace(/\n$/, ""));
 

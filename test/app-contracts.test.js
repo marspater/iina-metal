@@ -7,13 +7,16 @@
 //
 //   node test/app-contracts.test.js
 
-const { check, match, finish } = require("./harness");
+const { check, match, skip, finish } = require("./harness");
 const sources = require("./sources");
 
-const read = sources.read;
-const find = sources.find;
-const swift = sources.swiftFiles();
-const all = sources.textFiles();
+// IINA_SOURCE_REF=wip/hdr reads that branch instead of the working tree, so the C2 rows can be
+// checked against the fix before it merges.
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const read = (src.read).bind(src);
+const find = (regex, files) => src.find(regex, files);
+const swift = src.swiftFiles();
+const all = src.textFiles();
 
 // ---------------------------------------------------------------------------
 // C2: the layer's colour state belongs to the driver
@@ -34,7 +37,12 @@ check(
 const metadataWrites = find(/(?<!let )(?<!var )\bedrMetadata\s*=(?!=)/, swift);
 check("nothing writes the layer's EDR metadata", metadataWrites.map((hit) => hit.file + ":" + hit.line), []);
 
-const viewLayer = read("iina/ViewLayer.swift");
+if (!src.root) {
+  skip("the app contracts", "the sources are not readable at " + src.label);
+  finish("APP CONTRACT CHECKS");
+}
+
+const viewLayer = read("iina/ViewLayer.swift") || "";
 const vwrites = [...viewLayer.matchAll(/^\s*(.*(?:colorspace|wantsExtendedDynamicRangeContent)\s*=(?!=).*)$/gm)].map((m) =>
   m[1].trim()
 );
@@ -56,7 +64,7 @@ match("the layer-state line carries the EDR flag", viewLayer, /edr-flag=/);
 // C2's HDR rows are decided by these four mpv options; dropping one leaves the layer tagged for one
 // range while mpv renders for another.
 for (const option of ["target-colorspace-hint", "target-trc", "target-prim", "target-peak"]) {
-  match("the app can still name " + option, read("iina/MPVOption.swift"), new RegExp('"' + option + '"'));
+  match("the app can still name " + option, read("iina/MPVOption.swift") || "", new RegExp('"' + option + '"'));
 }
 
 // ---------------------------------------------------------------------------
@@ -81,7 +89,7 @@ for (const token of REMOVED) {
 }
 
 // The replacements have to be there, or the removal took the working path with it.
-check("the display-rate option the Metal path writes is still named", read("iina/MPVOption.swift").includes('"display-fps-override"'), true);
+check("the display-rate option the Metal path writes is still named", (read("iina/MPVOption.swift") || "").includes('"display-fps-override"'), true);
 
 // ---------------------------------------------------------------------------
 // M3: no OpenGL-era or private display API
@@ -96,7 +104,7 @@ for (const api of ["OpenGL", "CGL", "CVDisplayLink", "CoreDisplay_"]) {
 
 // The private Core Display peak-luminance call was replaced by public NSScreen values. Reading the
 // headroom from AppKit is what C2's peak row depends on.
-const display = read("iina/Display.swift");
+const display = read("iina/Display.swift") || "";
 match("the display reads EDR headroom from AppKit", display, /maximumPotentialExtendedDynamicRangeColorComponentValue|maximumExtendedDynamicRangeColorComponentValue/);
 
 // The framework is still linked in the project file while its unlink waits on the hardware check, so

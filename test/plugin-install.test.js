@@ -15,18 +15,18 @@
 const { check, ok, skip, finish } = require("./harness");
 const sources = require("./sources");
 
-const REF = process.env.IINA_SOURCE_REF || null;
-const appDelegate = sources.readAt("iina/AppDelegate.swift", REF);
-const javascriptPlugin = sources.readAt("iina/JavascriptPlugin.swift", REF);
-const pluginManager = sources.readAt("iina/PluginManager.swift", REF);
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const appDelegate = src.read("iina/AppDelegate.swift");
+const javascriptPlugin = src.read("iina/JavascriptPlugin.swift");
+const pluginManager = src.read("iina/PluginManager.swift") || "";
 
 if (!appDelegate || !javascriptPlugin) {
-  skip("default plugin install", "the sources are not readable at " + (REF || "the working tree"));
+  skip("default plugin install", "the sources are not readable at " + src.label);
   finish("PLUGIN INSTALL CHECKS");
 }
 
 // The block that installs the packages shipped in the bundle, as its own piece of text.
-const launch = sources.functionBody(appDelegate, "func applicationWillFinishLaunching(") || appDelegate;
+const launch = src.functionBody(appDelegate, "func applicationWillFinishLaunching(") || appDelegate;
 const start = launch.indexOf("// Install plugins");
 const install = start < 0 ? "" : launch.slice(start, launch.indexOf("// handle arguments", start));
 
@@ -50,17 +50,17 @@ check(
 
 // Installing means the package is moved into the user's plugin directory (that is what makes it
 // survive a relaunch) and enabled, which writes its own preference key.
-const normalize = sources.functionBody(javascriptPlugin, "func normalizePath()") || "";
+const normalize = src.functionBody(javascriptPlugin, "func normalizePath()") || "";
 check("installing moves the package out of the bundle into the user's plugin directory", /moveItem\(at: self\.root, to: dest\)/.test(normalize), true);
 check("the destination is the plugin directory the loader reads", /Utility\.pluginsURL/.test(normalize), true);
 check("the install block normalises the path before the plugin joins the list", order(install, "normalizePath()", "JavascriptPlugin.plugins.append"), true);
 check("the install block enables the plugin it installed", /plugin\.enabled = true/.test(install), true);
-const enabledSetter = sources.functionBody(javascriptPlugin, "var enabled: Bool") || "";
+const enabledSetter = src.functionBody(javascriptPlugin, "var enabled: Bool") || "";
 check("enabling a plugin writes its own preference key", /"PluginEnabled\." \+ identifier/.test(enabledSetter), true);
 
 // A duplicate identifier is surfaced, not merged away: the loader alerts and gives the second copy a
 // unique identifier, so two copies cannot silently shadow each other.
-const load = sources.functionBody(javascriptPlugin, "static private func loadPlugins()") || "";
+const load = src.functionBody(javascriptPlugin, "static private func loadPlugins()") || "";
 check("a duplicated identifier is reported rather than dropped", /duplicated_plugin_id/.test(load), true);
 check("the duplicate is kept under a unique identifier", /plugin\.identifier \+= /.test(load), true);
 
@@ -88,7 +88,7 @@ check(
 
 // State 2: a plugin the user removed. Nothing records a removal, so the retry path (the marker is
 // cleared when the bundle could not be read) re-adds every package whose identifier is missing.
-const uninstall = sources.functionBody(pluginManager || "", "func uninstall(") || "";
+const uninstall = src.functionBody(pluginManager, "func uninstall(") || "";
 check(
   "removing a plugin records that the user removed it",
   /(?:removed|uninstalled|declined)[A-Za-z]*Plugin/i.test(uninstall) ||
@@ -110,15 +110,25 @@ check(
 
 // The packages come from the deps drop; the phase that copies them reports a missing drop and lets
 // the build finish, which ships an app with no default plugins and no error about it.
-const project = sources.read("iina.xcodeproj/project.pbxproj");
+const project = src.read("iina.xcodeproj/project.pbxproj") || "";
 const phases = [...project.matchAll(/shellScript = "((?:[^"\\]|\\.)*)"/g)].map((m) =>
   m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"')
 );
 const pluginPhase = phases.find((script) => script.includes("iinaplgz")) || "";
 ok("a build phase copies the default plugin packages", pluginPhase.length > 0, "no phase copies *.iinaplgz");
 check(
+  "the copy phase reads the default plugins from the deps drop",
+  /SOURCE_DIR="\$\{SRCROOT\}\/deps\/plugins\/"/.test(pluginPhase),
+  true
+);
+check(
+  "the copy phase writes the bundle's plugins directory",
+  /DEST_DIR="\$BUILT_PRODUCTS_DIR\/\$UNLOCALIZED_RESOURCES_FOLDER_PATH\/plugins"/.test(pluginPhase),
+  true
+);
+check(
   "the copy phase fails the build when the default plugins are missing",
-  /exit 1/.test(pluginPhase),
+  sources.failsOnMissing(pluginPhase, 'if [ -d "$SOURCE_DIR" ]'),
   true,
   "red on metal: the phase prints \"Default plugins not found\" and carries on. Owner: E2, same class " +
     "as the ICD manifest copy"

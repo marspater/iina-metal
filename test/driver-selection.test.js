@@ -11,15 +11,15 @@
 const { check, match, ok, skip, finish } = require("./harness");
 const sources = require("./sources");
 
-const REF = process.env.IINA_SOURCE_REF || null;
-const appDelegate = sources.readAt("iina/AppDelegate.swift", REF);
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const appDelegate = src.read("iina/AppDelegate.swift");
 
 if (!appDelegate) {
-  skip("driver selection", "iina/AppDelegate.swift not readable at " + (REF || "the working tree"));
+  skip("driver selection", "iina/AppDelegate.swift not readable at " + src.label);
   finish("DRIVER SELECTION CHECKS");
 }
 
-const body = sources.functionBody(appDelegate, "private func selectVulkanDriver()");
+const body = src.functionBody(appDelegate, "private func selectVulkanDriver()");
 match("AppDelegate has one function that selects the driver", appDelegate, /private func selectVulkanDriver\(\)/);
 ok("the selection has a single owner, so its branches can be checked", body !== null, "selectVulkanDriver() body not found");
 

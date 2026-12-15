@@ -11,11 +11,21 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { check, ok, finish } = require("./harness");
 const sources = require("./sources");
+const planner = require("../bundled-plugins/upscaler/planner.js");
 
 const PLUGINS = path.join(sources.REPO, "bundled-plugins");
 
 function ids(html) {
   return [...html.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]);
+}
+
+/** The option values of one `<select>`, so a settings page cannot offer a value the code rejects. */
+function optionsOf(html, id) {
+  const open = html.search(new RegExp(`<select[^>]*\\bid="${id}"`));
+  if (open < 0) return [];
+  const end = html.indexOf("</select>", open);
+  const block = end < 0 ? html.slice(open) : html.slice(open, end);
+  return [...block.matchAll(/<option[^>]*value="([^"]+)"/g)].map((m) => m[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -39,6 +49,24 @@ check(
   "every control on the upscaler's settings page is read by the plugin",
   [...upscalerIds].filter((id) => !upscalerKeys.has(id)),
   []
+);
+
+// A key name agreeing on both sides is not enough: the value the page stores has to be one the
+// planner accepts, or the plugin silently falls back to its default and the setting does nothing.
+check(
+  "the mode list on the page is exactly the modes the planner accepts",
+  optionsOf(upscalerPage, "mode").sort(),
+  planner.VALID_MODES.slice().sort()
+);
+check(
+  "the HD scaler list on the page is exactly the scalers the planner accepts",
+  optionsOf(upscalerPage, "hdScaler").sort(),
+  planner.VALID_HD_SCALERS.slice().sort()
+);
+check(
+  "the low-res scaler list on the page is exactly the scalers the planner accepts",
+  optionsOf(upscalerPage, "lowResScaler").sort(),
+  planner.VALID_LOWRES_SCALERS.slice().sort()
 );
 
 // ---------------------------------------------------------------------------
@@ -69,6 +97,23 @@ check(
   [...vrIds].filter((id) => !vrKeys.includes(id)),
   []
 );
+
+// A page whose select does not offer the stored default opens with nothing selected, and the first
+// save writes whatever the browser picked rather than the value in the code.
+const vrDefaultsMap = {};
+for (const m of (vrSource.match(/var DEFAULTS = \{([\s\S]*?)\n\};/) || [null, ""])[1].matchAll(/^\s*(\w+):\s*"?([\w.-]+)"?/gm)) {
+  vrDefaultsMap[m[1]] = m[2];
+}
+for (const id of vrIds) {
+  const offered = optionsOf(vrPage, id);
+  if (offered.length === 0) continue;
+  check(
+    "the default for " + id + " is one of the values the page offers",
+    offered.includes(vrDefaultsMap[id]),
+    true,
+    "default " + JSON.stringify(vrDefaultsMap[id]) + " not in " + JSON.stringify(offered)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Identifiers
