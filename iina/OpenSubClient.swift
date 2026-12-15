@@ -185,7 +185,7 @@ class OpenSubClient {
       Promise { resolver in
         let data = ["file_id": String(fileId)]
         let url = apiURL("download")
-        Just.post(url, data: data, headers: formHeaders(), asyncCompletionHandler: { [self] result in
+        Just.post(url, data: data, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           do {
             let response = try decodeResponse(DownloadResponse.self, from: result)
@@ -210,7 +210,7 @@ class OpenSubClient {
   func downloadFileContents(_ url: URL) -> Promise<Data> {
     return after(seconds: rateLimiter.delayBeforeCall()).then { [self] in
       Promise { resolver in
-        Just.get(url, headers: formHeaders(), asyncCompletionHandler: { [self] result in
+        Just.get(url, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           if let error = result.error {
             resolver.reject(error)
@@ -249,7 +249,7 @@ class OpenSubClient {
     return after(seconds: rateLimiter.delayBeforeCall()).then { [self] in
       Promise { resolver in
         let url = apiURL("infos/languages")
-        Just.get(url, headers: formHeaders(), asyncCompletionHandler: { [self] result in
+        Just.get(url, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           do {
             let response = try self.decodeResponse(LanguagesResponse.self, from: result)
@@ -289,11 +289,12 @@ class OpenSubClient {
       Promise { resolver in
         let data = ["username": username, "password": password]
         let url = apiURL("login")
-        Just.post(url, data: data, headers: formHeaders(), asyncCompletionHandler: { [self] result in
+        Just.post(url, data: data, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           do {
             let response = try self.decodeResponse(LoginResponse.self, from: result)
-            resolver.fulfill(response)
+            // Last, on every path: the caller goes on to use the session stored below.
+            defer { resolver.fulfill(response) }
             // Use a fresh rate limiter to avoid delaying the next request.
             rateLimiter = RateLimiter()
             token = response.token
@@ -325,7 +326,7 @@ class OpenSubClient {
       Promise { resolver in
         let headers = formHeaders()
         let url = apiURL("logout")
-        Just.delete(url, headers: headers, timeout: timeout, asyncCompletionHandler: { [self] result in
+        Just.delete(url, headers: headers, timeout: timeout, asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           // Whether or not the logout request was successful consider the user as having logged out.
           abandonUserSession()
@@ -371,7 +372,7 @@ class OpenSubClient {
           params["query"] = query
         }
         let url = apiURL("subtitles")
-        Just.get(url, params: params, headers: formHeaders(), asyncCompletionHandler: { [self] result in
+        Just.get(url, params: params, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           do {
             let response = try self.decodeResponse(SubtitlesResponse.self, from: result)
@@ -385,6 +386,11 @@ class OpenSubClient {
   }
 
   // MARK: - Supporting Methods
+
+  /// Wraps a completion handler so that it runs on main, which owns the session and the rate limiter.
+  private func onMain(_ handler: @escaping (HTTPResult) -> Void) -> (HTTPResult) -> Void {
+    { result in DispatchQueue.main.async { handler(result) } }
+  }
 
   /// Abandons the current the user session.
   ///
