@@ -181,6 +181,25 @@ class JavascriptPlugin: NSObject {
     UserDefaults.standard.set((values ?? plugins).map({ $0.identifier }), forKey: "PluginOrder")
   }
 
+  /// The identifier a plugin package declares, read without unpacking the package.
+  ///
+  /// - Parameter url: The `.iinaplgz` package to read.
+  /// - Returns: The identifier from the package's `Info.json`, or `nil` if it cannot be read.
+  static func identifier(ofPackageAt url: URL) -> String? {
+    let listing = Process.run(["/usr/bin/unzip", "-Z1", url.path])
+    guard listing.process.terminationStatus == 0 else { return nil }
+    let entries = (String(data: listing.stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+      .split(separator: "\n")
+    guard let infoEntry = entries.filter({ $0.hasSuffix("Info.json") }).min(by: { $0.count < $1.count }) else {
+      return nil
+    }
+    let contents = Process.run(["/usr/bin/unzip", "-p", url.path, String(infoEntry)])
+    guard contents.process.terminationStatus == 0 else { return nil }
+    let data = contents.stdout.fileHandleForReading.readDataToEndOfFile()
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    return json["identifier"] as? String
+  }
+
   @discardableResult
   static func create(fromPackageURL url: URL) throws -> JavascriptPlugin {
     guard FileManager.default.fileExists(atPath: url.path) else {

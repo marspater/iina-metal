@@ -168,6 +168,71 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  // MARK: - Default plugins
+
+  /// Signature of the bundled plugin packages this installation was last offered.
+  private static let defaultPluginsSignatureKey = "DefaultPluginsSignature"
+
+  /// Identifiers of the bundled plugin packages this installation has been offered.
+  private static let defaultPluginsOfferedKey = "DefaultPluginsOffered"
+
+  /// Install the plugins bundled with this build that this installation has not been offered yet.
+  ///
+  /// A later build can bundle a plugin that did not exist when the app first ran, so installing the
+  /// bundled packages cannot be a first-run step: the copy in a build that predates the plugin never
+  /// sees it. The plugin's identifier is what separates the two states. A package this installation
+  /// has never been offered is installed; a package it was offered before is skipped whether the user
+  /// kept it or removed it, because a removed plugin still leaves its enabled state in the defaults.
+  private func installDefaultPlugins() {
+    guard let pluginPath = Bundle.main.resourcePath?.appending("/plugins"),
+          FileManager.default.fileExists(atPath: pluginPath),
+          let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) else {
+      Logger.log("Cannot find default plugins", level: .error)
+      return
+    }
+    let packages = contents.filter { $0.hasSuffix(".iinaplgz") }.sorted()
+    let signature = packages.joined(separator: "\n")
+    guard !packages.isEmpty,
+          signature != UserDefaults.standard.string(forKey: Self.defaultPluginsSignatureKey) else { return }
+
+    var offered = Set(UserDefaults.standard.stringArray(forKey: Self.defaultPluginsOfferedKey) ?? [])
+    var hasError = false
+    for package in packages {
+      let path = pluginPath.appending("/\(package)")
+      guard let identifier = JavascriptPlugin.identifier(ofPackageAt: URL(fileURLWithPath: path)) else {
+        hasError = true
+        Logger.log("Cannot read the identifier of the bundled plugin \(package)", level: .error)
+        continue
+      }
+      guard !offered.contains(identifier) else { continue }
+      if JavascriptPlugin.plugins.contains(where: { $0.identifier == identifier }) {
+        offered.insert(identifier)
+        continue
+      }
+      if UserDefaults.standard.object(forKey: "PluginEnabled." + identifier) != nil {
+        Logger.log("Skipped \(identifier), installed before and removed")
+        offered.insert(identifier)
+        continue
+      }
+      do {
+        let plugin = try JavascriptPlugin.create(fromPackageURL: URL(fileURLWithPath: path))
+        plugin.normalizePath()
+        JavascriptPlugin.plugins.append(plugin)
+        plugin.enabled = true
+        offered.insert(identifier)
+        Logger.log("Installed \(identifier)")
+      } catch let error {
+        hasError = true
+        Logger.log(error.localizedDescription, level: .error)
+      }
+    }
+    UserDefaults.standard.set(offered.sorted(), forKey: Self.defaultPluginsOfferedKey)
+    // A package that failed to install is retried on the next launch.
+    if !hasError {
+      UserDefaults.standard.set(signature, forKey: Self.defaultPluginsSignatureKey)
+    }
+  }
+
   // MARK: - Vulkan driver
 
   /// Path of the ICD manifest for the bundled KosmicKrisp driver, relative to the bundle's resources.
@@ -270,40 +335,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // Hide Window > "Enter Full Screen" menu item, because this is already present in the Video menu
     UserDefaults.standard.set(false, forKey: "NSFullScreenMenuItemEverywhere")
 
-    // Install plugins
-    if FirstRunManager.isFirstRun(for: .init("installedDefaultPlugins")) {
-      var hasError = false
-      Logger.log("Installing default plugins")
-      if let pluginPath = Bundle.main.resourcePath?.appending("/plugins"),
-         FileManager.default.fileExists(atPath: pluginPath),
-         let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) {
-        contents.filter { $0.hasSuffix(".iinaplgz") }
-          .forEach {
-            do {
-              let path = pluginPath.appending("/\($0)")
-              let plugin = try JavascriptPlugin.create(fromPackageURL: URL(fileURLWithPath: path))
-              if JavascriptPlugin.plugins.contains(where: { $0.identifier == plugin.identifier }) {
-                Logger.log("Skipped \(plugin.identifier), already installed")
-                return
-              }
-              plugin.normalizePath()
-              JavascriptPlugin.plugins.append(plugin)
-              plugin.enabled = true
-              Logger.log("Installed \(plugin.identifier)")
-            } catch let error {
-              hasError = true
-              Logger.log(error.localizedDescription, level: .error)
-            }
-          }
-      } else {
-        hasError = true
-        Logger.log("Cannot find default plugins", level: .error)
-      }
-
-      if hasError {
-        FirstRunManager.unsetFirstRun(for: .init("installedDefaultPlugins"))
-      }
-    }
+    // Install the plugins this build bundles and this installation has not been offered yet
+    installDefaultPlugins()
 
     // handle arguments
     let arguments = ProcessInfo.processInfo.arguments.dropFirst()
