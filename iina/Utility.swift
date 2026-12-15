@@ -563,14 +563,14 @@ class Utility {
     }
     DispatchQueue.global(qos: .userInitiated).async {
       let responds = answers.wait(timeout: .now() + 10) == .success
+      let late = unanswered.withLock { $0.first } ?? remote[0].path
       DispatchQueue.main.async {
         // The players are shut down while the app quits, and using one then can crash.
         guard !AppDelegate.shared.isTerminating else { return }
         if responds {
           body()
         } else {
-          let path = unanswered.withLock { $0.first } ?? remote[0].path
-          showAlert("volume_not_responding", arguments: [(path as NSString).lastPathComponent])
+          showAlert("volume_not_responding", arguments: [(late as NSString).lastPathComponent])
         }
       }
     }
