@@ -10,6 +10,8 @@
 
 ASSETCATALOG_COMPILER_APPICON_NAME = iina
 CONFIGURATION = Release
+// Xcode otherwise injects com.apple.security.get-task-allow, which makes a release build attachable.
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 ENABLE_NS_ASSERTIONS = NO
 MTL_ENABLE_DEBUG_INFO = NO
