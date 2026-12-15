@@ -826,6 +826,7 @@ class MPVController: NSObject {
     // Remove observers for IINA preferences. Must not attempt to change a mpv setting in response
     // to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
+    guard mpv != nil else { return }
     // Remove observers for mpv properties. Because 0 was passed for reply_userdata when registering
     // mpv property observers all observers can be removed in one call.
     mpv_unobserve_property(mpv, 0)
@@ -845,6 +846,7 @@ class MPVController: NSObject {
     // Remove observers for IINA preference. Must not attempt to change a mpv setting
     // in response to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
+    guard mpv != nil else { return }
     // Remove observers for mpv properties. Because 0 was passed for reply_userdata when
     // registering mpv property observers all observers can be removed in one call.
     mpv_unobserve_property(mpv, 0)
@@ -854,6 +856,9 @@ class MPVController: NSObject {
   }
 
   // MARK: - Command & property
+
+  // Work queued on the main thread can still get here after the core is gone, and mpv does not accept a null
+  // handle. Reads then return an empty value.
 
   private func makeCArgs(_ command: MPVCommand, _ args: [String?]) -> [String?] {
     if args.count > 0 && args.last == nil {
@@ -887,6 +892,7 @@ class MPVController: NSObject {
   }
 
   func command(rawString: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     log("Run command: \(rawString)", level: level)
     return mpv_command_string(mpv, rawString)
   }
@@ -911,23 +917,27 @@ class MPVController: NSObject {
   }
 
   func observe(property: String, format: mpv_format = MPV_FORMAT_DOUBLE) {
+    guard mpv != nil else { return }
     mpv_observe_property(mpv, 0, property, format)
   }
 
   // Set property
   func setFlag(_ name: String, _ flag: Bool, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(flag)", level: level)
     var data: Int32 = flag ? 1 : 0
     mpv_set_property(mpv, name, MPV_FORMAT_FLAG, &data)
   }
 
   func setInt(_ name: String, _ value: Int, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = Int64(value)
     mpv_set_property(mpv, name, MPV_FORMAT_INT64, &data)
   }
 
   func setDouble(_ name: String, _ value: Double, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = value
     mpv_set_property(mpv, name, MPV_FORMAT_DOUBLE, &data)
@@ -935,12 +945,14 @@ class MPVController: NSObject {
 
   @discardableResult
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     log("Set property: \(name)=\(value)", level: level)
     return mpv_set_property_string(mpv, name, value)
   }
 
   @discardableResult
   func setStringToDefault(_ name: String, level: Logger.Level = .debug) -> Int32 {
+    guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
     guard let value = MPVOptionDefaults.shared.getString(name) else {
       log("Failed to obtain default for option: \(name)", level: .error)
       return MPV_ERROR_OPTION_NOT_FOUND.rawValue
@@ -957,24 +969,28 @@ class MPVController: NSObject {
   }
 
   func getInt(_ name: String) -> Int {
+    guard mpv != nil else { return 0 }
     var data = Int64()
     mpv_get_property(mpv, name, MPV_FORMAT_INT64, &data)
     return Int(data)
   }
 
   func getDouble(_ name: String) -> Double {
+    guard mpv != nil else { return 0 }
     var data = Double()
     mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &data)
     return data
   }
 
   func getFlag(_ name: String) -> Bool {
+    guard mpv != nil else { return false }
     var data = Int32()
     mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &data)
     return data > 0
   }
 
   func getString(_ name: String) -> String? {
+    guard mpv != nil else { return nil }
     let cstr = mpv_get_property_string(mpv, name)
     let str: String? = cstr == nil ? nil : String(cString: cstr!)
     mpv_free(cstr)
@@ -983,6 +999,7 @@ class MPVController: NSObject {
 
   /** Get filter. only "af" or "vf" is supported for name */
   func getFilters(_ name: String) -> [MPVFilter] {
+    guard mpv != nil else { return [] }
     Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "getFilters() do not support \(name)!")
 
     var result: [MPVFilter] = []
@@ -1031,6 +1048,7 @@ class MPVController: NSObject {
   /// - Parameter index: Index of the filter to be removed.
   /// - Returns: `true` if the filter was successfully removed, `false` if the filter was not removed.
   func removeFilter(_ name: String, _ index: Int) -> Bool {
+    guard mpv != nil else { return false }
     Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "removeFilter() does not support \(name)!")
 
     // Get the current list of filters from mpv as a mpv_node tree.
@@ -1112,6 +1130,7 @@ class MPVController: NSObject {
   }
 
   func getNode(_ name: String) -> Any? {
+    guard mpv != nil else { return nil }
     var node = mpv_node()
     mpv_get_property(mpv, name, MPV_FORMAT_NODE, &node)
     let parsed = try? MPVNode.parse(node)
@@ -1120,6 +1139,7 @@ class MPVController: NSObject {
   }
 
   func setNode(_ name: String, _ value: Any) {
+    guard mpv != nil else { return }
     guard var node = try? MPVNode.create(value) else {
       log("setNode: cannot encode value for \(name)", level: .error)
       return
@@ -1144,6 +1164,7 @@ class MPVController: NSObject {
   // MARK: - Hooks
 
   func addHook(_ name: MPVHook, priority: Int32 = 0, hook: MPVHookValue) {
+    guard mpv != nil else { return }
     $hooks.withLock {
       mpv_hook_add(mpv, hookCounter, name.rawValue, priority)
       $0[hookCounter] = hook

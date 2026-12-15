@@ -2890,6 +2890,7 @@ class PlayerCore: NSObject {
       }
     }
     DispatchQueue.main.async {
+      guard self.info.state.active else { return }
       self.mainWindow.displayOSD(osd,
                                  autoHide: autoHide,
                                  forcedTimeout: forcedTimeout,

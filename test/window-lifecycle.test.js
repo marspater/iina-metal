@@ -49,4 +49,9 @@ ok("late thumbnails are compared with the current file on the main thread",
 ok("no attribute is written to a file on a remote volume",
   /url\.isFileURL, !info\.isRemoteFile \{[\s\S]{0,700}setxattr/.test(core));
 
+const mpvSource = src.read("iina/MPVController.swift") || "";
+ok("every mpv accessor returns when the handle is gone",
+  ["command(rawString", "setFlag(", "setInt(", "setDouble(", "setString(", "getInt(", "getDouble(", "getFlag(", "getString(", "getNode(", "setNode("]
+    .every((name) => /^[^\n]*\n\s*guard mpv != nil else/.test(src.functionBody(mpvSource, "func " + name) || "")));
+
 finish("WINDOW LIFECYCLE CHECKS");
