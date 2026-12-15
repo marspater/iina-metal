@@ -33,6 +33,13 @@ and the plugin's enabled state, preferences and data are kept. Only the bundled 
 upgraded: an upstream default plugin is installed once and never replaced. Installing a package whose
 identifier is already present is refused before anything is unpacked.
 
+A plugin that changes mpv can listen to `iina.plugin-will-unload`, an event this fork adds. It reaches only that
+plugin, right before the plugin is disabled, reloaded or updated, and mpv can still be called from it. It is not sent
+when the app quits.
+
+Web views of a plugin (overlay, sidebar, standalone window) load the plugin's own files, `about:` pages and the sites in
+its `allowedDomains`. Everything else is cancelled, frames included, and so are `data:` and `blob:` frames.
+
 ## Upscaler
 
 Photographic and animation prescalers for the GPU renderer, with all their shaders vendored inside
