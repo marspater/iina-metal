@@ -121,21 +121,24 @@ done
 section "suites"
 
 suite_app="${app:-$repo_root/.build/Build/Products/Debug/IINA Metal.app}"
+suite_log="/tmp/verify-suites.$$"
+suite_ok=0
+# The suites that inspect a built bundle read IINA_APP; without it they skip and the run looks clean
+# while those checks never happened. The two cases are spelled out rather than passed through an
+# array, because an empty "${array[@]}" aborts the command under `set -u` in the bash macOS ships.
 if [[ -d "$suite_app" ]]; then
-  # The suites that inspect a built bundle read IINA_APP; without it they skip and the run looks
-  # clean while those checks never happened.
-  suite_env=(IINA_APP="$suite_app")
+  (cd "$repo_root" && IINA_APP="$suite_app" node test/run.js > "$suite_log" 2>&1) || suite_ok=1
 else
-  suite_env=()
+  (cd "$repo_root" && node test/run.js > "$suite_log" 2>&1) || suite_ok=1
 fi
 
-if (cd "$repo_root" && env "${suite_env[@]}" node test/run.js > /tmp/verify-suites.$$ 2>&1); then
+if [[ "$suite_ok" -eq 0 ]]; then
   pass "node test/run.js"
 else
-  fail "node test/run.js" "$(grep -E '^test/run.js:' /tmp/verify-suites.$$ | tail -1)"
+  fail "node test/run.js" "$(grep -E '^test/run.js:' "$suite_log" | tail -1)"
 fi
-tail -1 /tmp/verify-suites.$$ | sed 's/^/      /'
-rm -f /tmp/verify-suites.$$
+tail -1 "$suite_log" | sed 's/^/      /'
+rm -f "$suite_log"
 
 if [[ -n "$build_log" ]]; then
   section "build log"
