@@ -17,9 +17,12 @@ const path = require("node:path");
 
 const suites = [
   "vulkan-bundle.test.js",
+  "driver-selection.test.js",
   "app-contracts.test.js",
   "screenshot-format.test.js",
+  "hdr-targets.test.js",
   "shader-lists.test.js",
+  "plugin-install.test.js",
   "plugin-preferences.test.js",
 ];
 

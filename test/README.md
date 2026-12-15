@@ -25,9 +25,12 @@ A failing check prints the file and line it came from and a `note` line saying w
 | File | What it holds |
 |---|---|
 | `vulkan-bundle.test.js` | The deps drop, `AppDelegate.bundledVulkanICDManifest` and the bundling phase agree on one manifest; the manifest's `library_path` resolves to `Frameworks/libvulkan_kosmickrisp.dylib`; a built bundle (`IINA_APP=/path/to/IINA.app`) contains the manifest and both dylibs as arm64 Mach-O |
+| `driver-selection.test.js` | The three `selectVulkanDriver()` outcomes in order: `IINA_VK_DRIVER_FILES` wins, the bundled manifest is the fallback, and neither sets nothing; only one place sets the variable, and the manifest is checked for existence first |
 | `app-contracts.test.js` | Only `ViewLayer` writes the layer's colour space or EDR flag; nothing writes the EDR metadata; the OpenGL-era options and preferences are gone; no source reaches for OpenGL, CGL, CVDisplayLink or a Core Display symbol |
 | `screenshot-format.test.js` | The format asked of `screenshot-raw` is in mpv's own command table (parsed from a source tree when one is on disk, else the pinned list); the bitmap built from the reply matches its bytes and keeps a named colour space |
+| `hdr-targets.test.js` | The C2 target table per source description (SDR bt.709, PQ bt.2020, HLG bt.2020, Dolby Vision 5 / 8.1 / 8.4, PQ display-p3), derived from the source's own predicate and transfer map; `target-prim` always follows the swapchain; no Dolby Vision field in the decision |
 | `shader-lists.test.js` | The app never writes `glsl-shaders`; both plugins only append and remove single entries; a shader path containing a comma survives the string form of the list; every shader a plan can append is vendored |
+| `plugin-install.test.js` | A default plugin added in a later build installs for an existing user, a plugin the user removed stays removed, an installed identifier is never installed twice, and installing moves the package into the user's plugin directory and enables it |
 | `plugin-preferences.test.js` | Every preference a plugin reads is on its settings page and every control there is read; each plugin keeps its own identifier |
 
 The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test/run.js` and
@@ -38,6 +41,9 @@ The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test
 - `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip.
 - `MPV_SOURCE=/path/to/mpv` — read the `screenshot-raw` format list from mpv's command table instead
   of the pinned one.
+- `IINA_SOURCE_REF=<branch>` and `HDR_SOURCE_REF=<branch>` — read the app sources from a branch
+  without checking it out, so a decision can be checked before it merges
+  (`HDR_SOURCE_REF=wip/hdr node test/hdr-targets.test.js`).
 - `deps/vulkan` is gitignored: a checkout without the deps drop skips the drop-level checks.
 
 ## For `scripts/verify.sh`

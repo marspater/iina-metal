@@ -71,6 +71,46 @@ function read(relative) {
   return fs.readFileSync(path.join(REPO, relative), "utf8");
 }
 
+/**
+ * A source file's text, from the working tree or from a branch this lane may not check out.
+ * `ref` is a git revision (`wip/hdr`), or null/undefined for the working tree. Returns null when the
+ * file is not there, so a caller can skip with a reason instead of failing on a missing branch.
+ */
+function readAt(relative, ref) {
+  if (!ref) {
+    try {
+      return read(relative);
+    } catch (e) {
+      return null;
+    }
+  }
+  const result = require("node:child_process").spawnSync("git", ["-C", REPO, "show", `${ref}:${relative}`], {
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return result.status === 0 ? result.stdout : null;
+}
+
+/**
+ * The text of one function, from its signature to its closing brace. Used to say something about one
+ * decision (the HDR target, the driver choice) instead of about a whole file.
+ */
+function functionBody(text, signature) {
+  const start = text.indexOf(signature);
+  if (start < 0) return null;
+  const open = text.indexOf("{", start + signature.length - 1);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === "{") depth += 1;
+    else if (text[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(open, i + 1);
+    }
+  }
+  return null;
+}
+
 /** 1-based line number of a match offset, for failure messages. */
 function lineAt(text, index) {
   return text.slice(0, index).split("\n").length;
@@ -104,6 +144,8 @@ module.exports = {
   textFiles: textFiles,
   swiftFiles: swiftFiles,
   read: read,
+  readAt: readAt,
+  functionBody: functionBody,
   lineAt: lineAt,
   find: find,
 };
