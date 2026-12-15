@@ -138,35 +138,46 @@ on the matte chain chosen at the checkpoint.
 
 ### Shader rows: what a valid one needs
 
-A shader row is evidence only if it proves the chain was active. Two attempts here failed that test
-and their drop counts are not results:
+A shader row is evidence only if it proves the chain was active. Three attempts failed that test and
+their drop counts are not results; the fourth isolated the cause.
 
-1. First batch: shaders passed to `set_property glsl-shaders` as one comma-joined string. mpv opened
+1. First attempt: shaders passed to `set_property glsl-shaders` as one comma-joined string. mpv opened
    that string as a single filename, logged `Cannot open file`, and rendered with the built-in
    scaler; the window was 640x360 points, so nothing was upscaled either.
-2. Second batch: shaders appended one at a time with `change-list glsl-shaders append` in a
+2. Second attempt: shaders appended one at a time with `change-list glsl-shaders append` in a
    full-screen player. The rows are clean (0 drops, 0 delayed on all five) but `vo-passes` came back
-   empty because the reader looked for a `groups` key that this mpv does not emit; it returns a map
-   of group name to pass list. Until `vo-passes` names the shader, a row is a fail, not a result.
-
-3. Third batch (`results/batch-1797305855.json`, the confirming run): reader fixed, and `vo-passes`
-   now returns names — but every one of the five launches reports the identical built-in list,
-   `ortho (vert) upscaling (lanczos)`, `ortho (horiz) upscaling (lanczos), color decoding`,
+   empty because the reader looked for a `groups` key this mpv does not emit; it returns a map of
+   group name to pass list.
+3. Third attempt, reader fixed: every row still reported the identical built-in list
+   (`ortho (vert) upscaling (lanczos)`, `ortho (horiz) upscaling (lanczos), color decoding`,
    `ortho (vert) upscaling (lanczos)`,
    `ortho (horiz) upscaling (lanczos), color encoding, dithering (10 bits)`,
-   `frame mixing (1 frame), color encoding, dithering (10 bits)`. No pass in any row is named after
-   a user shader, and the shaders-off control row is byte-identical to the four shader rows. The
-   run is clean (0 drops, 0 delayed, 24.0 fps, `hwdec-current=videotoolbox-copy`, thermal fair) and
-   it is still a fail: it cannot be told apart from the control. Either this mpv reports pass names
-   from its built-in chain only for the group map the property exposes, or the pass list is read
-   before the user chain is built; neither is proven, and both would need a property or timing this
-   harness does not have.
+   `frame mixing (1 frame), color encoding, dithering (10 bits)`), control included.
+4. Isolated by a probe: with a fresh player per chain, all four chains name their own passes at every
+   scale tried, in a window and at full screen. With one player reused across chains, only the first
+   chain change takes effect and later `vo-passes` reads describe the earlier chain or the built-in
+   one. So a drop row must use **one launch per chain**, and its proof is the chain's own pass names
+   in that same launch.
 
-What does exist as proof that each chain renders correctly is the capture work: same frame, shader
-off against shader on, one launch per chain, each chain changing the picture by 39-40 dB against the
-shaders-off frame with all five pixel hashes distinct. That proves the chain renders; it does not
-prove a frame rate, so the upscaler rows stay open and no shader row contributes a drop count to this
-gate.
+Measured at a 3420-px full-screen output (2.67x from a 1280-wide source), one launch per chain,
+`vo-passes` names:
+
+| Chain | Passes in `vo-passes` |
+|---|---|
+| RAVU zoom AR r3 | `RAVU-Zoom-AR (luma, r3)`, four `Chroma From Luma Prediction` passes |
+| NNEDI3 nns64 win8x4 | `NNEDI3 (double_y / combine_y / double_x / combine_x, nns64, win8x4)`, four CfL passes |
+| FSRCNNX x2 16-0-4-1 | `feature map 1-4`, `mapping 1_1-4_4`, `sub-band residuals 1-4`, `sub-pixel convolution 1`, `aggregation`, four CfL passes |
+| ArtCNN C4F16 | `ArtCNN C4F16 (Conv2D)`, five `Conv2D-n-ReLU`, `Depth-To-Space`, four CfL passes |
+
+Two of the four skip silently when the output/source ratio is too small, with the append call still
+returning `success`: at 1.336x (1710 points over a 1280-wide source) NNEDI3 and ArtCNN contribute no
+passes, while RAVU and FSRCNNX do; at 2.19x and 2.67x all four run. NNEDI3 needs more than 1.414x and
+ArtCNN more than 1.3x. A row below those ratios is a control row wearing a chain label.
+
+The picture evidence agrees: with one launch per chain, shader on against shader off at the same
+frame changes the picture by 39-40 dB on the 1.5x captures and all five pixel hashes are distinct.
+That proves the chain renders; it does not prove a frame rate, so no shader row contributes a drop
+count to this gate yet.
 
 ### Driver findings
 
@@ -183,18 +194,32 @@ gate.
 
 Frames for a person to judge; the sheets travel with the checkpoint under the file names below:
 
-| Sheet | Content |
-|---|---|
-| `hc1-face-eyes-t310.png`, `hc1-face-skin-t310.png`, `hc1-face-hair-t310.png` | 1:1 pixel crops at 1.5x: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, and VideoToolbox super-resolution |
+| Sheet | Scale | Content |
+|---|---|---|
+| `hc1-face-eyes-t310-1p5x.png`, `hc1-face-skin-t310-1p5x.png`, `hc1-face-hair-t310-1p5x.png` | 1.5x | 1:1 pixel crops, eyes re-centred on both eyes, lips and cheek, and hairline: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, VideoToolbox super-resolution. Each sheet carries its scale and each chain's pass names in its header |
+| `hc1-face-eyes-t310.png`, `hc1-face-skin-t310.png`, `hc1-face-hair-t310.png` | 1.5x | the earlier unlabelled crops, kept for comparison |
 | `hc1-credits-text-t600.png` | same six at t=600 s, a text and edge-edge check only: that frame is the end credits, not film texture |
 | `hc1-dv-p5-kk-vs-mvk.png`, `hc1-hdr10plus-kk-vs-mvk.png` | KosmicKrisp against MoltenVK, same frame of each user HDR file |
 | `hc1-sdr-trio.png` | KosmicKrisp, MoltenVK and stock IINA on one SDR frame |
 
 How each column was made, because the columns must be comparable:
 
-- The five mpv columns are window captures of one player per chain (mpv 0.42 cannot rebuild a chain in
-  a running session on this build), a 1280x534 source rendered at 1.5x into a 1920-wide layer, then
-  cropped 1:1 with no rescaling anywhere in the sheet.
+- The five mpv columns are window captures of one player per chain, a 1280x534 source rendered at
+  1.5x into a 1920-wide layer, then cropped 1:1 with no rescaling anywhere in the sheet. One player
+  per chain is a requirement, not a convenience: a chain swapped inside a running full-screen player
+  leaves `vo-passes` describing the previous chain (see the shader row section).
+
+| Column | Output/source scale | Passes proving the chain ran |
+|---|---|---|
+| shaders off | 1.5x | none, as expected |
+| RAVU zoom AR r3 | 1.5x | `RAVU-Zoom-AR (luma, r3)` |
+| NNEDI3 nns64 win8x4 | 1.5x | `NNEDI3 (double_y, combine_y, double_x, combine_x)` |
+| FSRCNNX x2 16-0-4-1 | 1.5x | `feature map 1-4` through `aggregation` |
+| ArtCNN C4F16 | 1.5x | `ArtCNN C4F16 (Conv2D)` through `Depth-To-Space` |
+| VideoToolbox SR | 1.5x | system scaler, not mpv |
+
+The chain scale thresholds are the numbers to carry into any later sheet: NNEDI3 contributes no pass
+below 1.414x and ArtCNN none below 1.3x, measured at 1.336x, 1.5x, 2.19x and 2.67x.
 - The VideoToolbox column comes from the system scaler tool at 1.5x, 1920x801, the same frame
   (frame 7440 at t=310 s, frame 14400 at t=600 s). Apple's scaler offers only 1.5x, 2x and 4x and
   refuses sources wider than 1280 px, so 1.5x is the only factor that compares with these.
