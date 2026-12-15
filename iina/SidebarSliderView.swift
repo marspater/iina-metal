@@ -55,6 +55,8 @@ class SidebarSliderView: NSView {
     )
     resetButton.bezelStyle = .smallSquare
     resetButton.isBordered = false
+    resetButton.setAccessibilityLabel(
+      String(format: NSLocalizedString("sidebar.reset_label", comment: "reset"), ui.localized(titleKey)))
 
     let labelStack = ui.hStack(
       spacing: 8,
