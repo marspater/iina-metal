@@ -60,8 +60,8 @@ final class PlaySlider: NSSlider {
     // during loop knob initialization.
     controlSize = .small
 
-    abLoopAKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop A")
-    abLoopBKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop B")
+    abLoopAKnob = PlaySliderLoopKnob(slider: self, toolTip: NSLocalizedString("osd.abloop.a", comment: "ab_loop_a"))
+    abLoopBKnob = PlaySliderLoopKnob(slider: self, toolTip: NSLocalizedString("osd.abloop.b", comment: "ab_loop_b"))
   }
 
   // MARK: - Drawing
