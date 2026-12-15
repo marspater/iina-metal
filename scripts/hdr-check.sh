@@ -432,7 +432,9 @@ FRONTMOST = {"seconds": 0.0}
 
 
 def emit(payload):
-    payload["layer"] = layer_state(payload.pop("log_path", ""))
+    log = payload.pop("log_path", "")
+    payload["layer"] = layer_state(log)
+    payload["log"] = log
     payload["frontmost_seconds"] = round(FRONTMOST["seconds"], 1)
     print(json.dumps(payload))
 
