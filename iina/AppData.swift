@@ -52,6 +52,8 @@ struct AppData {
   static let screenshotCacheFolder = "screenshot_cache"
 
   static let githubLink = "https://github.com/iina/iina"
+  /// The repository this build comes from. Its commits are not in the upstream repository.
+  static let repositoryLink = "https://github.com/marspater/iina-metal"
   static let contributorsLink = "https://github.com/iina/iina/graphs/contributors"
   static let crowdinMembersLink = "https://crowdin.com/project/iina"
   static let wikiLink = "https://github.com/iina/iina/wiki"

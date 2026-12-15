@@ -63,7 +63,7 @@ class AboutWindowController: NSWindowController {
     iconImageView.image = NSApp.applicationIconImage
 
     let (version, build) = InfoDictionary.shared.version
-    versionLabel.stringValue = "\(version) Build \(build)"
+    versionLabel.stringValue = ui.localized("version_build", version, build)
 
     mpvVersionLabel.stringValue = MPVOptionDefaults.shared.mpvVersion
     ffmpegVersionLabel.stringValue = "FFmpeg \(String(cString: av_version_info()))"
@@ -316,7 +316,7 @@ class AboutWindowController: NSWindowController {
 
   @objc func openCommitLink() {
     guard let commitSHA = InfoDictionary.shared.buildCommit else { return }
-    NSWorkspace.shared.open(.init(string: "https://github.com/iina/iina/commit/\(commitSHA)")!)
+    NSWorkspace.shared.open(.init(string: "\(AppData.repositoryLink)/commit/\(commitSHA)")!)
   }
 
   @objc func sectionBtnAction(_ sender: NSButton) {
