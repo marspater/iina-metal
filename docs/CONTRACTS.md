@@ -72,7 +72,7 @@ drop/MANIFEST.txt           component, version or commit, patch hashes, sha256 p
 The app repo copies `drop/lib` to `deps/lib`, `drop/include` to `deps/include`, and `drop/vulkan` to `deps/vulkan`.
 
 **Holds on:** `metal` — 664ca868 (the drop is consumed and bundled by a build phase) and 67afa9c1
-(libplacebo 400).
+(libplacebo 418).
 
 ### C5: shaders and plugins
 

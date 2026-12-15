@@ -16,7 +16,7 @@ one for a video player, and to keep a stable build I use daily while I do it.
 
 ```mermaid
 flowchart TD
-    mpv["libmpv (mpv)\nvo=gpu-next, gpu-api=vulkan"] --> lp["libplacebo 400\nrender + tone mapping"]
+    mpv["libmpv (mpv)\nvo=gpu-next, gpu-api=vulkan"] --> lp["libplacebo 418\nrender + tone mapping"]
     lp --> vk["libvulkan.1 (Khronos loader)"]
     vk --> kk["libvulkan_kosmickrisp.dylib\nMesa 26.3.2, Metal backend"]
     kk --> layer["CAMetalLayer (ViewLayer)\n3 drawables, bgr10a2Unorm"]
@@ -70,7 +70,7 @@ deps/executable/youtube-dl                (optional, for site downloads)
 deps/plugins/*.iinaplgz                   (optional, bundled plugins)
 ```
 
-What is in `deps/lib`: libmpv 2, libplacebo 400, the FFmpeg libraries (avcodec 63, avformat 63,
+What is in `deps/lib`: libmpv 2, libplacebo 418, the FFmpeg libraries (avcodec 63, avformat 63,
 avutil 61, avfilter 12, swscale 10, swresample 7, avdevice 63), the Khronos loader
 `libvulkan.1.dylib`, `libvulkan_kosmickrisp.dylib`, shaderc and glslang with SPIRV-Tools, dav1d,
 libdovi, libass with freetype/harfbuzz/fontconfig, jxl (JPEG XL), luajit and mujs, rubberband, soxr
