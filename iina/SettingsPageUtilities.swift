@@ -97,9 +97,8 @@ class SettingsPageUtilities: SettingsPage {
     }
   }
 
-  override init () {
-    super.init()
-    self.updateThumbnailCacheStat()
+  override func pageLoaded() {
+    updateThumbnailCacheStat()
   }
 
   @objc func setIINAAsDefaultAction(_ sender: Any) {
@@ -310,6 +309,6 @@ fileprivate class BrowserExtensionView: SettingsAccessory.Base {
   }
 
   @objc func extSafariBtnAction() {
-    SFSafariApplication.showPreferencesForExtension(withIdentifier: "com.colliderli.iina.OpenInIINA")
+    SFSafariApplication.showPreferencesForExtension(withIdentifier: Bundle.main.bundleIdentifier! + ".OpenInIINA")
   }
 }

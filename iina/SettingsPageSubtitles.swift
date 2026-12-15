@@ -507,13 +507,16 @@ fileprivate class SubtitleSourceView: SettingsAccessory.Base {
 
     refreshSubSources()
     refreshSubSourceAccessoryView()
+    // Plugins add and remove sources while the app runs.
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshSubSources),
+                                           name: NSPopUpButton.willPopUpNotification, object: subSourcePopUpButton)
   }
 
   @objc private func assrtHelpBtnAction(_ sender: AnyObject) {
     NSWorkspace.shared.open(URL(string: AppData.wikiLink.appending("/Download-Online-Subtitles#assrt"))!)
   }
 
-  private func refreshSubSources() {
+  @objc private func refreshSubSources() {
     OnlineSubtitle.populateMenu(subSourcePopUpButton.menu!)
     let provider = Preference.string(for: .onlineSubProvider)
     let index = subSourcePopUpButton.menu!.items.firstIndex { $0.representedObject as? String == provider }

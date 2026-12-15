@@ -143,7 +143,7 @@
 "eq.preset.increase_vocal" = "Increase Vocal";
 "eq.preset.jazz" = "Jazz";
 "eq.preset.latin" = "Latin";
-"eq.preset.loundness" = "Loundness";
+"eq.preset.loundness" = "Loudness";
 "eq.preset.lounge" = "Lounge";
 "eq.preset.piano" = "Piano";
 "eq.preset.pop" = "Pop";
@@ -188,13 +188,13 @@
 "osd.mute" = "Mute";
 "osd.unmute" = "Unmute";
 "osd.screenshot" = "Screenshot Captured";
-"osd.abloop.a" = "AB-Loop: A";
-"osd.abloop.b" = "AB-Loop: B";
-"osd.abloop.clear" = "AB-Loop: Cleared";
+"osd.abloop.a" = "A-B Loop: A";
+"osd.abloop.b" = "A-B Loop: B";
+"osd.abloop.clear" = "A-B Loop: Cleared";
 "osd.stop" = "Stop";
 "osd.chapter" = "Chapter: %@";
 "osd.subtitle_scale" = "Subtitle Scale: %@x";
-"osd.add_to_playlist" = "Added %i Files to Playlist";
+"osd.add_to_playlist" = "Files added to playlist: %i";
 "osd.clear_playlist" = "Cleared Playlist";
 "osd.video_eq.contrast" = "Contrast: %i";
 "osd.video_eq.gamma" = "Gamma: %i";
@@ -204,7 +204,7 @@
 "osd.find_online_sub" = "Finding online subtitles…";
 "osd.find_online_sub.source" = "from";
 "osd.sub_not_found" = "No subtitles found";
-"osd.sub_found" = "%d subtitles found.";
+"osd.sub_found" = "Subtitles found: %d";
 "osd.sub_downloading" = "Downloading %d subtitles";
 "osd.sub_downloaded" = "Subtitle downloaded";
 "osd.sub_saved" = "Subtitle saved";
@@ -213,7 +213,7 @@
 "osd.cannot_login" = "Cannot login";
 "osd.canceled" = "Cancelled";
 "osd.cannot_connect" = "Cannot connect";
-"osd.timed_out" = "Timed Out";
+"osd.timed_out" = "Timed out";
 "osd.sub_quota_exceeded" = "Subtitle download limit reached";
 "osd.sub_quota_exceeded.detail" = "Try again after %@";
 "osd.sub_quota_exceeded.detail_unknown" = "Try again later";
@@ -356,8 +356,8 @@
 "alert.sub.cannot_login" = "Cannot log in. Please check your username, password and network status.\n\n%@";
 "alert.sub.save_downloaded.title" = "Save Downloaded Subtitle";
 
-"alert.set_default.title" = "Setting IINA as Default App";
-"alert.set_default.message" = "IINA will be set as the default app for all file types it supports.";
+"alert.set_default.title" = "Setting IINA Metal as Default App";
+"alert.set_default.message" = "IINA Metal will be set as the default app for all file types it supports.";
 "alert.set_default.success" = "Finished with %d success and %d failed.";
 
 "alert.add_watch.title" = "Add Watch Property";
@@ -482,7 +482,7 @@
 "osc_toolbar.settings" = "Quick Settings";
 "osc_toolbar.playlist" = "Playlist and chapters";
 "osc_toolbar.pip" = "Toggle Picture-in-Picture";
-"osc_toolbar.full_screen" = "Toggle full screen";
+"osc_toolbar.full_screen" = "Toggle Full Screen";
 "osc_toolbar.music_mode" = "Enter music mode";
 "osc_toolbar.sub_track" = "Choose subtitle track";
 "osc_toolbar.screenshot" = "Take a screenshot";
@@ -498,7 +498,7 @@
 "mini_player.shuffle" = "Shuffle";
 "mini_player.remove" = "Remove from playlist";
 "mini_player.add" = "Add to playlist";
-"mini_player.delete" = "Delete all tracks from playlist";
+"mini_player.delete" = "Clear Playlist";
 "mini_player.volume" = "Volume";
 "mini_player.close" = "Close music mode";
 "mini_player.back" = "Return to video mode";
@@ -577,9 +577,9 @@
 "history_window.toolbar.group_by" = "Group By";
 "history_window.toolbar.group_by.menu" = "Group by";
 "history_window.toolbar.group_by.date" = "Date";
-"history_window.toolbar.group_by.date_tooltip" = "Sort by Date";
+"history_window.toolbar.group_by.date_tooltip" = "Group by Date";
 "history_window.toolbar.group_by.location" = "Folder and Website";
-"history_window.toolbar.group_by.location_tooltip" = "Sort by Folder and Website";
+"history_window.toolbar.group_by.location_tooltip" = "Group by Folder and Website";
 "history_window.toolbar.expand_collapse" = "Expand/Collapse";
 "history_window.toolbar.expand_all" = "Expand All";
 "history_window.toolbar.collapse_all" = "Collapse All";
@@ -620,7 +620,7 @@
 "sidebar.liquid_glass" = "Liquid Glass";
 "sidebar.sidebar" = "Sidebar";
 "sidebar.sidebar_position" = "Sidebar Position";
-"sidebar.compact_interface" = "Compact Interface";
+"sidebar.compact_interface" = "Compact interface";
 "sidebar.edge_to_edge_video" = "Edge-to-Edge Video";
 "sidebar.lock_window_aspect" = "Lock Window Aspect Ratio";
 "sidebar.docked" = "Docked Control Bar and Titlebar";
@@ -684,7 +684,7 @@
 "settings.blackOutMonitor.label" = "Black out other monitors while in full screen";
 "settings.defaultRepeatMode.items.0" = "Loop playlist";
 "settings.defaultRepeatMode.items.1" = "Loop single file";
-"settings.fullScreenWhenOpen.label" = "Enter fullscreen";
+"settings.fullScreenWhenOpen.label" = "Enter full screen";
 "settings.groupSimultaneousOpensInPlaylist.label" = "Group media in playlist when opening multiple files at once";
 "settings.keepOpenOnFileEnd.label" = "Keep window open after playback finishes";
 "settings.pauseWhenGoesToSleep.label" = "Pause when machine goes to sleep";
@@ -719,7 +719,7 @@
 // Settings - Video
 "settings.enableHdrSupport.desc" = "Enable HDR mode by default when playing HDR videos.";
 "settings.enableHdrSupport.label" = "Enable HDR mode";
-"settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition. Requires macOS 13 or later.";
+"settings.enableLiveText.desc" = "Show a Live Text overlay on paused video frames for text recognition.";
 "settings.enableLiveText.label" = "Live Text";
 "settings.enableToneMapping.label" = "Enable tone mapping";
 "settings.hardwareDecoder.items.0" = "Disabled";
@@ -770,14 +770,14 @@
 
 // Settings - Control
 "settings.doubleClickAction.items.0" = "None";
-"settings.doubleClickAction.items.1" = "Toggle fullscreen";
+"settings.doubleClickAction.items.1" = "Enter/Exit full screen";
 "settings.doubleClickAction.items.2" = "Pause / Resume";
-"settings.doubleClickAction.items.4" = "Toggle Picture-in-Picture";
+"settings.doubleClickAction.items.4" = "Enter/Exit Picture-in-Picture";
 "settings.doubleClickAction.items.5" = "A-B loop";
 "settings.doubleClickAction.items.6" = "Reset speed";
 "settings.doubleClickAction.label" = "Double click to";
 "settings.forceTouchAction.items.0" = "None";
-"settings.forceTouchAction.items.1" = "Toggle fullscreen";
+"settings.forceTouchAction.items.1" = "Enter/Exit full screen";
 "settings.forceTouchAction.items.2" = "Pause / Resume";
 "settings.forceTouchAction.items.3" = "Hide OSC";
 "settings.forceTouchAction.label" = "Force Touch to";
@@ -787,15 +787,15 @@
 "settings.horizontalScrollAction.items.4" = "Adjust playback speed";
 "settings.horizontalScrollAction.label" = "Scroll horizontally to";
 "settings.middleClickAction.items.0" = "None";
-"settings.middleClickAction.items.1" = "Toggle fullscreen";
+"settings.middleClickAction.items.1" = "Enter/Exit full screen";
 "settings.middleClickAction.items.2" = "Pause / Resume";
 "settings.middleClickAction.items.3" = "Hide OSC";
-"settings.middleClickAction.items.4" = "Toggle Picture-in-Picture";
+"settings.middleClickAction.items.4" = "Enter/Exit Picture-in-Picture";
 "settings.middleClickAction.items.5" = "A-B loop";
 "settings.middleClickAction.items.6" = "Reset speed";
 "settings.middleClickAction.label" = "Middle click to";
 "settings.pinchAction.items.0" = "Adjust window size";
-"settings.pinchAction.items.1" = "Fullscreen";
+"settings.pinchAction.items.1" = "Enter/Exit full screen";
 "settings.pinchAction.items.2" = "None";
 "settings.pinchAction.label" = "Pinch to";
 "settings.playbackSpeedScrollAmount.label" = "Sensitivity for speed";
@@ -804,7 +804,7 @@
 "settings.rightClickAction.items.0" = "None";
 "settings.rightClickAction.items.2" = "Pause / Resume";
 "settings.rightClickAction.items.3" = "Hide OSC";
-"settings.rightClickAction.items.4" = "Toggle Picture-in-Picture";
+"settings.rightClickAction.items.4" = "Enter/Exit Picture-in-Picture";
 "settings.rightClickAction.items.5" = "A-B loop";
 "settings.rightClickAction.items.6" = "Reset speed";
 "settings.rightClickAction.label" = "Right click to";
@@ -876,7 +876,7 @@
 "settings.subBorderStyle.items.1" = "Outline and Shadow";
 "settings.subBorderStyle.items.3" = "Opaque Box";
 "settings.subBorderStyle.items.4" = "Background Box";
-"settings.subBorderStyle.label" = "Border Style";
+"settings.subBorderStyle.label" = "Border style";
 "settings.subBold.label" = "Bold";
 "settings.subItalic.label" = "Italic";
 "settings.subLang.desc" = "This option will be stored as an ISO 639-2 language code and will work for both mpv and opensubtitles.";
@@ -998,7 +998,7 @@
 "settings.$DefaultApplication" = "Default Application";
 "settings.$DefaultEncoding" = "Default encoding";
 "settings.$DeleteAllPlaybackHistories" = "Delete all playback histories and entries in “Open Recent”.";
-"settings.$DeleteAllWatchLater" = "Delete all files in the “watch later’ folder. These files contain all saved playback progress and settings applied during playback.";
+"settings.$DeleteAllWatchLater" = "Delete all files in the “watch later” folder. These files contain all saved playback progress and settings applied during playback.";
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Failed to load the page";
@@ -1014,18 +1014,18 @@
 "settings.$ImportAnExistingConfigFile" = "Import an existing config file";
 "settings.$InitialWindowPosition" = "Initial window position";
 "settings.$InitialWindowSize" = "Initial window size";
-"settings.$InputGithubURL" = "Input a Github URL";
+"settings.$InputGithubURL" = "Input a GitHub URL";
 "settings.$Install" = "Install";
 "settings.$InstallLocalPackage" = "Install Local Package…";
 "settings.$Installed" = "Installed";
 "settings.$Installing" = "Installing";
 "settings.$KeyBindingSet" = "Key binding set";
 "settings.$Layout" = "Layout";
-"settings.$LegacyOpenSubAlert" = "⚠️ The old OpenSubtitles support is deprecated. Please use the OpenSubtitles plugin instead. If you need to log in, please access it from the legacy Settings window.";
+"settings.$LegacyOpenSubAlert" = "⚠️ The old OpenSubtitles support is deprecated. Please use the OpenSubtitles plugin instead.";
 "settings.$LiveText" = "Live Text";
 "settings.$Logging" = "Logging";
 "settings.$Login" = "Login";
-"settings.$MB" = "MB";
+"settings.$MB" = "MiB";
 "settings.$MPVSettings" = "mpv Settings";
 "settings.$Margin" = "Margin";
 "settings.$Mouse" = "Mouse";
@@ -1044,12 +1044,12 @@
 "settings.$OpenLogWindow" = "Open the log viewer";
 "settings.$OrSelectFrom" = "Or select from available plugins";
 "settings.$Other" = "Other";
-"settings.$OtherStyles" = "Other Styles";
+"settings.$OtherStyles" = "Other styles";
 "settings.$OverrideLevel" = "Override level";
 "settings.$Percent" = "%";
 "settings.$PictureinnPicture" = "Picture-in-Picture";
 "settings.$Playlist" = "Playlist";
-"settings.$PleaseSelectTheMediaTypes" = "Please select the media types that you want to make IINA the default Application for.";
+"settings.$PleaseSelectTheMediaTypes" = "Please select the media types that you want to make IINA Metal the default Application for.";
 "settings.$Position" = "Position";
 "settings.$PreferredLanguage" = "Preferred language";
 "settings.$RestoreAlerts" = "Restore Alerts";
@@ -1059,7 +1059,7 @@
 "settings.$SPDIFOutputWarning" = "List of codecs for which compressed audio passthrough should be used.\n\nWarning: There is not much reason to use this setting. HDMI supports uncompressed multichannel PCM, and lossless DTS-HD decoding is supported via FFmpeg’s DCA decoder. Playback may not start if the output device does not support S/PDIF and this setting is enabled.";
 "settings.$Safari" = "Safari";
 "settings.$Screenshots" = "Screenshots";
-"settings.$SetIINAAsTheDefault" = "Set IINA as the Default Application";
+"settings.$SetIINAAsTheDefault" = "Set IINA Metal as the Default Application";
 "settings.$Settings" = "Settings";
 "settings.$Shadow" = "Shadow";
 "settings.$ShowInFinder" = "Show in Finder";
@@ -1067,7 +1067,7 @@
 "settings.$Size" = "Size";
 "settings.$Source" = "Source";
 "settings.$SubtitleSource" = "Subtitle source";
-"settings.$SubtitleSource.desc" = "This is the default source for searching subtiles. While playing, you can manually choose to search subtitles from other sources from the menu.";
+"settings.$SubtitleSource.desc" = "This is the default source for searching subtitles. While playing, you can manually choose to search subtitles from other sources from the menu.";
 "settings.$SubtitleSourcePluginDesc" = "This source is provided by a plugin. Please go to the plugin’s settings page for configurations.";
 "settings.$SuppressMessagesFor" = "Suppress messages for";
 "settings.$TextSubtitles" = "Text subtitles";
@@ -1088,7 +1088,7 @@
 "settings.$Y" = "Y";
 "settings.$YOffset" = "Y offset";
 "settings.$YTDL" = "Online Videos (yt-dlp)";
-"settings.$YouCanInstallANew" = "You can install a new plugin from GitHub or a local.iinaplgz package. Plugins installed from GitHub can be updated automatically.";
+"settings.$YouCanInstallANew" = "You can install a new plugin from GitHub or a local .iinaplgz package. Plugins installed from GitHub can be updated automatically.";
 "settings.$bottom" = "bottom";
 "settings.$dB" = "dB";
 "settings.$left" = "left";

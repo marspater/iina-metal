@@ -107,7 +107,7 @@ class Titlebar: NSView {
     onTopButton.size(height: 16)
     onTopButton.imageScaling = .scaleProportionallyDown
     onTopButton.setAccessibilityRole(.checkBox)
-    onTopButton.setAccessibilityLabel(UIHelper.shared.localized("titlebar.float_on_top"))
+    onTopButton.setIconLabel(UIHelper.shared.localized("titlebar.float_on_top"))
     onTopButton.translatesAutoresizingMaskIntoConstraints = false
     onTopButton.bezelStyle = .smallSquare
     onTopButton.isBordered = false
@@ -115,7 +115,7 @@ class Titlebar: NSView {
 
     removeBlackBarButton.size(height: 16)
     removeBlackBarButton.imageScaling = .scaleProportionallyDown
-    removeBlackBarButton.setAccessibilityLabel(
+    removeBlackBarButton.setIconLabel(
       NSLocalizedString("sidebar.fit_window_to_video", comment: "fit_window_to_video"))
     removeBlackBarButton.translatesAutoresizingMaskIntoConstraints = false
     removeBlackBarButton.bezelStyle = .smallSquare

@@ -296,6 +296,7 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
       }
     } else {
       audioEQSliders.forEach { $0.doubleValue = 0 }
+      eqPopUpButton.selectItem(withTag: eqCustomMenuItemTag)
     }
   }
 

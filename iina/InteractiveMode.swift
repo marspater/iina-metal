@@ -118,6 +118,7 @@ class InteractiveModeController: NSObject {
     cropBoxView.padding(.all)
     cropBoxView.videoSize = origVideoSize
     cropBoxView.selectedRect = selectedRect
+    predefinedAspectSegment.selectedSegment = -1
   }
 
   func exit(then: @escaping () -> Void = {}) {
@@ -129,7 +130,7 @@ class InteractiveModeController: NSObject {
     cropBoxView.removeFromSuperview()
     controlBar.removeFromSuperview()
 
-    window.backgroundColor = .black
+    window.backgroundColor = window.effectiveAppearance.isDark ? .black : .white
     mainWindow.standardWindowButtons.forEach { $0.isEnabled = true }
 
     mainWindow.videoView.shadow = nil
@@ -138,6 +139,8 @@ class InteractiveModeController: NSObject {
     ])
 
     then()
+    // "Custom…" stays selected in the sidebar when the crop is cancelled.
+    player.postNotification(.iinaVideoParamsChanged)
     if isPausedPriorToInteractiveMode {
       mainWindow.liveText.requestAnalysis()
     } else {
@@ -153,10 +156,13 @@ class InteractiveModeController: NSObject {
     cropw = Int(rect.width)
     croph = Int(rect.height)
     cropRectLabel.stringValue = readableCropString
+    // No longer the chosen shape once the box is dragged; choosing one selects it again afterwards.
+    predefinedAspectSegment.selectedSegment = -1
   }
 
   @objc private func predefinedAspectValueAction(_ sender: NSSegmentedControl) {
-    guard let str = sender.label(forSegment: sender.selectedSegment) else { return }
+    let segment = sender.selectedSegment
+    guard let str = sender.label(forSegment: segment) else { return }
     guard let aspect = Aspect(string: str) else { return }
 
     let videoSize = cropBoxView.videoSize
@@ -167,6 +173,7 @@ class InteractiveModeController: NSObject {
                              croppedSize.height)
 
     cropBoxView.setSelectedRect(to: cropped)
+    sender.selectedSegment = segment
   }
 
   @objc private func doneAction(_ sender: AnyObject) {

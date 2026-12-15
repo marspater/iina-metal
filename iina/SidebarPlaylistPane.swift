@@ -157,6 +157,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
 
     player.observe(.iinaPlaylistChanged) { [unowned self] _ in
       playlistTotalLengthIsReady = false
+      hideTotalLength()
       $playlistVersion.withLock { $0 += 1 }
       updateTable()
       updateShuffleBtnStatus()
@@ -850,6 +851,7 @@ class PlaylistTrackCellView: NSTableCellView {
 
   override func prepareForReuse() {
     super.prepareForReuse()
+    prefixBtn.isFolded = true
     setPrefix(nil)
     setAdditionalInfo(nil)
   }

@@ -37,12 +37,6 @@ class TranslucentView: NSView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override func viewDidMoveToWindow() {
-    if let vev = container as? NSVisualEffectView {
-      vev.state = .active
-    }
-  }
-
   func setContent(_ content: NSView) {
     self.content = content
     content.translatesAutoresizingMaskIntoConstraints = false
@@ -83,6 +77,7 @@ class TranslucentView: NSView {
       view.translatesAutoresizingMaskIntoConstraints = false
       view.blendingMode = .withinWindow
       view.material = .popover
+      view.state = .active
       view.addSubview(wrapper)
       wrapper.padding(.all)
       view.wantsLayer = true

@@ -266,8 +266,14 @@ class SidebarController: NSObject {
   /// Keeps an open panel inside the share of the window it is allowed to take, so shrinking the
   /// window cannot push the panel's content past the window's edge.
   func clampWidthsToWindow() {
-    sideBars.forEach {
-      $0.widthConstraint.constant = min($0.widthConstraint.constant, sidebarMaxWidth)
+    for panel in sideBars where panel.widthConstraint.constant > sidebarMaxWidth {
+      panel.widthConstraint.constant = sidebarMaxWidth
+      guard panel.animationState == .shown || panel.animationState == .willShow else { continue }
+      setTitlebarConstraint(
+        for: panel.side,
+        titlebarConstantWhenShown(width: sidebarMaxWidth, margin: panel.visibleEdgeMargin, side: panel.side),
+        animated: false
+      )
     }
   }
 

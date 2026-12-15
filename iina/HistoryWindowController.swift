@@ -142,22 +142,35 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
       return column
     }.forEach { outlineView.addTableColumn($0) }
 
-    prepareData()
     outlineView.delegate = self
     outlineView.dataSource = self
     outlineView.menu = NSMenu()
     outlineView.menu?.delegate = self
     outlineView.target = self
     outlineView.doubleAction = #selector(doubleAction)
-    outlineView.expandItem(nil, expandChildren: true)
+    reloadData()
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
   }
 
+  /// Shows the history that matches the search field, or all of it when the field is empty.
   func reloadData() {
-    prepareData()
+    let searchString = searchToolbarItem?.searchField.stringValue ?? ""
+    if searchString.isEmpty {
+      prepareData()
+    } else {
+      prepareData(fromHistory: HistoryController.shared.$history.withLock {
+        $0.filter { entry in
+          let string = searchOption == .filename ? entry.name : entry.url.path
+          // Do a locale-aware, case and diacritic insensitive search:
+          return string.localizedStandardContains(searchString)
+        }
+      })
+    }
+    emptyHistoryLabel.stringValue = UIHelper.shared.localized(
+      searchString.isEmpty ? "history_window.no_history" : "general.no_result")
     adjustTimeColumnMinWidth()
     outlineView.reloadData()
     outlineView.expandItem(nil, expandChildren: true)
@@ -442,21 +455,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   // MARK: - Searching
 
   @objc func searchFieldAction(_ sender: NSSearchField) {
-    let searchString = sender.stringValue
-    guard !searchString.isEmpty else {
-      reloadData()
-      return
-    }
-    let newObjects = HistoryController.shared.$history.withLock {
-      $0.filter { entry in
-        let string = searchOption == .filename ? entry.name : entry.url.path
-        // Do a locale-aware, case and diacritic insensitive search:
-        return string.localizedStandardContains(searchString)
-      }
-    }
-    prepareData(fromHistory: newObjects)
-    outlineView.reloadData()
-    outlineView.expandItem(nil, expandChildren: true)
+    reloadData()
   }
 
   // MARK: - Menu
@@ -585,6 +584,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     searchOption = sender.tag == MenuItemTagSearchFilename ? .filename : .fullPath
     sender.menu?.items.forEach { $0.state = .off }
     sender.state = .on
+    reloadData()
   }
 
   @objc func expandCollapseAction(_ sender: Any) {
@@ -641,6 +641,7 @@ extension HistoryWindowController: NSToolbarDelegate {
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       let button = NSButton(image: .sf("trash")!, target: self, action: #selector(clear(_:)))
       item.label = NSLocalizedString("history_window.toolbar.clear", comment: "Clear Playback History")
+      button.setIconLabel(item.label)
       item.view = button
       return item
 

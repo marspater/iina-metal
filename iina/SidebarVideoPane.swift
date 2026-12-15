@@ -340,8 +340,10 @@ fileprivate class AspectRatioView: HorizontalScrollViewWithIndicator {
 
     if let index = AppData.aspectsInPanel.firstIndex(of: player.info.unsureAspect) {
       segmentControl.selectedSegment = index
+      input.stringValue = ""
     } else {
       segmentControl.selectedSegment = -1
+      input.stringValue = player.info.unsureAspect
     }
   }
 
@@ -349,14 +351,15 @@ fileprivate class AspectRatioView: HorizontalScrollViewWithIndicator {
     if let textField = sender as? NSTextField {
       let value = textField.stringValue
       if value != "" {
-        segmentControl.setSelected(false, forSegment: segmentControl.selectedSegment)
         player.setVideoAspect(value)
-        player.sendOSD(.aspect(value))
+        player.sendOSD(.aspect(player.info.unsureAspect))
+        update()
       }
     } else if let segment = sender as? NSSegmentedControl {
       let aspect = AppData.aspectsInPanel[segment.selectedSegment]
       player.setVideoAspect(aspect)
       player.sendOSD(.aspect(aspect))
+      update()
     }
   }
 }
@@ -542,7 +545,7 @@ fileprivate class SpeedView: SidebarSliderView {
     }
     input.formatter = speedFormatter
     resetButton.toolTip = ui.localized("quicksetting.reset_speed")
-    resetButton.setAccessibilityLabel(ui.localized("quicksetting.reset_speed"))
+    resetButton.setIconLabel(ui.localized("quicksetting.reset_speed"))
   }
 
   /// Return the slider value that represents the given playback speed.
@@ -675,7 +678,7 @@ fileprivate class EqualizerView: NSView {
       resetButton.bezelStyle = .smallSquare
       resetButton.isBordered = false
       resetButton.tag = c.tag
-      resetButton.setAccessibilityLabel(
+      resetButton.setIconLabel(
         String(format: UIHelper.shared.localized("sidebar.reset_label"),
                ui.localized("sidebar.\(c.labelKey)")))
 

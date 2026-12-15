@@ -29,9 +29,7 @@ class SettingsPageNetwork: SettingsPage {
     // refresh ytdl section
     guard let view = labeledViews["ytdl"] else { return }
 
-    if JavascriptPlugin.hasYTDL {
-      setControlsEnabled(in: view, enabled: false, skipping: nil)
-    }
+    setControlsEnabled(in: view, enabled: !JavascriptPlugin.hasYTDL, skipping: nil)
   }
 
   override func content() -> [SettingsSection] {

@@ -167,7 +167,7 @@ class SidebarViewController: NSViewController {
       image: .sf("sidebar.squares.leading")!,
       target: self, action: #selector(dismissSidebar)
     )
-    closeSidebarBtn.setAccessibilityLabel(UIHelper.shared.localized("sidebar.hide"))
+    closeSidebarBtn.setIconLabel(UIHelper.shared.localized("sidebar.hide"))
     closeSidebarBtn.widthAnchor.constraint(equalTo: closeSidebarBtn.heightAnchor).isActive = true
     closeSidebarBtnSizeConstraint = closeSidebarBtn.widthAnchor.constraint(equalToConstant: 28)
     closeSidebarBtnSizeConstraint.isActive = true

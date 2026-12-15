@@ -1110,3 +1110,11 @@ extension DispatchQueue {
   }
 }
 #endif
+
+extension NSButton {
+  /// Names a button that shows only an icon, for VoiceOver and for the tooltip.
+  func setIconLabel(_ label: String) {
+    setAccessibilityLabel(label)
+    toolTip = label
+  }
+}

@@ -78,4 +78,16 @@ const app = read("iina/AppDelegate.swift");
 ok("S11 quitting checks once more after its observers exist, and replies once", /DispatchQueue\.main\.async \{\s*if !self\.timedOut \{ proceedWithTermination\(\) \}/.test(app) && /guard !hasReplied else \{ return \}/.test(app));
 ok("S12 disabling the media keys cancels a pending restart", /func disable\(\) \{\s*restart\?\.cancel\(\)\s*guard isEnabled/.test(app));
 
+// What the window shows must be what is true now, and a control must change what it names.
+const chooser = read("iina/SettingsItem.swift").split("class FileChooserView")[1] || "";
+ok("D1 a folder button stores the folder in its own setting", /Preference\.set\(url\.path, for: key\)/.test(chooser) && !/for: \.screenshotFolder\)/.test(chooser));
+const settingsUI = read("iina/SettingsPageUI.swift");
+ok("D2 the X offset is measured from the left or right", /popupButtonXPos[^]*?\.text_left, 0\), \(\.text_right, 1/.test(settingsUI) && /popupButtonYPos[^]*?\.text_top, 0\), \(\.text_bottom, 1/.test(settingsUI));
+const historyReload = sources.functionBody(read("iina/HistoryWindowController.swift"), "func reloadData()") || "";
+ok("D3 reloading the history keeps the search", /searchField\.stringValue/.test(historyReload) && /prepareData\(fromHistory:/.test(historyReload));
+const mainWindow = read("iina/MainWindowController.swift");
+ok("D4 the OSD remembers its message, so its clock keeps running", /osdLastMessage = message/.test(sources.functionBody(mainWindow, "func displayOSD(") || ""));
+ok("D5 leaving full screen updates the controls even when the video is closing", /iinaFullscreenChanged, object: self, userInfo: \["enable": false\]\)[^]{0,250}guard player\.info\.state\.active/.test(mainWindow));
+ok("D6 the inspector reads HDR from the layer", /isHdr = layer\.wantsExtendedDynamicRangeContent/.test(read("iina/InspectorWindowController.swift")));
+
 finish("ui-state checks");

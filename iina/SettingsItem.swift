@@ -1342,10 +1342,12 @@ class SettingsAccessory {
 
 
   class FileChooserView {
+    private let key: Preference.Key
     var textField: NSTextField
     var chooseButton: NSButton
 
     init(_ key: Preference.Key) {
+      self.key = key
       textField = NSTextField(labelWithString: "")
       textField.bind(.value, to: UserDefaults.standard, withKeyPath: key.rawValue)
       chooseButton = NSButton(
@@ -1359,8 +1361,8 @@ class SettingsAccessory {
     }
 
     @objc func chooseFolder(_ sender: AnyObject) {
-      Utility.quickOpenPanel(title: UIHelper.shared.localized("panel.choose_path"), chooseDir: true, sheetWindow: chooseButton.window) { url in
-        Preference.set(url.path, for: .screenshotFolder)
+      Utility.quickOpenPanel(title: UIHelper.shared.localized("panel.choose_path"), chooseDir: true, sheetWindow: chooseButton.window) { [key] url in
+        Preference.set(url.path, for: key)
         UserDefaults.standard.synchronize()
       }
     }

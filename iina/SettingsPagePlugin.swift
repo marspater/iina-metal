@@ -266,10 +266,9 @@ fileprivate class PluginListView: SettingsAccessory.Base {
         }
         PluginListView.pluginHasUpdate = dict
 
-        let numOfUpdates = UInt(dict.values.filter{ $0 }.count)
-        Logger.log("Finished checking for plugin updates, \(numOfUpdates) updates found")
+        Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
 
-        updateView.update(.foundUpdate(numOfUpdates))
+        self.showUpdateCount()
         self.tableView.reloadData()
       } catch let error {
         Logger.log("Error checking for plugin updates: \(error)", level: .error)
@@ -429,6 +428,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         }
         // labels and buttons will be reset on reload
         reloadRow()
+        listView.showUpdateCount()
       }
     }
 
@@ -485,25 +485,32 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
       let originalRow = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == id })
       else { return false }
 
+    let destRow = originalRow < row ? row - 1 : row
     let p = JavascriptPlugin.plugins.remove(at: originalRow)
-    JavascriptPlugin.plugins.insert(p, at: originalRow < row ? row - 1 : row)
+    JavascriptPlugin.plugins.insert(p, at: destRow)
     JavascriptPlugin.savePluginOrder()
 
     tableView.beginUpdates()
-    tableView.moveRow(at: originalRow, to: row)
+    tableView.moveRow(at: originalRow, to: destRow)
     tableView.endUpdates()
     return true
   }
 }
 
 extension PluginListView {
+  fileprivate func showUpdateCount() {
+    page.updateView.update(.foundUpdate(UInt(PluginListView.pluginHasUpdate.values.filter { $0 }.count)))
+  }
+
   @objc func uninstallAction(_ sender: NSMenuItem) {
     guard let currentPlugin = sender.representedObject as? JavascriptPlugin else { return }
     Utility.quickAskPanel("plugin_uninstall", titleArgs: [currentPlugin.name], sheetWindow: view.window!) { response in
       if response == .alertFirstButtonReturn {
         currentPlugin.enabled = false
         currentPlugin.remove()
+        PluginListView.pluginHasUpdate[currentPlugin.identifier] = nil
         self.tableView.reloadData()
+        self.showUpdateCount()
       }
     }
   }

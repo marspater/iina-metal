@@ -274,14 +274,15 @@ fileprivate class SubDelayView: SidebarSliderView {
   }
 
   override func sliderAction() {
-    let eventType = NSApp.currentEvent!.type
-    if eventType == .leftMouseDown {
-      slider.allowsTickMarkValuesOnly = true
+    let sliderValue: Double
+    switch NSApp.currentEvent!.type {
+    case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+      // The same 50 ms steps as the audio delay.
+      sliderValue = (slider.doubleValue * 20.0).rounded() / 20.0
+      slider.doubleValue = sliderValue
+    default:
+      sliderValue = slider.doubleValue
     }
-    if eventType == .leftMouseUp {
-      slider.allowsTickMarkValuesOnly = false
-    }
-    let sliderValue = slider.doubleValue
     input.doubleValue = sliderValue
     updateIndicator()
     if let event = NSApp.currentEvent {
@@ -362,7 +363,7 @@ fileprivate class SubPositionScaleDelayView: NSView {
     )
     scaleResetButton.bezelStyle = .smallSquare
     scaleResetButton.isBordered = false
-    scaleResetButton.setAccessibilityLabel(
+    scaleResetButton.setIconLabel(
       String(format: UIHelper.shared.localized("sidebar.reset_label"), ui.localized("sidebar.scale")))
 
     self.delayView = SubDelayView(player: player)
@@ -538,7 +539,6 @@ fileprivate class SubStyleView: NSView {
     stack.padding(.all)
 
     update()
-    updateTextStyle()
     player.observe(.iinaSubFontChanged) { [unowned self] _ in
       update()
     }
@@ -560,6 +560,7 @@ fileprivate class SubStyleView: NSView {
     let subFont = player.mpv.getString(MPVOption.Subtitles.subFont) ??
       NSLocalizedString("sidebar.font", comment: "");
     fontChooser.title = subFont
+    updateTextStyle()
   }
 
   private func updateTextStyle() {
@@ -579,7 +580,8 @@ fileprivate class SubStyleView: NSView {
       (MPVOption.Subtitles.subOutlineColor, borderColorWell),
       (MPVOption.Subtitles.subBackColor, backgroundColorWell),
     ] {
-      if let colorString = player.mpv.getString(op), let color = NSColor(mpvColorString: colorString) {
+      // The well being edited already shows the colour under the cursor.
+      if colorWell?.isActive == false, let colorString = player.mpv.getString(op), let color = NSColor(mpvColorString: colorString) {
         colorWell?.color = color
       }
     }
