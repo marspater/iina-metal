@@ -178,7 +178,7 @@ class Player:
                                                            opened.stderr.decode(errors="replace").strip()))
         else:
             # A stand-in used to exercise this harness is a script, not the app: run it directly.
-            argv = [binary] + list(args) + [ipc_flag(binary) + sock]
+            argv = [binary] + list(args) + ["--mpv-mute=yes", ipc_flag(binary) + sock]
             self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.PIPE, env=env)
         self.log_root = None if is_mpv(binary) else iina_log_root(binary)
@@ -197,6 +197,11 @@ class Player:
         self.buf = b""
         self.rid = 0
         self.events = []
+        # Every run is silent: the flag went in above, and this makes sure the player took it
+        # before anything is measured.
+        self.command("set_property", "mute", True)
+        if self.try_get("mute") is not True:
+            raise SystemExit("the player did not accept mute")
 
     def resolve_log(self):
         """For the app, find the log file the layer state is written to."""
