@@ -8,6 +8,7 @@
 
 import Cocoa
 import Metal
+import Synchronization
 
 /// Metal layer for `VideoView`.
 ///
@@ -58,21 +59,14 @@ class ViewLayer: CAMetalLayer {
   /// [contentsScale](https://developer.apple.com/documentation/quartzcore/calayer/1410746-contentsscale).
   /// To trigger this start IINA playing on an external monitor with a different scale factor with a MacBook in closed clamshell mode then
   /// unplug the external monitor.
+  /// - Important: Only the Swift properties are copied. `CALayer` copies the rest itself, and a copied `CAMetalLayer` has no Metal
+  ///     state: reading or writing `device`, `pixelFormat` or `colorspace` on it crashes (seen on macOS 27.3).
   /// - Parameter layer: The layer from which custom fields should be copied.
   override init(layer: Any) {
     let previousLayer = layer as! ViewLayer
     videoView = previousLayer.videoView
     subsystem = previousLayer.subsystem
     super.init(layer: layer)
-    device = previousLayer.device
-    pixelFormat = previousLayer.pixelFormat
-    autoresizingMask = previousLayer.autoresizingMask
-    backgroundColor = previousLayer.backgroundColor
-    colorspace = previousLayer.colorspace
-    wantsExtendedDynamicRangeContent = previousLayer.wantsExtendedDynamicRangeContent
-    bounds = previousLayer.bounds
-    contentsScale = previousLayer.contentsScale
-    contentsGravity = previousLayer.contentsGravity
     Logger.log("Created view layer shadow copy")
   }
 
@@ -92,10 +86,7 @@ class ViewLayer: CAMetalLayer {
   }
 
   private func snapshotImage() -> NSImage? {
-    // This runs off the main thread, where uninit() destroys the mpv handle under the write lock.
-    guard let videoView, let raw = videoView.$isUninited.withReadLock({ isUninited in
-      isUninited ? nil : videoView.player.mpv.rawScreenshot()
-    }) else { return nil }
+    guard let raw = videoView?.player.mpv.rawScreenshot() else { return nil }
     guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
           let provider = CGDataProvider(data: Data(raw.pixels) as CFData) else { return nil }
     guard let cgImage = CGImage(
@@ -125,12 +116,16 @@ class ViewLayer: CAMetalLayer {
     CGColorSpace.displayP3_HLG as String
   ]
 
-  /// Re-entrancy guard for `deriveExtendedDynamicRangeContent`.
-  ///
-  /// The video output writes the two properties above from its render thread while the app writes them
-  /// from the main thread, so the guard is atomic: a plain `Bool` here was a data race on a value both
-  /// threads touch.
-  @Atomic private var isDerivingExtendedDynamicRangeContent = false
+  private struct ColourState {
+    /// Re-entrancy guard for `deriveExtendedDynamicRangeContent`.
+    var isDeriving = false
+    /// Holds the state last written to the log, so a repeated write of the same values stays quiet.
+    var lastLogged: String?
+  }
+
+  /// The video output writes the two properties below from its render thread, so what their observers
+  /// keep is locked. Never hold the lock while setting a layer property: the observer would take it again.
+  private let colourState = Mutex(ColourState())
 
   /// Colour space of the drawable, tagged by the video output from the swapchain it negotiated.
   override var colorspace: CGColorSpace? {
@@ -149,9 +144,13 @@ class ViewLayer: CAMetalLayer {
   /// without it the system clamps the samples at the display's standard range instead of mapping them
   /// through its headroom.
   private func deriveExtendedDynamicRangeContent() {
-    guard !isDerivingExtendedDynamicRangeContent else { return }
-    isDerivingExtendedDynamicRangeContent = true
-    defer { isDerivingExtendedDynamicRangeContent = false }
+    let entered = colourState.withLock { state in
+      guard !state.isDeriving else { return false }
+      state.isDeriving = true
+      return true
+    }
+    guard entered else { return }
+    defer { colourState.withLock { $0.isDeriving = false } }
     let wantsExtendedDynamicRange = colorspace.map { colorSpace in
       colorSpace.name.map { ViewLayer.extendedDynamicRangeColorSpaces.contains($0 as String) } ?? false
     } ?? false
@@ -161,17 +160,17 @@ class ViewLayer: CAMetalLayer {
     logLayerState()
   }
 
-  /// Holds the state last written to the log, so a repeated write of the same values stays quiet.
-  private var loggedLayerState: String?
-
   /// Log the layer state in one line so the colour path can be checked from a log.
   private func logLayerState() {
     let colorSpaceName = colorspace.flatMap { $0.name.map { $0 as String } } ?? "none"
     let edrMetadata = self.edrMetadata == nil ? "none" : "set"
     let state = "pixel-format=\(pixelFormat.rawValue) color-space=\(colorSpaceName)" +
                 " edr-flag=\(wantsExtendedDynamicRangeContent) edr-metadata=\(edrMetadata)"
-    guard state != loggedLayerState else { return }
-    loggedLayerState = state
+    let changed = colourState.withLock {
+      defer { $0.lastLogged = state }
+      return $0.lastLogged != state
+    }
+    guard changed else { return }
     Logger.log("layer-state: \(state)", subsystem: subsystem)
   }
 }

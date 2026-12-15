@@ -8,6 +8,7 @@
 
 import Cocoa
 import JavaScriptCore
+import Synchronization
 import VideoToolbox
 
 fileprivate let yes_str = "yes"
@@ -82,6 +83,52 @@ struct MPVHookValue {
   }
 }
 
+/// Resumes one run of an mpv hook, at most once.
+///
+/// Plugins may call the `next` they are given twice, or keep it and call it later. mpv documents a second
+/// `mpv_hook_continue` for the same run as undefined behavior.
+final class HookContinuation {
+  private let pending: Mutex<(() -> Void)?>
+
+  init(_ resume: @escaping () -> Void) { pending = Mutex(resume) }
+
+  func callAsFunction() {
+    let resume = pending.withLock { pending in
+      defer { pending = nil }
+      return pending
+    }
+    resume?()
+  }
+}
+
+/// Keeps the mpv handle alive while code that is not on the main thread uses it.
+///
+/// The handle is destroyed on the main thread. Every use on another thread goes through `use`, and the main
+/// thread calls `close` before it destroys the handle.
+/// - Important: `body` must never wait for the main thread, because `close` blocks it.
+final class MPVHandleGate: Sendable {
+  private let isClosed = Mutex(false)
+  private let users = DispatchGroup()
+
+  /// Runs `body`, or returns `nil` without running it if the handle is being destroyed.
+  func use<R>(_ body: () throws -> R) rethrows -> R? {
+    let entered = isClosed.withLock { isClosed in
+      // Entering under the lock, so `close` either sees this user or turns it away.
+      if !isClosed { users.enter() }
+      return !isClosed
+    }
+    guard entered else { return nil }
+    defer { users.leave() }
+    return try body()
+  }
+
+  /// Turns new users away and waits for the current ones.
+  func close() {
+    isClosed.withLock { $0 = true }
+    users.wait()
+  }
+}
+
 // Global functions
 
 class MPVController: NSObject {
@@ -89,8 +136,10 @@ class MPVController: NSObject {
     static let screenshot: UInt64 = 1000000
   }
 
-  // The mpv_handle
+  // The mpv_handle. Off the main thread, use it only inside `handleGate.use`.
   var mpv: OpaquePointer!
+
+  let handleGate = MPVHandleGate()
 
   /// [DispatchQueue](https://developer.apple.com/documentation/dispatch/dispatchqueue) for reading `mpv`
   /// events.
@@ -113,6 +162,9 @@ class MPVController: NSObject {
 
   @Atomic private var hooks: [UInt64: MPVHookValue] = [:]
   private var hookCounter: UInt64 = 1
+
+  /// Plugin hooks mpv is waiting for, by mpv's hook ID. Only used on the main thread.
+  private var hooksInProgress: [UInt64: (pluginID: String, next: HookContinuation)] = [:]
 
   let observeProperties: [String: mpv_format] = [
     MPVProperty.trackList: MPV_FORMAT_NONE,
@@ -728,6 +780,10 @@ class MPVController: NSObject {
   ///
   /// - Returns: The frame as packed RGB pixels, or `nil` if mpv could not produce one.
   func rawScreenshot() -> RawScreenshot? {
+    handleGate.use { takeRawScreenshot() } ?? nil
+  }
+
+  private func takeRawScreenshot() -> RawScreenshot? {
     guard let mpv else { return nil }
     guard var args = try? MPVNode.create([MPVCommand.screenshotRaw.rawValue, "video", "bgra"] as [Any?]) else {
       return nil
@@ -756,6 +812,8 @@ class MPVController: NSObject {
   /// the video output drew into must stay alive until this returns.
   func mpvUninitRendering() {
     guard mpv != nil else { return }
+    mpv_set_wakeup_callback(mpv, nil, nil)
+    handleGate.close()
     mpv_destroy(mpv)
     mpv = nil
   }
@@ -1094,28 +1152,60 @@ class MPVController: NSObject {
   }
 
   func removeHooks(withIdentifier id: String) {
-    $hooks.withLock { hooks in
-      hooks.filter { (k, v) in v.isJavascript && v.id == id }.keys.forEach { hooks.removeValue(forKey: $0) }
+    // Releasing a hook waits for JavaScript to leave its context, and a script inside `addHook` waits for
+    // this lock. So the removed hooks are released after the lock.
+    let removed = $hooks.withLock { hooks in
+      hooks.filter { (k, v) in v.isJavascript && v.id == id }.keys.map { hooks.removeValue(forKey: $0) }
     }
+    _ = removed
+    DispatchQueue.main.async { [self] in
+      // A hook that has started may be waiting for a timer that died with the plugin.
+      hooksInProgress.values.filter { $0.pluginID == id }.forEach { $0.next() }
+    }
+  }
+
+  /// Run the given hook and let mpv continue when it is done.
+  ///
+  /// Plugins run on the main thread only. mpv waits until `mpv_hook_continue` is called.
+  private func runHook(_ userData: UInt64, hookID: UInt64) {
+    guard let hook = $hooks.withLock({ $0[userData] }) else {
+      // Hook not found, probably because it's from an unloaded plugin.
+      // Still need to call hook_continue otherwise it will stuck.
+      log("Hook \(hookID) not found", level: .warning)
+      continueHook(hookID)
+      return
+    }
+    let next = HookContinuation { [weak self] in
+      DispatchQueue.main.async { self?.continueHook(hookID) }
+    }
+    if hook.isJavascript, let pluginID = hook.id {
+      hooksInProgress[hookID] = (pluginID, next)
+    }
+    hook.call { next() }
+  }
+
+  private func continueHook(_ hookID: UInt64) {
+    hooksInProgress[hookID] = nil
+    guard let mpv else { return }
+    mpv_hook_continue(mpv, hookID)
   }
 
   // MARK: - Events
 
   // Read event and handle it async
   private func readEvents() {
-    queue.async {
-      while ((self.mpv) != nil) {
-        let event = mpv_wait_event(self.mpv, 0)!
-        let eventId = event.pointee.event_id
-        // Do not deal with mpv-event-none
-        if eventId == MPV_EVENT_NONE {
-          break
-        }
-        self.handleEvent(event)
-        // Must stop reading events once the mpv core is shutdown.
-        if eventId == MPV_EVENT_SHUTDOWN {
-          break
-        }
+    queue.async { [self] in
+      var hasMore = true
+      while hasMore {
+        hasMore = handleGate.use {
+          let event = mpv_wait_event(mpv, 0)!
+          let eventId = event.pointee.event_id
+          // Do not deal with mpv-event-none
+          guard eventId != MPV_EVENT_NONE else { return false }
+          handleEvent(event)
+          // Must stop reading events once the mpv core is shutdown.
+          return eventId != MPV_EVENT_SHUTDOWN
+        } ?? false
       }
     }
   }
@@ -1142,16 +1232,7 @@ class MPVController: NSObject {
       let userData = event.pointee.reply_userdata
       let hookEvent = event.pointee.data.bindMemory(to: mpv_event_hook.self, capacity: 1).pointee
       let hookID = hookEvent.id
-      guard let hook = $hooks.withLock({ $0[userData] }) else {
-        // Hook not found, probably because it's from an unloaded plugin.
-        // Still need to call hook_continue otherwise it will stuck.
-        log("Hook \(hookID) not found", level: .warning)
-        mpv_hook_continue(self.mpv, hookID)
-        break
-      }
-      hook.call {
-        mpv_hook_continue(self.mpv, hookID)
-      }
+      DispatchQueue.main.async { self.runHook(userData, hookID: hookID) }
 
     case MPV_EVENT_PROPERTY_CHANGE:
       let dataOpaquePtr = OpaquePointer(event.pointee.data)

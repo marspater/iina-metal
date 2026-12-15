@@ -281,10 +281,22 @@ check(
   "mpv frees the event data when the next event is read"
 );
 check(
-  "the Live Text snapshot is taken under the uninit read lock",
-  /isUninited\.withReadLock/.test(layer) && /rawScreenshot\(\)/.test(layer),
+  "the Live Text snapshot holds the mpv handle gate",
+  /func rawScreenshot\(\) -> RawScreenshot\? \{\s*handleGate\.use/.test(mpvCtl) && /rawScreenshot\(\)/.test(layer),
   true,
-  "uninit() destroys the mpv handle under the write lock"
+  "it runs off the main thread, which destroys the mpv handle"
+);
+check(
+  "mpv is destroyed after its callback is removed and the other threads have left",
+  /mpv_set_wakeup_callback\(mpv, nil, nil\)\s*handleGate\.close\(\)\s*mpv_destroy\(mpv\)\s*mpv = nil/.test(mpvCtl),
+  true,
+  "a late event would otherwise read a freed handle"
+);
+check(
+  "a layer copy sets no Metal property",
+  /override init\(layer: Any\) \{(?:(?!\n  \})[\s\S])*?\b(device|pixelFormat|colorspace|wantsExtendedDynamicRangeContent) = /.test(layer),
+  false,
+  "Core Animation copies the layer when its scale changes, and the copy has no Metal state"
 );
 check(
   "a display without EDR never takes the HDR arm",
