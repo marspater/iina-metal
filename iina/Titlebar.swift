@@ -50,7 +50,7 @@ class Titlebar: NSView {
   private var trailingConstraint: NSLayoutConstraint!
   private var topConstraint: NSLayoutConstraint!
   private var verticalConstraint: NSLayoutConstraint!
-  private var titleTextField: NSTextField!
+  private(set) var titleTextField: NSTextField!
   private var docIcon: NSImageView!
 
   var oscView: TimeLabelOverflowedStackView!

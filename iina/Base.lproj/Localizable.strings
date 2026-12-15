@@ -131,6 +131,7 @@
 "osc.arrow_fast_forward" = "Fast forward";
 "osc.current_time" = "Current time";
 "osc.play" = "Play";
+"osc.playback_controls" = "Playback Controls";
 "osc.pause" = "Pause";
 "mini_player.prev" = "Previous track";
 "mini_player.next" = "Next track";

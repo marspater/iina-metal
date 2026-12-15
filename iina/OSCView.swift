@@ -66,6 +66,7 @@ class OSCController {
     // than as a stray set of buttons inside the video area.
     [mainWindow.oscBottomView, mainWindow.oscFloatingView, mainWindow.oscMinimalView].forEach {
       $0?.setAccessibilityRole(.toolbar)
+      $0?.setAccessibilityLabel(NSLocalizedString("osc.playback_controls", comment: "playback_controls"))
     }
 
     self.volumeView = NSView()
