@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Synchronization
 
 /// The IINA Logger.
 ///
@@ -42,7 +43,9 @@ class Logger: NSObject {
     }
   }
 
+  /// Messages the Log window has not taken yet. Only a visible window takes them, so `log` drops the oldest.
   @Atomic static var buffer: [Logger.Log] = []
+  private static let maxBufferedLogs = 20_000
 
   class Subsystem: RawRepresentable {
     let rawValue: String
@@ -91,7 +94,13 @@ class Logger: NSObject {
       return lhs.rawValue < rhs.rawValue
     }
 
-    static var preferred: Level = Level(rawValue: Preference.integer(for: .logLevel).clamped(to: 0...3))!
+    // Set on main and read on every thread. Not the app's own `Atomic`.
+    private static let preferredRaw = Synchronization.Atomic<Int>(Preference.integer(for: .logLevel).clamped(to: 0...3))
+
+    static var preferred: Level {
+      get { Level(rawValue: preferredRaw.load(ordering: .relaxed))! }
+      set { preferredRaw.store(newValue.rawValue, ordering: .relaxed) }
+    }
 
     init?(key: Preference.Key) {
       self.init(rawValue: Preference.integer(for: key))
@@ -283,6 +292,8 @@ class Logger: NSObject {
 
     $buffer.withLock {
       $0.append(log)
+      // half at once, so a full buffer is not shifted for every message
+      if $0.count > maxBufferedLogs { $0.removeFirst(maxBufferedLogs / 2) }
     }
     Task { @MainActor in
       NotificationCenter.default.post(name: .iinaLogAppended, object: nil)
@@ -341,7 +352,18 @@ class Logger: NSObject {
   }
 
   private static func showAlertAndExit(_ message: String, _ cleanup: () -> Void = {}) -> Never {
-    Utility.showAlert("fatal_error", arguments: [message])
+    if Thread.isMainThread {
+      Utility.showAlert("fatal_error", arguments: [message])
+    } else {
+      let shown = DispatchSemaphore(value: 0), dismissed = DispatchSemaphore(value: 0)
+      DispatchQueue.main.async {
+        shown.signal()
+        Utility.showAlert("fatal_error", arguments: [message])
+        dismissed.signal()
+      }
+      // Main may be waiting for this thread. Then exit without the alert instead of hanging.
+      if shown.wait(timeout: .now() + 5) == .success { dismissed.wait() }
+    }
     cleanup()
     exit(1)
   }
