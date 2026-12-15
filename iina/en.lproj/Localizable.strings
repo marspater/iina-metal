@@ -1120,3 +1120,4 @@
 "settings.$CheckingForUpdates" = "Checking for updates…";
 "sidebar.load_external_subtitle" = "Load External Subtitle…";
 "inspector.unspecified_sdr" = "Unspecified (SDR)";
+"history_window.no_history" = "No playback history yet.";

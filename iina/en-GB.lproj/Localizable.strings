@@ -1120,3 +1120,4 @@
 "settings.$UpdateAvailable" = "Plugin updates available: %@";
 "settings.oscPosition.items.3" = "Minimal";
 "inspector.unspecified_sdr" = "Unspecified (SDR)";
+"history_window.no_history" = "No playback history yet.";
