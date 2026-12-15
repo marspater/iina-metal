@@ -25,4 +25,10 @@ PRODUCT_NAME = IINA
 SWIFT_EMIT_LOC_STRINGS = YES
 SWIFT_OBJC_BRIDGING_HEADER = $(TARGET_NAME)/$(TARGET_NAME)-Bridging-Header.h
 
+// The fork ships its own Icon Composer document. It is handed to the asset
+// catalog compiler as an extra input because a standalone .icon package is not
+// a member of the resources phase.
+ASSETCATALOG_COMPILER_APPICON_NAME = iina_metal
+ASSETCATALOG_OTHER_FLAGS = $(SRCROOT)/$(TARGET_NAME)/iina_metal.icon
+
 #include "Fork.xcconfig"
