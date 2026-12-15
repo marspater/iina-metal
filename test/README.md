@@ -32,13 +32,17 @@ A failing check prints the file and line it came from and a `note` line saying w
 | `shader-lists.test.js` | The app never writes `glsl-shaders`; both plugins only append and remove single entries; a shader path containing a comma survives the string form of the list; every shader a plan can append is vendored |
 | `plugin-install.test.js` | A default plugin added in a later build installs for an existing user, a plugin the user removed stays removed, an installed identifier is never installed twice, and installing moves the package into the user's plugin directory and enables it |
 | `plugin-preferences.test.js` | Every preference a plugin reads is on its settings page and every control there is read; each plugin keeps its own identifier |
+| `i18n-fallback.test.js` | `UIHelper` answers a missing translation with the development language's text, never the key: the members are lifted out of `iina/UIHelper.swift` verbatim into a snippet that is compiled and run as `pl` against a built bundle's own tables, and the four call sites that read a key directly use the same helper |
 
 The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test/run.js` and
 `node bundled-plugins/vr360/test/run.js`.
 
 ## Environment
 
-- `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip.
+- `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip. A
+  bundle-dependent check names what it could not find and skips, so a machine with no build in the
+  tree is never red for the wrong reason; it is red only when a bundle is there and disagrees with
+  the contract. `i18n-fallback.test.js` needs `swiftc` for the same reason and skips without it.
 - `MPV_SOURCE=/path/to/mpv` — read the `screenshot-raw` format list from mpv's command table instead
   of the pinned one.
 - `IINA_SOURCE_REF=<ref>` and `HDR_SOURCE_REF=<ref>` — read the app sources from a branch or a remote

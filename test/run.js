@@ -25,6 +25,7 @@ const suites = [
   "shader-lists.test.js",
   "plugin-install.test.js",
   "plugin-preferences.test.js",
+  "i18n-fallback.test.js",
 ];
 
 const json = process.argv.includes("--json");
