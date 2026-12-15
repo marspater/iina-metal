@@ -495,12 +495,13 @@ extension VideoView {
   private func screenParametersChanged() {
     guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
           let screen = window?.screen else { return }
-    let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
+    let mayResume = screen.maximumExtendedDynamicRangeColorComponentValue > VideoView.headroomResumeThreshold
+    let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: mayResume)
     let hasHDR = hdrTargetEngaged()
     let transferStale = wantsHDR && hasHDR &&
       hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
     if wantsHDR != hasHDR || transferStale {
-      applyEdrDecision(allowResumeAfterSuspend: false)
+      applyEdrDecision(allowResumeAfterSuspend: mayResume)
     }
   }
 
