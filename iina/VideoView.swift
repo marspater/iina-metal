@@ -89,7 +89,6 @@ class VideoView: NSView {
       guard !isUninited else { return }
       isUninited = true
 
-      stopDisplayLink()
       player.mpv.mpvUninitRendering()
     }
   }
@@ -205,9 +204,6 @@ class VideoView: NSView {
   func startDisplayLink() {
     updateDisplayLink()
   }
-
-  /// Retained for the callers that stop drawing. mpv paces its own frames, so there is nothing to stop.
-  @objc func stopDisplayLink() {}
 
   /// Write the refresh rate of the window's display to mpv's `display-fps-override`.
   ///

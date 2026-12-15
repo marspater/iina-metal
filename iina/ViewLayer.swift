@@ -38,7 +38,10 @@ class ViewLayer: CAMetalLayer {
     subsystem = Logger.makeSubsystem("layer\(videoView.player.playerNumber)",
                                      ["square.2.layers.3d.bottom.filled"])
     super.init()
-    device = MTLCreateSystemDefaultDevice()
+    guard let device = MTLCreateSystemDefaultDevice() else {
+      fatalError("No Metal device is available; the video layer cannot be created without one")
+    }
+    self.device = device
     // The format the video output negotiates for both standard and extended range content, so the
     // layer and the swapchain agree from the start. The video output sets it again on every resize.
     pixelFormat = .bgr10a2Unorm
@@ -99,15 +102,17 @@ class ViewLayer: CAMetalLayer {
 
   private func snapshotImage() -> NSImage? {
     guard let videoView, let raw = videoView.player.mpv.rawScreenshot() else { return nil }
-    guard let provider = CGDataProvider(data: Data(raw.pixels) as CFData) else { return nil }
+    guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+          let provider = CGDataProvider(data: Data(raw.pixels) as CFData) else { return nil }
     guard let cgImage = CGImage(
       width: raw.width,
       height: raw.height,
       bitsPerComponent: 8,
-      bitsPerPixel: 24,
+      bitsPerPixel: 32,
       bytesPerRow: raw.bytesPerRow,
-      space: CGColorSpaceCreateDeviceRGB(),
-      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+      space: colorSpace,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)
+        .union(.byteOrder32Little),
       provider: provider,
       decode: nil,
       shouldInterpolate: false,
@@ -126,7 +131,12 @@ class ViewLayer: CAMetalLayer {
     CGColorSpace.displayP3_HLG as String
   ]
 
-  private var isDerivingExtendedDynamicRangeContent = false
+  /// Re-entrancy guard for `deriveExtendedDynamicRangeContent`.
+  ///
+  /// The video output writes the two properties above from its render thread while the app writes them
+  /// from the main thread, so the guard is atomic: a plain `Bool` here was a data race on a value both
+  /// threads touch.
+  @Atomic private var isDerivingExtendedDynamicRangeContent = false
 
   /// Colour space of the drawable, tagged by the video output from the swapchain it negotiated.
   override var colorspace: CGColorSpace? {
