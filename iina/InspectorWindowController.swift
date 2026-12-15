@@ -89,6 +89,7 @@ class InspectorWindowController: NSWindowController, NSWindowDelegate {
   @objc private func toolbarSegmentChanged(_ sender: NSSegmentedControl) {
     guard let tabController else { return }
     tabController.selectedTabViewItemIndex = sender.selectedSegment
+    hideStaleValues()
     selectedTabVC?.updateInfo(dynamic: false)
   }
 
@@ -140,9 +141,10 @@ class InspectorWindowController: NSWindowController, NSWindowDelegate {
     selectedTabVC?.updateInfo(dynamic: true)
   }
 
-  /// The tabs stop updating once the video is closed, so what they show belongs to a file that is gone.
+  /// The tabs stop updating once the video is closed, so what they show belongs to a file that is gone. The
+  /// status tab stays, because its watch list can be edited without one.
   private func hideStaleValues() {
-    tabController?.view.isHidden = !info.state.active
+    tabController?.view.isHidden = !info.state.active && !(selectedTabVC is StatusVC)
   }
 }
 
@@ -957,7 +959,13 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
   }
 
   func updateInfo(dynamic: Bool) {
-    guard info.state.active else { return }
+    guard info.state.active else {
+      for field in [avSyncDiff, totalAVSync, droppedFrames, mistimedFrames, displayFPS, estimatedOutputFPS, estimatedDisplayFPS] {
+        field.stringValue = ""
+      }
+      watchTableView.reloadData(forRowIndexes: IndexSet(0..<watchTableView.numberOfRows), columnIndexes: IndexSet(0..<watchTableView.numberOfColumns))
+      return
+    }
     let controller = player.mpv!
 
     DispatchQueue.main.async { [self] in

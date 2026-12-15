@@ -174,7 +174,10 @@ fileprivate class PluginUpdateView: SettingsContainer {
     page.listView.checkForAllPluginUpdates()
   }
 
+  private(set) var status = Status.refreshing
+
   func update(_ status: Status) {
+    self.status = status
     switch status {
     case .error:
       checkUpdateLabel.stringValue = ui.localized("$ErrorCheckingUpdates")
@@ -268,7 +271,7 @@ fileprivate class PluginListView: SettingsAccessory.Base {
 
         Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
 
-        self.showUpdateCount()
+        updateView.update(.foundUpdate(UInt(dict.values.filter { $0 }.count)))
         self.tableView.reloadData()
       } catch let error {
         Logger.log("Error checking for plugin updates: \(error)", level: .error)
@@ -501,7 +504,9 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 }
 
 extension PluginListView {
+  /// Counts again after a plugin was updated or removed. Without a finished check there is nothing to count.
   fileprivate func showUpdateCount() {
+    guard case .foundUpdate = page.updateView.status else { return }
     page.updateView.update(.foundUpdate(UInt(PluginListView.pluginHasUpdate.values.filter { $0 }.count)))
   }
 

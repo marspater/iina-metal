@@ -547,23 +547,30 @@ class Utility {
   /// file `body` runs at once.
   static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) {
     let remote = paths.compactMap { path in remoteVolume(of: path).map { (path: path, volume: $0) } }
-    guard let first = remote.first else { return body() }
+    guard !remote.isEmpty else { return body() }
     let answers = DispatchGroup()
+    let unanswered = Mutex(remote.map(\.path))
     for (path, volume) in remote {
       let queue = volumeQueues.withLock { queues in
         let queue = queues[volume] ?? DispatchQueue(label: "IINAVolume \(volume)", qos: .userInitiated)
         queues[volume] = queue
         return queue
       }
-      queue.async(group: answers) { access(path, F_OK) }
+      queue.async(group: answers) {
+        access(path, F_OK)
+        unanswered.withLock { $0.removeAll { $0 == path } }
+      }
     }
     DispatchQueue.global(qos: .userInitiated).async {
       let responds = answers.wait(timeout: .now() + 10) == .success
       DispatchQueue.main.async {
+        // The players are shut down while the app quits, and using one then can crash.
+        guard !AppDelegate.shared.isTerminating else { return }
         if responds {
           body()
         } else {
-          showAlert("volume_not_responding", arguments: [(first.path as NSString).lastPathComponent])
+          let path = unanswered.withLock { $0.first } ?? remote[0].path
+          showAlert("volume_not_responding", arguments: [(path as NSString).lastPathComponent])
         }
       }
     }

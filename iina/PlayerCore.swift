@@ -452,6 +452,7 @@ class PlayerCore: NSObject {
   @discardableResult
   func openURLs(_ urls: [URL], shouldAutoLoad autoLoad: Bool = true) -> Int? {
     guard !urls.isEmpty else { return 0 }
+    openRequest += 1
     let urls = Utility.resolveURLs(urls)
 
     // Handle folder URL (to support mpv shuffle, etc), BD folders and m3u / m3u8 files first.
@@ -497,10 +498,28 @@ class PlayerCore: NSObject {
     return count
   }
 
-  func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
-    Utility.whenVolumesRespond(to: [url]) { [self] in
-      openURLs([url], shouldAutoLoad: shouldAutoLoad)
+  /// Counts what this player was asked to open, so a file that had to wait for its volume does not replace
+  /// something the user opened after it.
+  private var openRequest = 0
+
+  private func ifStillWanted(_ body: @escaping () -> Void) -> () -> Void {
+    openRequest += 1
+    let request = openRequest
+    return { [self] in
+      guard request == openRequest else { return log("Not opening a file that another one has replaced") }
+      body()
     }
+  }
+
+  func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
+    openURLsWhenReady([url], shouldAutoLoad: shouldAutoLoad)
+  }
+
+  /// Opens the files once the volumes that hold them have answered.
+  func openURLsWhenReady(_ urls: [URL], shouldAutoLoad: Bool = true) {
+    Utility.whenVolumesRespond(to: urls, then: ifStillWanted { [self] in
+      openURLs(urls, shouldAutoLoad: shouldAutoLoad)
+    })
   }
 
   func openURLString(_ str: String) {
@@ -509,9 +528,9 @@ class PlayerCore: NSObject {
       return
     }
     if str.first == "/" {
-      Utility.whenVolumesRespond(to: [str]) { [self] in
+      Utility.whenVolumesRespond(to: [str], then: ifStillWanted { [self] in
         openURLs([URL(fileURLWithPath: str)])
-      }
+      })
     } else {
       // The URL initializer percent encodes characters itself on every macOS version this app runs
       // on, so the string must not be encoded again before it is handed over.

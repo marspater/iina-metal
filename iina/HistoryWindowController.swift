@@ -543,12 +543,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
 
   @objc func playAction(_ sender: Any?) {
     guard !selectedPlayableEntries.isEmpty else { return }
-    let urls = selectedPlayableEntries
-    // Another player may be active by the time the volume answers.
-    let player = PlayerCore.active
-    Utility.whenVolumesRespond(to: urls) {
-      player.openURLs(urls, shouldAutoLoad: false)
-    }
+    PlayerCore.active.openURLsWhenReady(selectedPlayableEntries, shouldAutoLoad: false)
   }
 
   @objc func playInNewWindowAction(_ sender: Any?) {

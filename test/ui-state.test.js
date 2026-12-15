@@ -108,4 +108,14 @@ ok("D8 the VR360 read-out looks like the player's messages", px(readout, "#hud",
 const overlay = read("iina/PluginOverlayView.swift");
 ok("D9 the player sends overlays the edges that the read-out uses", ["top", "left", "right"].every((side) => overlay.includes('("' + side + '",') && readout.includes("--iina-inset-" + side)));
 
+// A file on a slow drive opens late: not while the app quits, and not over something newer.
+const volumes = sources.functionBody(read("iina/Utility.swift"), "static func whenVolumesRespond(to paths:") || "";
+ok("D10 a late answer is ignored while the app quits", /DispatchQueue\.main\.async \{[^}]*guard !AppDelegate\.shared\.isTerminating else \{ return \}\s*if responds/.test(volumes));
+ok("D10 the alert names a file that did not answer", /unanswered\.withLock \{ \$0\.first \}/.test(volumes));
+const core = read("iina/PlayerCore.swift");
+ok("D11 every way to open a file counts as the newest request", (core.match(/openRequest \+= 1/g) || []).length === 2 && /guard request == openRequest/.test(core) && (core.match(/then: ifStillWanted/g) || []).length === 2);
+const inspector = read("iina/InspectorWindowController.swift");
+ok("D12 the watch list stays reachable with no video open", /isHidden = !info\.state\.active && !\(selectedTabVC is StatusVC\)/.test(inspector) && /selectedTabViewItemIndex = sender\.selectedSegment\s*hideStaleValues\(\)/.test(inspector));
+ok("D13 a failed or running plugin check is not shown as a count", /guard case \.foundUpdate = page\.updateView\.status else \{ return \}/.test(read("iina/SettingsPagePlugin.swift")));
+
 finish("ui-state checks");
