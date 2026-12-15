@@ -214,6 +214,24 @@ repeats them:
 The comparison sheet is therefore built at 1.5x from windowed captures, with the scale stated on the
 sheet, while the numbers above come from the 3420-px layer.
 
+### Soft source
+
+An 854-wide, 598 kbps derive of the clip was upscaled 2.0x to 1710x713 and compared with the original
+frame at the same size:
+
+| Column | PSNR | SSIM |
+|---|---|---|
+| shaders off | 30.82 dB | 0.9225 |
+| RAVU zoom AR r3 | 30.85 dB | 0.9208 |
+| NNEDI3 nns64 win8x4 | 30.88 dB | 0.9218 |
+| FSRCNNX x2 16-0-4-1 | 30.87 dB | 0.9196 |
+| ArtCNN C4F16 | 30.90 dB | 0.9179 |
+
+Every chain lifts PSNR by at most 0.08 dB and lowers SSIM: on a soft source none of them moves the
+picture toward the original better than the built-in scaler. That is a real result rather than a
+missing one, and it is the argument for judging these chains on texture appearance, not on a
+reconstruction score.
+
 ### Driver findings
 
 - `hwdec-current` differs: KosmicKrisp reports `videotoolbox-copy` on 10-bit HEVC, MoltenVK reports
@@ -232,7 +250,7 @@ Frames for a person to judge; the sheets travel with the checkpoint under the fi
 | Sheet | Scale | Content |
 |---|---|---|
 | `hc1-scaler-comparison.png` | 1.5x | the packet: six columns (shaders off, RAVU, NNEDI3, FSRCNNX, ArtCNN, VideoToolbox) across four rows - eye, skin and hair at t=310 s and the end credits at t=600 s - 1:1 crops, scale and pass names in the sheet header |
-| `hc1-soft-480p-t10.png` | 2.0x | the soft-source test: an 854x356 598 kbps source upscaled to 1710x713 against the original at the same size, with PSNR and SSIM per column |
+| `hc1-soft-480p-face.png` | 2.0x | the soft-source test: an 854x356 598 kbps source upscaled to 1710x713 against the original at the same size, with PSNR and SSIM per column |
 | `hc1-face-eyes-t310-1p5x.png`, `hc1-face-skin-t310-1p5x.png`, `hc1-face-hair-t310-1p5x.png` | 1.5x | 1:1 pixel crops, eyes re-centred on both eyes, lips and cheek, and hairline: shaders off, RAVU zoom AR r3, NNEDI3 nns64, FSRCNNX x2 16, ArtCNN C4F16, VideoToolbox super-resolution. Each sheet carries its scale and each chain's pass names in its header |
 | `hc1-face-eyes-t310.png`, `hc1-face-skin-t310.png`, `hc1-face-hair-t310.png` | 1.5x | the earlier unlabelled crops, kept for comparison |
 | `hc1-credits-text-t600.png` | same six at t=600 s, a text and edge-edge check only: that frame is the end credits, not film texture |
