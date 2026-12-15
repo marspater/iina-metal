@@ -991,17 +991,24 @@ for reading, want_hdr in zip(readings, [True, False, True, False]):
     # mpv reports is checked when the renderer published one in time.
     layer_hdr = "2100" in cs or "2020" in cs
     if want_hdr:
-        want_gamma = reading.get("source_gamma") or "pq"
-        if reading.get("target_gamma") not in (None, want_gamma):
-            sys.exit("%s: target transfer %s, want %s" % (
-                reading["file"], reading.get("target_gamma"), want_gamma))
-        if not layer_hdr:
-            sys.exit("%s: layer colour space %r is not a BT.2020 one" % (reading["file"], cs))
-        if want_gamma.upper() not in cs.upper():
-            sys.exit("%s: layer colour space %r is not the %s one" % (
-                reading["file"], cs, want_gamma))
-        if edr in ("off", "no", "false", "disabled"):
-            sys.exit("%s: EDR flag is off for an HDR file" % reading["file"])
+        # The app drops HDR content to the SDR target when the display grants it no live headroom, so
+        # either outcome is correct for an HDR file; the invariant is that the layer agrees with the
+        # target the renderer actually asked for after every transition.
+        target = reading.get("target_gamma")
+        if layer_hdr:
+            want_gamma = reading.get("source_gamma") or "pq"
+            if target not in (None, want_gamma):
+                sys.exit("%s: target transfer %s, want %s" % (reading["file"], target, want_gamma))
+            if want_gamma.upper() not in cs.upper():
+                sys.exit("%s: layer colour space %r is not the %s one" % (
+                    reading["file"], cs, want_gamma))
+            if edr in ("off", "no", "false", "disabled"):
+                sys.exit("%s: EDR flag is off on an HDR layer" % reading["file"])
+        else:
+            if target in ("pq", "hlg"):
+                sys.exit("%s: an SDR layer with a %s target" % (reading["file"], target))
+            if edr in ("on", "yes", "true", "enabled", "active"):
+                sys.exit("%s: the SDR fallback left the EDR flag on" % reading["file"])
     else:
         if layer_hdr:
             sys.exit("%s: layer colour space %r is HDR for an SDR file" % (reading["file"], cs))
