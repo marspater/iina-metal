@@ -1,0 +1,146 @@
+#!/bin/bash
+# Installs a built IINA Metal bundle into /Applications, safely and repeatably.
+#
+#   scripts/install-release.sh                       install the Release build from this checkout
+#   scripts/install-release.sh --app /path/to.app    install that bundle
+#   scripts/install-release.sh --destination <dir>   install somewhere else (a rehearsal)
+#   scripts/install-release.sh --force               install a build that is not a Release build
+#
+# It refuses to install a bundle whose seal does not hold, and refuses to touch a copy that is
+# running. An existing installation is moved aside with a date rather than overwritten, so going back
+# is one `mv`. A second run with the same bundle changes nothing.
+#
+# Exit status: 0 installed or already installed, 1 refused, 2 usage.
+
+set -uo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+app=""
+destination="/Applications"
+force=0
+name="IINA Metal.app"
+
+usage() {
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+  --app)
+    app="${2:-}"
+    shift 2
+    ;;
+  --destination)
+    destination="${2:-}"
+    shift 2
+    ;;
+  --force)
+    force=1
+    shift
+    ;;
+  -h | --help) usage ;;
+  *)
+    echo "install-release: unknown argument $1" >&2
+    usage
+    ;;
+  esac
+done
+
+say() { printf '%s\n' "$*"; }
+refuse() {
+  printf 'install-release: %s\n' "$*" >&2
+  exit 1
+}
+
+if [[ -z "$app" ]]; then
+  # The two derived-data locations this repository's own instructions use: .build from the README's
+  # build step, build/DD from docs/RELEASE.md.
+  for candidate in "$repo_root/.build" "$repo_root/build/DD"; do
+    if [[ -d "$candidate/Build/Products/Release/$name" ]]; then
+      app="$candidate/Build/Products/Release/$name"
+      break
+    fi
+  done
+  app="${app:-$repo_root/.build/Build/Products/Release/$name}"
+fi
+
+[[ -d "$app" ]] || refuse "no bundle at $app (build one, or pass --app)"
+[[ -f "$app/Contents/Info.plist" ]] || refuse "$app is not an app bundle"
+
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null)"
+[[ "$bundle_id" == "io.github.marspater.iina-metal" ]] ||
+  refuse "$app is $bundle_id, not io.github.marspater.iina-metal"
+
+configuration="$(/usr/libexec/PlistBuddy -c "Print :$bundle_id.build.configuration" "$app/Contents/Info.plist" 2>/dev/null)"
+if [[ -n "$configuration" && "$configuration" != "Release" && "$force" != "1" ]]; then
+  refuse "$app is a $configuration build; pass --force to install it anyway"
+fi
+
+# The seal is the point of the step: an ad-hoc bundle whose signature does not verify is one that
+# Gatekeeper will argue with, and installing it hides the argument until launch.
+if ! seal="$(codesign --verify --deep --strict "$app" 2>&1)"; then
+  refuse "$app does not verify: ${seal:-codesign failed with no output}"
+fi
+say "seal:   verified (codesign --verify --deep --strict)"
+
+target="$destination/$name"
+
+# A running copy holds the old bundle open; replacing it underneath is how you get a broken install
+# that looks fine until the next launch.
+running="$(ps -axww -o pid=,command= | grep -F "$target/Contents/MacOS/" | grep -v grep | head -3)"
+if [[ -n "$running" ]]; then
+  say "install-release: this copy is running:" >&2
+  say "$running" >&2
+  refuse "quit it before installing over it"
+fi
+say "running: none"
+
+mkdir -p "$destination" || refuse "cannot create $destination"
+
+# Identical bundle already in place: nothing to do, and no backup to make.
+if [[ -d "$target" ]]; then
+  if diff -rq "$app" "$target" > /dev/null 2>&1; then
+    say "install: already installed at $target, nothing changed"
+    printf '\nidentity:\n'
+    codesign -dvvv "$target" 2>&1 | sed -n '1,6p'
+    exit 0
+  fi
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  backup="$destination/$name.backup-$stamp"
+  say "backup: moving the installed copy to $backup"
+  mv "$target" "$backup" || refuse "could not move the installed copy aside"
+  say "backup: $backup"
+else
+  say "backup: no installed copy to move"
+fi
+
+# Copy under a temporary name and move it into place, so a failure part way through leaves the
+# destination exactly as it was rather than half an app.
+staging="$destination/.$name.installing.$$"
+rm -rf "$staging"
+if ! ditto "$app" "$staging"; then
+  rm -rf "$staging"
+  if [[ -d "${backup:-}" ]]; then
+    say "install-release: the copy failed; putting the previous install back" >&2
+    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
+  fi
+  refuse "copying $app into $destination failed"
+fi
+if ! codesign --verify --deep --strict "$staging" 2>/dev/null; then
+  rm -rf "$staging"
+  if [[ -d "${backup:-}" ]]; then
+    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
+  fi
+  refuse "the copy at $staging does not verify; nothing was installed"
+fi
+if ! mv "$staging" "$target"; then
+  rm -rf "$staging"
+  refuse "could not move the copy into place"
+fi
+
+say "install: $app -> $target"
+printf '\nidentity:\n'
+codesign -dvvv "$target" 2>&1 | sed -n '1,6p'
+printf '\nnext: quit any copy, then launch %s\n' "$target"
+exit 0

@@ -165,3 +165,75 @@ Developer ID plus an App Store Connect app id to move a build between my own Mac
 buys nothing. If the fork ever needs to be handed to someone who is not the builder, the order is:
 Developer ID certificate → `codesign` with that identity instead of `-` → `xcrun notarytool
 submit` → `xcrun stapler staple`, and this page gains a step rather than changing shape.
+
+## 8. Installing
+
+```console
+scripts/install-release.sh
+```
+
+It takes the Release product from `.build/Build/Products/Release/IINA Metal.app`, or from
+`build/DD/Build/Products/Release/IINA Metal.app` when that is where §2 put it, or `--app <path>`.
+Either way it checks four things before it touches anything, stopping on any of them:
+
+- the bundle is `io.github.marspater.iina-metal`, not some other app;
+- it is a `Release` build, unless `--force` says otherwise;
+- `codesign --verify --deep --strict` holds — §4's second command. A bundle whose seal is broken is
+  one Gatekeeper argues with at launch, and installing it only moves the argument later;
+- no copy is running from the destination. Replacing a bundle under a live process is how an install
+  looks fine until the next launch.
+
+An existing installation is **moved aside with a timestamp** rather than overwritten
+(`/Applications/IINA Metal.app.backup-<date>`), so going back is one `mv`. The new copy is written
+under a temporary name, re-verified there, and only then given the real name, so a failed copy leaves
+the previous install exactly where it was. A second run with the same bundle changes nothing: an
+identical copy is detected and no backup is made. The `codesign -dvvv` identity of what landed is
+printed at the end.
+
+`--destination <dir>` points the whole procedure at a throwaway directory, which is how it is
+rehearsed without touching `/Applications`.
+
+A bundle this Mac did not build carries `com.apple.quarantine`, and Gatekeeper will refuse it. Clear
+it once with `xattr -dr com.apple.quarantine "/Applications/IINA Metal.app"`; a locally built bundle
+carries no quarantine flag and needs nothing.
+
+## 9. The first launch after an install, and the plugin state
+
+The app installs the plugins bundled in `Contents/Resources/plugins` at every launch, and it remembers
+what it has done **per plugin** (`DefaultPluginInstalled.<identifier>`, `PluginEnabled.<identifier>`)
+and **per set of packages** (`DefaultPluginsSignature`). That memory belongs to the app, not to the
+bundle, so copying a new bundle over the old one does not reset it. Two consequences:
+
+- A build that bundles a plugin you have never had **installs it on the next launch**, because the
+  signature changed. Nothing to do.
+- A build whose bundled set matches what is already recorded **installs nothing**, even if you deleted
+  the plugin from `~/Library/Application Support/io.github.marspater.iina-metal/plugins/` yourself —
+  the record still says it is installed.
+
+To make the app treat plugins as a first launch, reset the plugin state only:
+
+```console
+defaults read io.github.marspater.iina-metal \
+  | grep -oE '"(DefaultPluginInstalled|PluginEnabled|DefaultPluginsSignature)[^"]*"' \
+  | tr -d '"' | while read -r key; do defaults delete io.github.marspater.iina-metal "$key"; done
+```
+
+The next launch unpacks all five bundled packages again and enables them. **What it costs:** every
+plugin you disabled by hand is enabled again, and the per-plugin "the user removed this" record is
+gone, so a plugin you had deleted comes back. Window, video, audio and subtitle settings are untouched.
+
+`defaults delete io.github.marspater.iina-metal` does the same and additionally throws away **every**
+setting the app has. Reach for the key list above first.
+
+If plugins look wrong after an install — a plugin present but not loading, or one that reappears —
+read `~/Library/Logs/io.github.marspater.iina-metal/<session>/iina.log` with logging on and look for
+the install lines before changing any state: the signature decides what the install path does, and the
+log names what it did.
+
+## 10. After the reboot
+
+The released build is started once from `/Applications` after a restart, which is the only way to see
+that it depends on nothing left in the build directory. Check, in order: the window opens with video,
+`Driver name: KosmicKrisp` and `Driver info: Mesa 26.3.2` are in `mpv.log`, and mpv's
+`current-gpu-context` reads `maclayer`. If the driver line names MoltenVK, the app found no ICD
+manifest inside its own bundle — see the troubleshooting entry in [`README.md`](../README.md).
