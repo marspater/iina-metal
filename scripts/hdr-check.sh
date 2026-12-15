@@ -455,11 +455,29 @@ def main():
             time.sleep(3.0)
             # The first file is already playing: read it before any switch, so its readings do not
             # depend on a reload.
+            def read_params(expected, timeout=15.0):
+                """video-params for one named file, retried across reconfigs.
+
+                A reconfig can briefly answer with the defaults, so the reading is only accepted
+                while the player reports the file it belongs to.
+                """
+                end = time.time() + timeout
+                while time.time() < end:
+                    try:
+                        name = player.get("filename")
+                        value = player.get("video-params")
+                    except RuntimeError:
+                        name, value = None, None
+                    if value and value.get("gamma") and name and os.path.basename(name) == expected:
+                        return value
+                    time.sleep(0.2)
+                return {}
+
             def apply_policy():
                 """Emulate what the app does per file: set or reset the target options."""
                 if not policy:
                     return
-                params = player.get("video-params") or {}
+                params = read_params(os.path.basename(player.get("filename") or ""))
                 hdr = params.get("gamma") in ("pq", "hlg") and params.get("primaries") in (
                     "bt.2020", "display-p3")
                 if hdr:
@@ -473,7 +491,7 @@ def main():
                 time.sleep(2.0)
 
             apply_policy()
-            first = player.wait_for_value("video-params", timeout=30)
+            first = read_params(os.path.basename(files[0]), timeout=30)
             try:
                 first_target = player.get("video-target-params") or {}
             except RuntimeError:
@@ -501,7 +519,7 @@ def main():
                 else:
                     raise RuntimeError("playlist-play-index never reached " + expected)
                 apply_policy()
-                source = player.wait_for_value("video-params", timeout=30)
+                source = read_params(expected, timeout=30)
                 # The renderer publishes the target a few seconds after the file loads. An SDR file
                 # with the target options reset publishes nothing at all, so an empty value means
                 # "nothing overrides this file" rather than a failure.
