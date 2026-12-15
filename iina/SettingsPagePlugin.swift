@@ -102,7 +102,7 @@ fileprivate class PluginInstallView: SettingsAccessory.Base {
   }
 
   @IBAction func installPluginFromLocalPackage(_ sender: Any) {
-    Utility.quickOpenPanel(title: "Install from local package",
+    Utility.quickOpenPanel(title: ui.localized("$InstallLocalPackage"),
                            chooseDir: false, sheetWindow: view.window, allowedFileTypes: ["iinaplgz"]) { url in
       self.page.installPlugin(localPackageURL: url)
     }
@@ -139,7 +139,7 @@ fileprivate class PluginUpdateView: SettingsContainer {
   init(page: SettingsPagePlugin) {
     self.page = page
     self.view = .init(frame: .zero)
-    self.checkUpdateLabel = NSTextField(labelWithString: "Checking for updates…")
+    self.checkUpdateLabel = NSTextField(labelWithString: ui.localized("$CheckingForUpdates"))
     self.checkUpdateButton = NSButton()
     checkUpdateButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -153,6 +153,8 @@ fileprivate class PluginUpdateView: SettingsContainer {
     checkUpdateButton.size(width: 16, height: 16)
     checkUpdateButton.target = self
     checkUpdateButton.action = #selector(checkForUpdates)
+    checkUpdateButton.toolTip = ui.localized("$CheckForUpdates")
+    checkUpdateButton.setAccessibilityLabel(ui.localized("$CheckForUpdates"))
 
     let checkUpdateStackView = NSStackView(views: [checkUpdateLabel, checkUpdateButton])
     checkUpdateStackView.translatesAutoresizingMaskIntoConstraints = false
@@ -189,7 +191,7 @@ fileprivate class PluginUpdateView: SettingsContainer {
       }
       checkUpdateButton.isHidden = false
     case .refreshing:
-      checkUpdateLabel.stringValue = ui.localized("$CheckForUpdates")
+      checkUpdateLabel.stringValue = ui.localized("$CheckingForUpdates")
       checkUpdateButton.isHidden = true
     }
   }
@@ -233,9 +235,10 @@ fileprivate class PluginListView: SettingsAccessory.Base {
     tableView.listView = self
 
     let column = NSTableColumn(identifier: .pluginItem)
-    column.title = "Items"
+    column.title = ""
     tableView.style = .plain
     tableView.addTableColumn(column)
+    tableView.headerView = nil
     tableView.dataSource = self
     tableView.delegate = self
     tableView.registerForDraggedTypes([.iinaPluginID])
