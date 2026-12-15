@@ -1,0 +1,152 @@
+{
+  "features": [],
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.29000,0.31000,0.35000,1.00000",
+          "display-p3:0.03000,0.04000,0.05000,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.17000,0.19000,0.22000,1.00000",
+          "display-p3:0.01000,0.02000,0.02000,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "blur-material": null,
+      "hidden": false,
+      "layers": [
+        {
+          "blend-mode": "normal",
+          "fill": {
+            "linear-gradient": [
+              "display-p3:0.68000,0.71000,0.76000,1.00000",
+              "display-p3:0.04000,0.05000,0.06000,1.00000"
+            ]
+          },
+          "image-name": "Plate.svg",
+          "name": "Plate",
+          "opacity": 0.22,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "blend-mode": "normal",
+          "fill": {
+            "linear-gradient": [
+              "display-p3:0.68000,0.71000,0.76000,1.00000",
+              "display-p3:0.04000,0.05000,0.06000,1.00000"
+            ]
+          },
+          "image-name": "Brushed.svg",
+          "name": "Brushed",
+          "opacity": 0.26,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
+      }
+    },
+    {
+      "layers": [
+        {
+          "blend-mode": "normal",
+          "fill": {
+            "linear-gradient": [
+              "display-p3:0.86000,0.84000,1.00000,1.00000",
+              "display-p3:0.09000,0.06000,0.26000,1.00000"
+            ]
+          },
+          "image-name": "Dot.svg",
+          "name": "Dot",
+          "opacity": 1.0,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              -352,
+              4
+            ]
+          }
+        },
+        {
+          "blend-mode": "normal",
+          "fill": {
+            "linear-gradient": [
+              "display-p3:0.93000,0.92000,1.00000,1.00000",
+              "display-p3:0.07000,0.05000,0.24000,1.00000"
+            ]
+          },
+          "image-name": "Bar.svg",
+          "name": "Bar",
+          "opacity": 1.0,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              -196,
+              0
+            ]
+          }
+        },
+        {
+          "blend-mode": "normal",
+          "fill": {
+            "linear-gradient": [
+              "display-p3:0.86000,0.99000,1.00000,1.00000",
+              "display-p3:0.00000,0.13000,0.38000,1.00000"
+            ]
+          },
+          "image-name": "Play.svg",
+          "name": "Play",
+          "opacity": 1.0,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              194,
+              0
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.55
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
