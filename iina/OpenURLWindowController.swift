@@ -60,11 +60,7 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
     window?.makeFirstResponder(nil)
     self.playerCore = playerCore
     loadingURL = playerCore.info.currentURL?.absoluteString
-    if #available(macOS 14, *) {
-      NSApp.activate()
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-    }
+    NSApp.activate()
     showWindow(self)
   }
 
