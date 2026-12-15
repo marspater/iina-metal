@@ -75,7 +75,7 @@ class JavascriptAPIHttp: JavascriptAPI, JavascriptAPIHttpExportable {
                      params: params ?? [:],
                      data: data ?? [:],
                      headers: headers ?? [:],
-                     asyncCompletionHandler:  { [unowned self] response in
+                     asyncCompletionHandler:  { response in
           if (response.ok) {
             do {
               try response.content?.write(to: URL(fileURLWithPath: destPath))
