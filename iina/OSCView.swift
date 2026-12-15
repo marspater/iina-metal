@@ -62,6 +62,12 @@ class OSCController {
       .minimal: mainWindow.oscMinimalView,
     ]
 
+    // Announce the control bar as one toolbar, so its transport buttons are read as a group rather
+    // than as a stray set of buttons inside the video area.
+    [mainWindow.oscBottomView, mainWindow.oscFloatingView, mainWindow.oscMinimalView].forEach {
+      $0?.setAccessibilityRole(.toolbar)
+    }
+
     self.volumeView = NSView()
     volumeView.translatesAutoresizingMaskIntoConstraints = false
 

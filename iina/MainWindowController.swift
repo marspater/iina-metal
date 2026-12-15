@@ -457,6 +457,7 @@ class MainWindowController: PlayerWindowController {
 
     videoViewContainer = NSView()
     videoViewContainer.translatesAutoresizingMaskIntoConstraints = false
+    videoViewContainer.setAccessibilityLabel(NSLocalizedString("sidebar.video", comment: "video"))
 
     DispatchQueue.main.async { [weak self] in
       if #available(macOS 14, *) {
