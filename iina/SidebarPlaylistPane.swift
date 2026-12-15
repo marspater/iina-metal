@@ -43,6 +43,8 @@ class SidebarPlaylistPane: NSView, SidebarPane {
 
   @Atomic private var playlistTotalLengthIsReady = false
   @Atomic private var playlistTotalLength: Double? = nil
+  /// Counts playlist changes, so a sum computed before one is not shown after it.
+  @Atomic private var playlistVersion = 0
 
   var selectedRows: IndexSet?
 
@@ -155,6 +157,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
 
     player.observe(.iinaPlaylistChanged) { [unowned self] _ in
       playlistTotalLengthIsReady = false
+      $playlistVersion.withLock { $0 += 1 }
       updateTable()
       updateShuffleBtnStatus()
     }
@@ -221,15 +224,15 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   }
 
   func refreshTotalLength() {
+    let version = playlistVersion
     let totalDuration: Double? = player.info.calculateTotalDuration()
-    if let duration = totalDuration {
-      playlistTotalLengthIsReady = true
-      playlistTotalLength = duration
-      DispatchQueue.main.async {
+    DispatchQueue.main.async {
+      guard version == self.playlistVersion else { return }
+      if let duration = totalDuration {
+        self.playlistTotalLengthIsReady = true
+        self.playlistTotalLength = duration
         self.showTotalLength()
-      }
-    } else {
-      DispatchQueue.main.async {
+      } else {
         self.hideTotalLength()
       }
     }
@@ -780,6 +783,8 @@ class PlaylistTrackCellView: NSTableCellView {
   private var trackNameLabel: NSTextField!
   private var infoLabel: NSTextField!
   private var durationLabel: NSTextField!
+  /// The file this reused view shows now. Lookups for an earlier one must not write into it.
+  private var representedFile: String?
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -840,6 +845,7 @@ class PlaylistTrackCellView: NSTableCellView {
   }
 
   func update(pane: SidebarPlaylistPane, player: PlayerCore, item: MPVPlaylistItem, row: Int) {
+    representedFile = item.filename
     setAccessibilityLabel(item.isPlaying ? UIHelper.shared.localized("playlist.now_playing") : nil)
     // file name
     let filename = item.filenameForDisplay
@@ -873,6 +879,7 @@ class PlaylistTrackCellView: NSTableCellView {
       guard let self else { return }
       if let (artist, title) = getCachedMetadata() {
         DispatchQueue.main.async {
+          guard self.representedFile == item.filename else { return }
           self.setTitle(title)
           self.setAdditionalInfo(artist)
         }
@@ -883,6 +890,7 @@ class PlaylistTrackCellView: NSTableCellView {
         if duration > 0 {
           // if FFmpeg got the duration successfully
           DispatchQueue.main.async {
+            guard self.representedFile == item.filename else { return }
             self.durationLabel.stringValue = VideoTime(duration).stringRepresentation
             if let progress = cached.progress,
                let rowView = self.superview as? PlaylistRowView {
