@@ -48,6 +48,16 @@ class VideoView: NSView {
   private var hdrEngagedAt: Date?
   /// Whether the live headroom took HDR away, so the next explicit trigger knows to try again.
   private var suspendedForHeadroom = false
+
+  /// Retries the HDR decision while the live headroom has it suspended, and how many attempts have
+  /// run since it suspended.
+  ///
+  /// A suspended app asks for nothing from the display, so macOS reports no headroom for it: the
+  /// value that would say the panel has headroom again is exactly the value the drop removed. The
+  /// only way to find out is to ask for extended range again and read what the panel grants, so the
+  /// probe engages the HDR target and lets the layer's engagement be the question.
+  private var headroomProbeTimer: Timer?
+  private var headroomProbeAttempts = 0
   /// The peak luminance last handed to the renderer.
   private var lastDisplayPeak: Int?
 
@@ -100,9 +110,11 @@ class VideoView: NSView {
       guard !isUninited else { return }
       isUninited = true
 
-      // Stop the HDR observers first, so no notification reaches a view that is being torn down.
+      // Stop the HDR observers and the headroom probe first, so nothing reaches a view that is
+      // being torn down.
       hdrObservers.forEach { NotificationCenter.default.removeObserver($0) }
       hdrObservers.removeAll()
+      stopHeadroomProbe()
 
       player.mpv.mpvUninitRendering()
     }
@@ -324,6 +336,7 @@ extension VideoView {
       edrEnabled = false
       setToneMappingForSDR()
     }
+    if edrEnabled == true { stopHeadroomProbe() }
     let edrAvailable = edrEnabled != false
     if player.info.hdrAvailable != edrAvailable {
       player.info.hdrAvailable = edrAvailable
@@ -417,6 +430,8 @@ extension VideoView {
       if !allowed {
         suspendedForHeadroom = true
         logHDR("Live headroom is 1.0; dropping to the SDR target")
+        // Nothing else will tell us when the panel has headroom again, so start asking.
+        startHeadroomProbe()
       }
       return allowed
     }
@@ -451,6 +466,62 @@ extension VideoView {
   /// Live headroom that brings HDR back after it dropped out at 1.0.
   private static let headroomResumeThreshold: Double = 1.05
 
+  /// How long the probe waits before each retry: the first quickly, then backing off to half a
+  /// minute so a display that has no headroom for minutes is not asked over and over.
+  private static let headroomProbeDelays: [TimeInterval] = [2, 4, 8, 16, 30]
+
+  /// Start retrying while HDR is suspended. Does nothing when HDR is engaged, when the view is
+  /// going away, or when a retry is already scheduled.
+  private func startHeadroomProbe() {
+    guard !isUninited, suspendedForHeadroom, headroomProbeTimer == nil else { return }
+    scheduleHeadroomProbe()
+  }
+
+  private func scheduleHeadroomProbe() {
+    headroomProbeTimer?.invalidate()
+    let index = min(headroomProbeAttempts, VideoView.headroomProbeDelays.count - 1)
+    let delay = VideoView.headroomProbeDelays[index]
+    let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+      self?.headroomProbeFired()
+    }
+    // Common mode, so a retry is not deferred by menu tracking or a resize.
+    RunLoop.main.add(timer, forMode: .common)
+    headroomProbeTimer = timer
+  }
+
+  private func stopHeadroomProbe() {
+    headroomProbeTimer?.invalidate()
+    headroomProbeTimer = nil
+    headroomProbeAttempts = 0
+  }
+
+  private func headroomProbeFired() {
+    headroomProbeTimer = nil
+    guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
+          let window, window.occlusionState.contains(.visible), isHDRVideo() else { return }
+    guard suspendedForHeadroom else {
+      // HDR came back from another trigger; there is nothing left to retry.
+      headroomProbeAttempts = 0
+      return
+    }
+    headroomProbeAttempts += 1
+    logHDR("Headroom probe \(headroomProbeAttempts): asking for the HDR target again")
+    applyEdrDecision(allowResumeAfterSuspend: true)
+    // Engaging only says the target is set: the panel's answer arrives after the grant delay, and a
+    // decision that finds 1.0 then suspends again. So the result is read once that has happened.
+    DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay + 0.5) { [weak self] in
+      guard let self, !self.isUninited else { return }
+      if self.suspendedForHeadroom {
+        self.scheduleHeadroomProbe()
+        return
+      }
+      if self.hdrTargetEngaged() {
+        self.logHDR("Headroom probe \(self.headroomProbeAttempts): HDR is back")
+        self.headroomProbeAttempts = 0
+      }
+    }
+  }
+
   /// How long macOS gets to grant headroom after the HDR target is engaged, or after the window
   /// comes back into view, before a live reading of 1.0 counts as no headroom.
   private static let headroomGrantDelay: TimeInterval = 1.5
@@ -481,9 +552,11 @@ extension VideoView {
   /// another window, macOS reported no headroom for it and the SDR target may have been chosen.
   private func windowBecameVisible() {
     guard player.mainWindow.loaded, player.info.state.loaded else { return }
+    if suspendedForHeadroom, !hdrTargetEngaged() { startHeadroomProbe() }
     if isHDRVideo() && !hdrTargetEngaged() {
       applyEdrDecision(allowResumeAfterSuspend: true)
     } else if hdrTargetEngaged() {
+      stopHeadroomProbe()
       // Give macOS the same time to grant headroom as after engaging, then decide.
       hdrEngagedAt = Date()
       DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
