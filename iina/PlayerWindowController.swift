@@ -212,8 +212,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     
     setMaterial(Preference.enum(for: .themeMaterial))
     
-    addObserver(to: .default, forName: .iinaMediaTitleChanged, object: player) { [unowned self] _ in
-        self.updateTitle()
+    addObserver(to: .default, forName: .iinaMediaTitleChanged, object: player) { [weak self] _ in
+      self?.updateTitle()
     }
 
     self.playButton = NSButton(image: .sf("play.fill", withConfiguration: .playIconConfig)!,
@@ -260,19 +260,19 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       UserDefaults.standard.addObserver(self, forKeyPath: key.rawValue, options: .new, context: nil)
     }
 
-    addObserver(to: .default, forName: .iinaFileLoaded, object: player) { [unowned self] _ in
-      self.updateTitle()
+    addObserver(to: .default, forName: .iinaFileLoaded, object: player) { [weak self] _ in
+      self?.updateTitle()
     }
 
-    let willSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [unowned self] _ in
+    let willSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
       if Preference.bool(for: .pauseWhenGoesToSleep) {
-        self.player.pause()
+        self?.player.pause()
       }
     }
     notificationObservers.append((NSWorkspace.shared.notificationCenter, willSleepObserver))
 
-    addObserver(to: .default, forName: NSScreen.colorSpaceDidChangeNotification, object: nil) { [unowned self] noti in
-      player.refreshEdrMode()
+    addObserver(to: .default, forName: NSScreen.colorSpaceDidChangeNotification, object: nil) { [weak self] noti in
+      self?.player.refreshEdrMode()
     }
   }
 
@@ -291,8 +291,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
   /// Registers a block observer and keeps its token, so `deinit` can remove it again.
   ///
-  /// The blocks capture `self` unowned and several of the notifications are app-wide, so an observer
-  /// left registered after this controller is gone would call into a deallocated object.
+  /// Several of the notifications are app-wide, so an observer left registered after this controller is
+  /// gone would keep a closure alive with nothing to do; the blocks capture `self` weakly besides.
   internal func addObserver(to notificationCenter: NotificationCenter, forName name: Notification.Name, object: Any? = nil, using block: @escaping (Notification) -> Void) {
     let token = notificationCenter.addObserver(forName: name, object: object, queue: .main, using: block)
     notificationObservers.append((notificationCenter, token))
