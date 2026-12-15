@@ -397,6 +397,11 @@ extension VideoView {
          Date().timeIntervalSince(since) < VideoView.headroomGrantDelay {
         return true
       }
+      // macOS gives no headroom to a window it is not showing, so a covered or hidden window reads
+      // 1.0 whatever the panel can do. The decision waits until the window is visible again.
+      if let window, !window.occlusionState.contains(.visible) {
+        return true
+      }
       let allowed = live > 1.0
       if !allowed {
         VideoView.suspendedForHeadroom = true
@@ -455,6 +460,27 @@ extension VideoView {
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                            object: nil, queue: .main) { [weak self] _ in
       self?.screenParametersChanged()
+    }
+    NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                           object: nil, queue: .main) { [weak self] notification in
+      guard let self, let window = notification.object as? NSWindow, window === self.window,
+            window.occlusionState.contains(.visible) else { return }
+      self.windowBecameVisible()
+    }
+  }
+
+  /// A window that comes back into view asks for HDR again: while it was covered or opened behind
+  /// another window, macOS reported no headroom for it and the SDR target may have been chosen.
+  private func windowBecameVisible() {
+    guard player.mainWindow.loaded, player.info.state.loaded else { return }
+    if isHDRVideo() && !hdrTargetEngaged() {
+      applyEdrDecision(allowResumeAfterSuspend: true)
+    } else if hdrTargetEngaged() {
+      // Give macOS the same time to grant headroom as after engaging, then decide.
+      VideoView.hdrEngagedAt = Date()
+      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
+        self?.screenParametersChanged()
+      }
     }
   }
 
