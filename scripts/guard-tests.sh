@@ -134,6 +134,18 @@ else
   fail "an identical bundled dylib is not copied again" "before $before, after $after"
 fi
 
+# A fresh worktree links deps instead of owning it, and find does not descend a symlinked starting
+# point, so a count taken with a plain find reads zero on every lane's tree.
+mkdir -p "$scratch/root-d"
+ln -s "$scratch/root-c/deps" "$scratch/root-d/deps"
+products="$scratch/products-d"
+if run_phase bundle-deps "$scratch/root-d" "$products" > "$scratch/symlink.log" 2>&1 &&
+  [[ -f "$products/IINA Metal.app/Contents/Resources/vulkan/icd.d/manifest.json" ]]; then
+  pass "a deps tree reached through a symlink is bundled"
+else
+  fail "a deps tree reached through a symlink is bundled" "$(tail -2 "$scratch/symlink.log")"
+fi
+
 # --- the default plugins ---------------------------------------------------
 
 mkdir -p "$scratch/root-f"

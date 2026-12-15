@@ -209,15 +209,25 @@ else
   if [[ ! -d "$app" ]]; then
     fail "the bundle can be read" "no $app; build one or pass --app"
   else
-    binary="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null)"
+    executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null)"
+    binary="$app/Contents/MacOS/$executable"
     if [[ ! -f "$binary" ]]; then
       fail "the bundle has an executable" "no $binary"
     else
-      loads="$(otool -L "$binary")"
-      if grep -qE '/OpenGL\.framework|/CoreDisplay\.framework' <<<"$loads"; then
-        fail "the app binary links neither OpenGL nor CoreDisplay" "$(grep -E '/OpenGL\.framework|/CoreDisplay\.framework' <<<"$loads")"
+      # A Debug build keeps the code in a companion dylib and a Release build in the executable
+      # itself, so the ban covers every Mach-O the bundle runs, not only the launcher.
+      offenders=""
+      for image in "$app/Contents/MacOS/"*; do
+        [[ -f "$image" ]] || continue
+        file -b "$image" | grep -q 'Mach-O' || continue
+        if otool -L "$image" | grep -qE '/OpenGL\.framework|/CoreDisplay\.framework'; then
+          offenders="$offenders $(basename "$image")"
+        fi
+      done
+      if [[ -z "$offenders" ]]; then
+        pass "no Mach-O image in the bundle links OpenGL or CoreDisplay"
       else
-        pass "the app binary links neither OpenGL nor CoreDisplay"
+        fail "no Mach-O image in the bundle links OpenGL or CoreDisplay" "linked in:$offenders"
       fi
     fi
 
@@ -260,6 +270,37 @@ else
       pass "the bundle carries $packages default plugin packages"
     else
       fail "the bundle carries the default plugin packages" "$packages found, expected at least the upscaler and vr360"
+    fi
+
+    # The first launch unpacks these from the bundle, so a package that is not a readable archive, or
+    # whose Info.json carries no identifier, is a failure that no launch would report as a packaging
+    # fault. Package file names are not part of the contract: upstream names them after the release.
+    broken=""
+    info_dir="$(mktemp -d)"
+    for package in "$app/Contents/Resources/plugins/"*.iinaplgz; do
+      [[ -e "$package" ]] || continue
+      if unzip -p "$package" Info.json > "$info_dir/Info.json" 2>/dev/null; then
+        identifier="$(plutil -extract identifier raw -o - "$info_dir/Info.json" 2>/dev/null)"
+        [[ -n "$identifier" ]] || broken="$broken $(basename "$package")"
+      else
+        broken="$broken $(basename "$package")"
+      fi
+    done
+    rm -rf "$info_dir"
+    if [[ -z "$broken" ]]; then
+      pass "every plugin package is a readable archive whose Info.json carries an identifier"
+    else
+      fail "every plugin package is a readable archive whose Info.json carries an identifier" "broken:$broken"
+    fi
+
+    bundled=""
+    for identifier in io.github.marspater.upscaler io.github.marspater.vr360; do
+      [[ -f "$app/Contents/Resources/plugins/$identifier.iinaplgz" ]] || bundled="$bundled $identifier"
+    done
+    if [[ -z "$bundled" ]]; then
+      pass "the bundle carries the upscaler and the VR plugin"
+    else
+      fail "the bundle carries the upscaler and the VR plugin" "missing:$bundled"
     fi
 
     if codesign --verify --deep --strict "$app" 2>/dev/null; then
