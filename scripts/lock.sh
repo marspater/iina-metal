@@ -1,19 +1,19 @@
 #!/bin/bash
 # Usage: scripts/lock.sh [--prio 1|2|3|4] build|bench|play <command> [args...]
 #
-# build  the bench lock, then the build lock: compiles, and waits for a running
-#        measurement rather than refusing to start.
+# build  the bench lock: compiles, and waits for a running measurement.
 # bench  the bench lock, then the play lock: a timing, drop-count or thermal run.
 # play   the play lock only: a playback that measures nothing.
 #
-# The order is always bench first, then play or build, and is never taken any other
-# way, so no two runs can wait on each other. Every acquisition is bounded and names
-# the holder when it gives up; the command itself is not bounded, so a long rebuild
-# is safe under the timeout.
+# A run waits, holding nothing, until every lock it needs is free at once, so no
+# two runs can wait on each other. The whole wait is bounded by IINA_LOCK_TIMEOUT
+# (seconds, default 900) and names what it waited on when it gives up (exit 75);
+# the command itself is not bounded, so a long rebuild is safe under the timeout.
 #
-# --prio 1 (M1 path, I1-I3), 2 (K), 3 (P), 4 (C, default). A waiter with a higher
-# number yields to a queued marker with a lower one. Waiting runs publish a marker
-# in scratch/locks/queue/<pid> and remove it on exit.
+# --prio 1 (M1 path, I1-I3), 2 (K), 3 (P), 4 (C, default). Every run publishes a
+# marker in scratch/locks/queue/<pid> until it exits. A waiter stands aside for a
+# marker with a lower number that needs a lock it needs too. A marker whose pid
+# is gone is deleted.
 
 set -euo pipefail
 
@@ -44,7 +44,7 @@ kind="$1"
 shift
 
 case "$kind" in
-  build) locks=(bench build) ;;
+  build) locks=(bench) ;;
   bench) locks=(bench play) ;;
   play) locks=(play) ;;
   *) echo "lock.sh: unknown lock '$kind' (expected build, bench or play)" >&2; exit 64 ;;
@@ -77,16 +77,43 @@ blocked() {
   echo "BLOCKED: $name held by pid ${pid:-unknown} ${command}" >&2
 }
 
-yield_to_queued_priority() {
-  local entry other
+# Sets $ahead and returns 0 when a live marker with a lower number needs a lock
+# this run needs. Only build and play share no lock.
+outranked() {
+  local entry pid other other_kind
   for entry in "$queue"/*; do
-    [[ -f "$entry" ]] || continue
-    [[ "$entry" == "$self" ]] && continue
-    read -r other _ < "$entry" || continue
+    [[ -f "$entry" && "$entry" != "$self" ]] || continue
+    pid="${entry##*/}"
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$entry"
+      continue
+    fi
+    read -r other other_kind _ < "$entry" || continue
     [[ "$other" =~ ^[0-9]+$ ]] || continue
     (( other < prio )) || continue
-    echo "YIELD: pid $(basename "$entry") has priority $other" >&2
-    exit 75
+    [[ "$kind $other_kind" == "build play" || "$kind $other_kind" == "play build" ]] && continue
+    ahead="pid $pid ($other_kind, priority $other)"
+    return 0
+  done
+  return 1
+}
+
+# Takes every lock without waiting, or none. Sets $busy to the one that was held.
+try_locks() {
+  local name fd=8
+  held=()
+  for name in "${locks[@]}"; do
+    fd=$(( fd + 1 ))
+    eval "exec $fd>>\"\$dir/\$name.lock\""
+    held+=("$fd")
+    if ! lockf -s -t 0 "$fd"; then
+      busy="$name"
+      for fd in "${held[@]}"; do eval "exec $fd>&-"; done
+      return 1
+    fi
+  done
+  for name in "${locks[@]}"; do
+    printf '%s %s\n' "$$" "$*" > "$dir/$name.lock"
   done
 }
 
@@ -95,28 +122,30 @@ trap 'rm -f "$self"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-yield_to_queued_priority
-
-fd=8
-held=()
-for name in "${locks[@]}"; do
-  fd=$(( fd + 1 ))
-  eval "exec $fd>>\"\$dir/\$name.lock\""
-  if ! lockf -s -t "$timeout" "$fd"; then
-    blocked "$name"
+ahead=""
+busy=""
+told=""
+while :; do
+  if outranked; then
+    why="YIELD: behind $ahead"
+  elif try_locks "$@"; then
+    break
+  else
+    why=""
+  fi
+  if (( SECONDS >= timeout )); then
+    if [[ -n "$why" ]]; then echo "$why" >&2; else blocked "$busy"; fi
     exit 75
   fi
-  printf '%s %s\n' "$$" "$*" > "$dir/$name.lock"
-  held+=("$fd")
+  if [[ -z "$told" ]]; then
+    echo "lock.sh: waiting up to ${timeout}s, ${why:-$busy lock is held}" >&2
+    told=1
+  fi
+  sleep 1
 done
 
 export "$marker_var=$$"
 
 rc=0
 "$@" || rc=$?
-
-for (( i=${#held[@]} - 1; i >= 0; i-- )); do
-  eval "exec ${held[i]}>&-"
-done
-
 exit "$rc"
