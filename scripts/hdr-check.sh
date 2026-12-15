@@ -532,6 +532,8 @@ def main():
                 advancing = previous is None or (frame is not None and previous is not None and frame >= previous)
                 previous = frame
                 out["frames"][level] = bool(alive and advancing)
+                out.setdefault("headroom", {})[level] = subprocess.run(
+                    [helper, "read"], capture_output=True, text=True).stdout.strip()
                 subprocess.run(["screencapture", "-x", "-o", "-l" + str(number), png], capture_output=True)
             subprocess.run([helper, "restore", os.path.join(os.path.dirname(png100), "brightness.saved")],
                            capture_output=True)
@@ -1204,18 +1206,28 @@ func services() -> (GetFn, SetFn)? {
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
     guard let app = apps.first else { print("no running app for \(bundle)"); exit(3) }
     let pid = app.processIdentifier
-    let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                              kCGNullWindowID) as? [[String: Any]]) ?? []
+    // A window can be missing from the on-screen list for the first seconds after launch, or while it
+    // sits on another Space, so look at every window of that process and give it a moment to appear.
     var best: (area: Double, number: Int, width: Int, height: Int)?
-    for entry in windows {
-        guard (entry[kCGWindowOwnerPID as String] as? Int32) == pid,
-              let number = entry[kCGWindowNumber as String] as? Int,
-              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
-              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { continue }
-        let area = width * height
-        if best == nil || area > best!.area {
-            best = (area, number, Int(width), Int(height))
+    for attempt in 0..<20 {
+        for options in [[CGWindowListOption.optionOnScreenOnly, .excludeDesktopElements],
+                        [CGWindowListOption.optionAll, .excludeDesktopElements]] {
+            let windows = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+            for entry in windows {
+                guard (entry[kCGWindowOwnerPID as String] as? Int32) == pid,
+                      let number = entry[kCGWindowNumber as String] as? Int,
+                      let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+                      let width = bounds["Width"] as? Double,
+                      let height = bounds["Height"] as? Double,
+                      width >= 200, height >= 120 else { continue }
+                let area = width * height
+                if best == nil || area > best!.area {
+                    best = (area, number, Int(width), Int(height))
+                }
+            }
         }
+        if best != nil { break }
+        Thread.sleep(forTimeInterval: Double(1 + attempt / 5))
     }
     guard let window = best else { print("pid=\(pid) window=none"); exit(4) }
     print("pid=\(pid) window=\(window.number) size=\(window.width)x\(window.height)")
@@ -1281,8 +1293,11 @@ delta = abs(a - b) / max(a, b, 1) * 100.0
 if delta > 10.0:
     sys.exit("picture changed by %.1f%% between 100%% and 50%% brightness" % delta)
 layer = d.get("layer") or {}
-print("100%% mean %d, 50%% mean %d, difference %.1f%%, layer %s edr=%s, brightness restored to %s"
-      % (a, b, delta, layer.get("colorspace"), layer.get("edr"), d.get("before")))
+headroom = d.get("headroom") or {}
+print("100%% mean %d, 50%% mean %d, difference %.1f%%, layer %s edr=%s, headroom at 100%% %s, at 50%% %s, "
+      "brightness restored to %s"
+      % (a, b, delta, layer.get("colorspace"), layer.get("edr"),
+         headroom.get("1.0", "?"), headroom.get("0.5", "?"), d.get("before")))
 PY
 )
   if [[ $? -eq 0 ]]; then ok "HDR at 100% and at 50% display brightness: $verdict"; else no "brightness sweep: $verdict"; fi
