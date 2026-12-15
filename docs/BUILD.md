@@ -107,6 +107,23 @@ The product is **IINA Metal**, `io.github.marspater.iina-metal` (`Configs/Fork.x
 `arm64` only, deployment target 27.0, signed ad hoc with the hardened runtime
 (`Configs/Fork.xcconfig:6-15`). A copy on another Mac needs `com.apple.quarantine` cleared first.
 
+### A rebuilt bundle and `codesign --verify --deep --strict`
+
+The copy phases run as script phases, after Xcode has signed the product. A clean build therefore
+seals a correct bundle, but an **incremental** rebuild of the same tree can leave a bundle whose seal
+no longer matches what is on disk, and `codesign --verify --deep --strict` then fails on it while the
+same sources build and verify clean from an empty `.build`. That is a signing order artefact, not a
+code defect. When you gate a rebuilt bundle:
+
+```console
+rm -rf .build
+xcodebuild -project iina.xcodeproj -scheme iina -configuration Debug -derivedDataPath .build build
+scripts/verify.sh --build-log build.log
+```
+
+`scripts/verify.sh` takes the same view: point it at a freshly built bundle, or re-run `codesign
+--force --deep --sign -` on an incremental one before gating it.
+
 ## 5. Checking that the right driver loaded
 
 Before looking at anything else, three checks:

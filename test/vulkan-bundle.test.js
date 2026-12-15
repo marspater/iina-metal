@@ -124,8 +124,20 @@ ok(
 function candidateBundles() {
   const candidates = [];
   if (process.env.IINA_APP) candidates.push(process.env.IINA_APP);
-  for (const dir of ["build", "build/Release", "build/Debug", path.join("..", "build")]) {
-    candidates.push(path.join(REPO, dir, "IINA.app"));
+  // The fork builds a product called IINA Metal into .build, so both names and both layouts are
+  // candidates: the upstream one keeps a bundle read from an older tree working.
+  const layouts = [
+    ["build"],
+    ["build", "Release"],
+    ["build", "Debug"],
+    [path.join("..", "build")],
+    [".build", "Build", "Products", "Debug"],
+    [".build", "Build", "Products", "Release"],
+  ];
+  for (const parts of layouts) {
+    for (const name of ["IINA.app", "IINA Metal.app"]) {
+      candidates.push(path.join(REPO, ...parts, name));
+    }
   }
   const derivedData = path.join(process.env.HOME || "", "Library", "Developer", "Xcode", "DerivedData");
   try {
