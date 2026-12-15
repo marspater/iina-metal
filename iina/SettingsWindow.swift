@@ -114,6 +114,7 @@ class SettingsWindow: CommonWindow {
     sidebarBackground.addSubview(searchBox)
     searchBox.translatesAutoresizingMaskIntoConstraints = false
     searchBox.controlSize = .large
+    searchBox.setAccessibilityLabel(NSLocalizedString("settings.search", comment: "search"))
 
     searchBox.target = self
     searchBox.action = #selector(searchBoxAction(_:))

@@ -146,6 +146,7 @@
 "settings.help_link" = "Open help page";
 "settings.choose_folder" = "Choose Folder";
 "settings.more_info" = "More Information";
+"settings.search" = "Search";
 "titlebar.float_on_top" = "Float on Top";
 "sidebar.hide" = "Hide Sidebar";
 
