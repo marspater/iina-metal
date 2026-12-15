@@ -35,7 +35,7 @@ struct InfoDictionary {
     return dateObj
   }
 
-  private var buildKeyPrefix: String {
+  var buildKeyPrefix: String {
     // As recommended by Apple, IINA's custom Info.plist keys start with the bundle identifier.
     bundleIdentifier + ".build"
   }

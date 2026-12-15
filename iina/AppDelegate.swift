@@ -116,18 +116,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   /// - The build date
   /// - The git branch
   /// - The git commit
+  ///
+  /// The keys carry the bundle identifier (`InfoDictionary.buildKeyPrefix`), while the keys themselves are literal in `Info.plist`. When
+  /// the identifier changes they stop matching, every lookup returns `nil`, and the About window reports NIGHTLY for what is a release
+  /// build. Nothing used to be logged in that case, so record the type that will be reported and name the keys that were looked for.
   private func logBuildDetails() {
-    guard let date = InfoDictionary.shared.buildDate,
-          let sdk = InfoDictionary.shared.buildSDK,
-          let xcode = InfoDictionary.shared.buildXcode else { return }
+    let info = InfoDictionary.shared
+    if info.buildConfiguration == nil {
+      let present = info.dictionary.keys.filter { $0.hasSuffix(".build.configuration") }.sorted()
+      Logger.log(
+        "No build information under \(info.buildKeyPrefix): the app reports \(info.buildType). "
+          + "Configuration keys in the bundle: \(present.isEmpty ? "none" : present.joined(separator: ", "))",
+        level: .error)
+    }
+    Logger.log("Build type: \(info.buildType), commit \(info.shortCommitSHA ?? "unknown")")
+    guard let date = info.buildDate,
+          let sdk = info.buildSDK,
+          let xcode = info.buildXcode else { return }
     let toString = DateFormatter()
     toString.dateStyle = .medium
     toString.timeStyle = .medium
     // Always use the en_US locale for dates in the log file.
     toString.locale = Locale(identifier: "en_US")
     Logger.log("Built using Xcode \(xcode) and macOS SDK \(sdk) on \(toString.string(from: date))")
-    guard let branch = InfoDictionary.shared.buildBranch,
-          let commit = InfoDictionary.shared.buildCommit else { return }
+    guard let branch = info.buildBranch,
+          let commit = info.buildCommit else { return }
     Logger.log("From branch \(branch), commit \(commit)")
   }
 
