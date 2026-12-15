@@ -10,3 +10,5 @@
 
 ASSETCATALOG_COMPILER_APPICON_NAME = iina_nightly
 CONFIGURATION = Nightly
+// Nightly is a development build: an app people installed comes from Release or Beta only.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $AVAILABLE_$(SDK_VERSION_MAJOR) DEVELOPMENT_BUILD

@@ -275,15 +275,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     LegacyMigration.shared.migrateLegacyPreferences()
     LegacyMigration.shared.migrateToneMappingTargetPeak()
 
-    // guide window
-    switch InfoDictionary.shared.buildType {
-    case .release, .beta:
-      if FirstRunManager.isFirstRun(for: .init("firstLaunchAfter\(version)")) {
-        guideWindow.show(pages: [.highlights])
-      }
-    default:
-      break
+    // The welcome guide belongs to a build people install, which the build configuration decides:
+    // Configs/Debug.xcconfig and Configs/Nightly.xcconfig define DEVELOPMENT_BUILD, Release and Beta
+    // do not. Choosing it while the app runs would mean reading back what the build already knew.
+    #if !DEVELOPMENT_BUILD
+    if FirstRunManager.isFirstRun(for: .init("firstLaunchAfter\(version)")) {
+      guideWindow.show(pages: [.highlights])
     }
+    #endif
 
     // Hide Window > "Enter Full Screen" menu item, because this is already present in the Video menu
     UserDefaults.standard.set(false, forKey: "NSFullScreenMenuItemEverywhere")
