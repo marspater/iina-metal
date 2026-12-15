@@ -141,4 +141,89 @@ function activeCode(text) {
     .replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
+// ---------------------------------------------------------------------------
+// The user's HDR preference: its gate on the HDR arm, and the observation that feeds it
+// ---------------------------------------------------------------------------
+
+// The preference is cached in `player.info.hdrEnabled` and the decision reads the cache. Two things
+// have to hold, and neither is visible in the target table above:
+//
+//   - the arm that asks mpv for an HDR target is reachable only with HDR on. `requestEdrMode()`
+//     answers nil with the preference off, and an arm entered anyway leaves target-colorspace-hint,
+//     target-trc and target-prim on whatever the previous HDR file engaged;
+//   - the cache follows the key. Only the window controller's observed preferences do that, so a
+//     key missing from `observedPrefKeys` holds the value the last opened file copied into it.
+
+const controller = src.read("iina/PlayerWindowController.swift") || "";
+const sidebar = src.read("iina/SidebarVideoPane.swift") || "";
+const decision = src.functionBody(video, "private func applyEdrDecision(allowResumeAfterSuspend: Bool)") || "";
+
+/** The condition of the branch that runs `call`, from its `if` to the following brace. */
+function gateAround(text, call) {
+  const at = text.indexOf(call);
+  if (at < 0) return "";
+  const start = text.lastIndexOf("if ", at);
+  const end = text.indexOf("{", at);
+  return start < 0 || end < 0 ? "" : text.slice(start, end);
+}
+
+const hdrArmGate = gateAround(decision, "setToneMappingForHDR()");
+
+check(
+  "the HDR arm is gated on the HDR preference",
+  [/player\.info\.hdrEnabled/.test(hdrArmGate), /!\s*player\.info\.hdrEnabled/.test(hdrArmGate)],
+  [true, false],
+  "with the preference off, requestEdrMode() answers nil: entering the arm anyway leaves the target on the previous file's HDR values"
+);
+check(
+  "HDR off takes the SDR arm, the one that resets the target",
+  /setToneMappingForSDR\(\)/.test(decision),
+  true,
+  "the reset of target-colorspace-hint, target-trc and target-prim lives in setToneMappingForSDR()"
+);
+
+// `observedPrefKeys` is a list literal, so it is read from its opening bracket to its closing one
+// rather than by functionBody(), which stops at the first brace. The declaration is annotated with
+// `[Preference.Key]`, so the search starts at the assignment, not at the name.
+const listStart = controller.indexOf("= [", controller.indexOf("observedPrefKeys"));
+const listEnd = listStart < 0 ? -1 : controller.indexOf("]", listStart);
+const prefList = listStart < 0 || listEnd < 0 ? "" : controller.slice(listStart, listEnd);
+const caseStart = controller.indexOf("case PK.enableHdrSupport.rawValue:");
+const handler = caseStart < 0 ? "" : controller.slice(caseStart, caseStart + 400);
+
+check(
+  "the player window observes the HDR preference",
+  /\.enableHdrSupport/.test(prefList),
+  true,
+  "a cached preference that is not observed keeps the value of the last opened file"
+);
+check(
+  "changing the preference updates the value the decision reads",
+  /player\.info\.hdrEnabled\s*=/.test(handler),
+  true,
+  "player.info.hdrEnabled is the cache applyEdrDecision gates on"
+);
+check(
+  "changing the preference re-runs the decision",
+  /refreshEdrMode\(\)/.test(handler),
+  true,
+  "the decision is otherwise only re-run by a file load, a brightness change or a preference in the same group"
+);
+
+// The sidebar switch showed and set the same state from memory alone, so it and the Settings
+// checkbox could disagree. One preference, written by the switch and mirrored by the observation.
+const hdrAction = src.functionBody(sidebar, "@objc private func hdrAction(") || "";
+check(
+  "the sidebar switch writes the preference",
+  [/Preference\.set\([^)]*\.enableHdrSupport/.test(hdrAction), /info\.hdrEnabled\s*=/.test(hdrAction)],
+  [true, false],
+  "writing only the in-memory flag leaves the two controls holding different values"
+);
+check(
+  "the sidebar switch reads the preference back",
+  /Preference\.bool\(for:\s*\.enableHdrSupport\)/.test(sidebar),
+  true,
+  "the switch state has to come from the key the observation runs on, or it shows the cache"
+);
+
 finish("HDR TARGET CHECKS");

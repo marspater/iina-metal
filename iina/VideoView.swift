@@ -302,6 +302,10 @@ extension VideoView {
 
   /// Decide the target colour space from the file and the display's headroom.
   ///
+  /// The user's preference for HDR output is part of the decision: with it off, an HDR file takes the
+  /// SDR path, which returns mpv's target to auto and clears the HDR target a previous file may have
+  /// left behind.
+  ///
   /// - Parameter allowResumeAfterSuspend: whether this trigger may bring HDR back after the live
   ///     headroom took it away. Reloading a file, changing a preference or moving the window all
   ///     pass true; the brightness notifications pass false, so a display that has lost its
@@ -313,18 +317,28 @@ extension VideoView {
     if allowResumeAfterSuspend { suspendedForHeadroom = false }
     NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
                     screen, subsystem: hdrSubsystem)
+    let hdrVideo = isHDRVideo()
     let edrEnabled: Bool?
-    if isHDRVideo(), let screen, headroomAllowsHDR(on: screen, allowResume: allowResumeAfterSuspend) {
+    if hdrVideo, player.info.hdrEnabled, let screen,
+       headroomAllowsHDR(on: screen, allowResume: allowResumeAfterSuspend) {
       edrEnabled = requestEdrMode()
       setToneMappingForHDR()
     } else {
-      if isHDRVideo() {
-        logHDR("HDR video with no headroom left on this display; tone mapping to the SDR target")
+      if hdrVideo {
+        if player.info.hdrEnabled {
+          logHDR("HDR video with no headroom left on this display; tone mapping to the SDR target")
+        } else {
+          logHDR("HDR video with the HDR preference off; tone mapping to the SDR target")
+        }
       }
       edrEnabled = false
       setToneMappingForSDR()
     }
-    let edrAvailable = edrEnabled != false
+    // The sidebar's HDR switch reports whether this file could be shown in HDR here, not whether it
+    // is right now: the switch has to stay reachable to turn HDR back on once it is off, and while
+    // the panel is too bright for it.
+    let edrAvailable = hdrVideo &&
+      (screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1.0) > 1.0
     if player.info.hdrAvailable != edrAvailable {
       player.info.hdrAvailable = edrAvailable
       player.postNotification(.iinaHDRChanged)
@@ -481,7 +495,7 @@ extension VideoView {
   /// another window, macOS reported no headroom for it and the SDR target may have been chosen.
   private func windowBecameVisible() {
     guard player.mainWindow.loaded, player.info.state.loaded else { return }
-    if isHDRVideo() && !hdrTargetEngaged() {
+    if isHDRVideo() && player.info.hdrEnabled && !hdrTargetEngaged() {
       applyEdrDecision(allowResumeAfterSuspend: true)
     } else if hdrTargetEngaged() {
       // Give macOS the same time to grant headroom as after engaging, then decide.
@@ -495,7 +509,8 @@ extension VideoView {
   private func screenParametersChanged() {
     guard !isUninited, player.mainWindow.loaded, player.info.state.loaded,
           let screen = window?.screen else { return }
-    let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
+    let wantsHDR = isHDRVideo() && player.info.hdrEnabled &&
+      headroomAllowsHDR(on: screen, allowResume: false)
     let hasHDR = hdrTargetEngaged()
     let transferStale = wantsHDR && hasHDR &&
       hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)

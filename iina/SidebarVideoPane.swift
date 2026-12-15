@@ -116,11 +116,12 @@ class SidebarVideoPane: SidebarScrollView {
       let available = self.player.info.hdrAvailable
       hdrRow?.isHidden = !available
       if available {
-        hdrSwitch?.state = self.player.info.hdrEnabled ? .on : .off
+        hdrSwitch?.state = Preference.bool(for: .enableHdrSupport) ? .on : .off
       }
     }
     updateHDR()
     player.observe(.iinaHDRChanged) { _ in updateHDR() }
+    prefObserver.add(.enableHdrSupport) { _ in updateHDR() }
 
     let stack = ui.vStack(
       align: .leading,
@@ -141,9 +142,10 @@ class SidebarVideoPane: SidebarScrollView {
     return container
   }
 
+  /// The switch and the Settings checkbox are one preference, so the switch writes it and the
+  /// window controller's observation of the same key runs the decision.
   @objc private func hdrAction(_ sender: NSSwitch) {
-    self.player.info.hdrEnabled = sender.state == .on
-    self.player.refreshEdrMode()
+    Preference.set(sender.state == .on, for: .enableHdrSupport)
   }
 }
 

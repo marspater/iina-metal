@@ -59,6 +59,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   internal lazy var verticalScrollAction: Preference.ScrollAction = Preference.enum(for: .verticalScrollAction)
   
   internal var observedPrefKeys: [Preference.Key] = [
+    .enableHdrSupport,
     .enableToneMapping,
     .enableToneMappingParamOverride,
     .enableToneMappingTargetPeakOverride,
@@ -88,6 +89,11 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     guard let keyPath, let change else { return }
     
     switch keyPath {
+    case PK.enableHdrSupport.rawValue:
+      // The preference is cached in the playback info, so the decision reads it from there: turning
+      // HDR off has to take the SDR path in the same pass, not only for the next file.
+      player.info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
+      player.refreshEdrMode()
     case PK.enableToneMapping.rawValue,
       PK.enableToneMappingParamOverride.rawValue,
       PK.enableToneMappingTargetPeakOverride.rawValue,
