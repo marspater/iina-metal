@@ -1,1 +1,276 @@
 #!/bin/bash
+# Static acceptance gate for the fork.
+#
+# Everything in the plan's acceptance matrix that can be checked without a player: the repo-level
+# suites, the source and linkage bans, and the bundle layout of a built app. The rows that need a
+# window and an mpv IPC socket are scripts/hdr-check.sh; the player rows that need a person are in
+# docs/gate-results.md.
+#
+#   scripts/verify.sh                       gate a built app from .build
+#   scripts/verify.sh --app /path/to.app    gate that bundle
+#   scripts/verify.sh --build-log build.log also check the build's deprecation count
+#   scripts/verify.sh --source-only         skip the bundle checks (no build available)
+#
+# Exit status is 0 only when every check passes.
+
+set -uo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+app=""
+build_log=""
+source_only=false
+deprecation_ceiling="${DEPRECATION_CEILING:-2}"
+
+usage() {
+  cat <<'EOF'
+usage: scripts/verify.sh [options]
+
+  --app <path>        the .app to gate (default: .build/Build/Products/Debug/IINA Metal.app)
+  --build-log <file>  count the deprecation warnings in this xcodebuild log
+  --source-only       skip the checks that need a built bundle
+  -h, --help          this text
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+  --app)
+    app="$2"
+    shift 2
+    ;;
+  --build-log)
+    build_log="$2"
+    shift 2
+    ;;
+  --source-only)
+    source_only=true
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "verify: unknown argument $1" >&2
+    usage >&2
+    exit 2
+    ;;
+  esac
+done
+
+passed=0
+failed=0
+
+pass() {
+  passed=$((passed + 1))
+  printf 'PASS  %s\n' "$1"
+}
+
+fail() {
+  failed=$((failed + 1))
+  printf 'FAIL  %s\n' "$1"
+  [[ -n "${2:-}" ]] && printf '      %s\n' "$2"
+}
+
+note() {
+  printf 'NOTE  %s\n' "$1"
+}
+
+section() {
+  printf '\n== %s\n' "$1"
+}
+
+# ---------------------------------------------------------------------------
+# The source
+# ---------------------------------------------------------------------------
+
+section "source"
+
+banned='OpenGL|CGL|CVDisplayLink|CoreDisplay_'
+hits="$(grep -rnIE "$banned" "$repo_root/iina" 2>/dev/null)"
+if [[ -z "$hits" ]]; then
+  pass "no OpenGL, CGL, CVDisplayLink or CoreDisplay call remains in iina/"
+else
+  fail "no OpenGL, CGL, CVDisplayLink or CoreDisplay call remains in iina/" "$(printf '%s\n' "$hits" | head -5)"
+fi
+
+linked="$(grep -nE 'CoreDisplay\.framework|OpenGL\.framework' "$repo_root/iina.xcodeproj/project.pbxproj" 2>/dev/null)"
+if [[ -z "$linked" ]]; then
+  pass "the project links neither CoreDisplay.framework nor OpenGL.framework"
+else
+  fail "the project links neither CoreDisplay.framework nor OpenGL.framework" "$(printf '%s\n' "$linked" | head -5)"
+fi
+
+for plugin in upscaler vr360; do
+  if [[ -f "$repo_root/bundled-plugins/$plugin/Info.json" ]]; then
+    identifier="$(plutil -extract identifier raw -o - "$repo_root/bundled-plugins/$plugin/Info.json" 2>/dev/null)"
+    if [[ -n "$identifier" ]]; then
+      pass "bundled-plugins/$plugin is a packable plugin ($identifier)"
+    else
+      fail "bundled-plugins/$plugin is a packable plugin" "Info.json carries no identifier"
+    fi
+  else
+    fail "bundled-plugins/$plugin is a packable plugin" "no bundled-plugins/$plugin/Info.json"
+  fi
+done
+
+section "suites"
+
+if (cd "$repo_root" && node test/run.js > /tmp/verify-suites.$$ 2>&1); then
+  pass "node test/run.js"
+else
+  fail "node test/run.js" "$(grep -E '^test/run.js:' /tmp/verify-suites.$$ | tail -1)"
+fi
+tail -1 /tmp/verify-suites.$$ | sed 's/^/      /'
+rm -f /tmp/verify-suites.$$
+
+if [[ -n "$build_log" ]]; then
+  section "build log"
+
+  if [[ ! -f "$build_log" ]]; then
+    fail "the build log can be read" "no $build_log"
+  else
+    deprecations="$(grep -cE 'warning:.*deprecat' "$build_log")"
+    sites="$(grep -oE '[A-Za-z]+\.[a-z]+:[0-9]+:.*warning:.*deprecat' "$build_log" | sed -E 's/:.*//' | sort -u | wc -l | tr -d ' ')"
+    if [[ "$deprecations" -le "$deprecation_ceiling" ]]; then
+      pass "deprecation warnings: $deprecations lines, at or below the ceiling of $deprecation_ceiling"
+    else
+      fail "deprecation warnings: $deprecations lines, above the ceiling of $deprecation_ceiling" "grep -cE 'warning:.*deprecat' $build_log"
+    fi
+    note "$sites source files carry a deprecation warning"
+  fi
+fi
+
+section "scripts"
+
+for script in pack-plugins import-stock-settings hdr-check lock; do
+  if [[ -x "$repo_root/scripts/$script.sh" ]] && bash -n "$repo_root/scripts/$script.sh"; then
+    pass "scripts/$script.sh is executable and parses"
+  else
+    fail "scripts/$script.sh is executable and parses"
+  fi
+done
+
+# The stock-settings import, exercised the way it is meant to be used: its target comes from
+# Configs/Fork.xcconfig, and it refuses a source domain that never ran rather than half-copying one.
+if "$repo_root/scripts/import-stock-settings.sh" --help > /dev/null 2>&1; then
+  pass "import-stock-settings.sh prints its usage"
+else
+  fail "import-stock-settings.sh prints its usage"
+fi
+
+target_bundle_id="$(sed -n 's/^FORK_APP_BUNDLE_ID[[:space:]]*=[[:space:]]*//p' "$repo_root/Configs/Fork.xcconfig")"
+target_bundle_id="${target_bundle_id//[[:space:]]/}"
+plan="$("$repo_root/scripts/import-stock-settings.sh" --dry-run 2>&1)"
+if [[ -n "$target_bundle_id" ]] && grep -q " -> $target_bundle_id" <<<"$plan"; then
+  pass "import-stock-settings.sh imports into $target_bundle_id from Configs/Fork.xcconfig"
+else
+  fail "import-stock-settings.sh imports into $target_bundle_id from Configs/Fork.xcconfig" "$(head -2 <<<"$plan")"
+fi
+
+if output="$("$repo_root/scripts/import-stock-settings.sh" --source io.github.marspater.iina-metal.gate \
+  --dry-run 2>&1)"; then
+  fail "import-stock-settings.sh refuses a source domain that never ran" "it reported success"
+elif grep -q 'nothing to import' <<<"$output"; then
+  pass "import-stock-settings.sh refuses a source domain that never ran"
+else
+  fail "import-stock-settings.sh refuses a source domain that never ran" "$output"
+fi
+
+# pack-plugins.sh into a throwaway directory: every plugin directory carrying an Info.json has to
+# come out as one package, and the shared shader store must stay out of the drop.
+packed_dir="$(mktemp -d)"
+expected_plugins="$(find "$repo_root/bundled-plugins" -mindepth 2 -maxdepth 2 -name Info.json | wc -l | tr -d ' ')"
+if "$repo_root/scripts/pack-plugins.sh" "$packed_dir" > /dev/null 2>&1; then
+  packed_plugins="$(find "$packed_dir" -name '*.iinaplgz' | wc -l | tr -d ' ')"
+  if [[ "$packed_plugins" -eq "$expected_plugins" && "$packed_plugins" -ge 2 ]]; then
+    pass "pack-plugins.sh packs $packed_plugins plugins, one per plugin directory"
+  else
+    fail "pack-plugins.sh packs $packed_plugins plugins, one per plugin directory" "$expected_plugins plugin directories"
+  fi
+else
+  fail "pack-plugins.sh runs" "$("$repo_root/scripts/pack-plugins.sh" "$packed_dir" 2>&1 | tail -2)"
+fi
+rm -rf "$packed_dir"
+
+# ---------------------------------------------------------------------------
+# The bundle
+# ---------------------------------------------------------------------------
+
+if [[ "$source_only" == true ]]; then
+  note "the bundle checks did not run (--source-only)"
+else
+  section "bundle"
+
+  if [[ -z "$app" ]]; then
+    app="$repo_root/.build/Build/Products/Debug/IINA Metal.app"
+  fi
+
+  if [[ ! -d "$app" ]]; then
+    fail "the bundle can be read" "no $app; build one or pass --app"
+  else
+    binary="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null)"
+    if [[ ! -f "$binary" ]]; then
+      fail "the bundle has an executable" "no $binary"
+    else
+      loads="$(otool -L "$binary")"
+      if grep -qE '/OpenGL\.framework|/CoreDisplay\.framework' <<<"$loads"; then
+        fail "the app binary links neither OpenGL nor CoreDisplay" "$(grep -E '/OpenGL\.framework|/CoreDisplay\.framework' <<<"$loads")"
+      else
+        pass "the app binary links neither OpenGL nor CoreDisplay"
+      fi
+    fi
+
+    for dylib in "$app/Contents/Frameworks/"*.dylib; do
+      [[ -e "$dylib" ]] || continue
+      if otool -L "$dylib" | grep -qE '/OpenGL\.framework|/CoreDisplay\.framework'; then
+        fail "no bundled dylib links OpenGL or CoreDisplay" "$(basename "$dylib")"
+      fi
+    done
+    pass "no bundled dylib links OpenGL or CoreDisplay"
+
+    manifest="$app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
+    if [[ -f "$manifest" ]]; then
+      pass "the bundle carries the Vulkan ICD manifest"
+      library_path="$(plutil -extract ICD.library_path raw -o - "$manifest" 2>/dev/null)"
+      driver="$app/Contents/Resources/vulkan/icd.d/$library_path"
+      if [[ -n "$library_path" && -f "$driver" ]]; then
+        pass "the manifest's library_path resolves inside the bundle ($library_path)"
+      else
+        fail "the manifest's library_path resolves inside the bundle" "library_path=${library_path:-unset}"
+      fi
+    else
+      fail "the bundle carries the Vulkan ICD manifest" "no Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
+    fi
+
+    for dylib in libvulkan.1.dylib libvulkan_kosmickrisp.dylib; do
+      if [[ -f "$app/Contents/Frameworks/$dylib" ]]; then
+        pass "the bundle carries $dylib"
+      else
+        fail "the bundle carries $dylib" "no Contents/Frameworks/$dylib"
+      fi
+    done
+
+    packages=0
+    for package in "$app/Contents/Resources/plugins/"*.iinaplgz; do
+      [[ -e "$package" ]] || continue
+      packages=$((packages + 1))
+    done
+    if [[ "$packages" -ge 2 ]]; then
+      pass "the bundle carries $packages default plugin packages"
+    else
+      fail "the bundle carries the default plugin packages" "$packages found, expected at least the upscaler and vr360"
+    fi
+
+    if codesign --verify --deep --strict "$app" 2>/dev/null; then
+      pass "codesign --verify --deep --strict"
+    else
+      fail "codesign --verify --deep --strict" "$(codesign --verify --deep --strict "$app" 2>&1 | head -2)"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+
+printf '\nverify: %d passed, %d failed\n' "$passed" "$failed"
+[[ "$failed" -eq 0 ]]

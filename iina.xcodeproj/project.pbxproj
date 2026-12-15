@@ -130,7 +130,6 @@
 		5190397230A66E71006E03E8 /* libwebpmux.3.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 5190390830A66E44006E03E8 /* libwebpmux.3.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190397330A66E71006E03E8 /* libzimg.2.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 5190390930A66E44006E03E8 /* libzimg.2.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190397430A66E71006E03E8 /* libzstd.1.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 5190390A30A66E44006E03E8 /* libzstd.1.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		5196819A29EC963F00B05D55 /* CoreDisplay.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5196819929EC963F00B05D55 /* CoreDisplay.framework */; };
 		519872FF26879B9B00F84BCC /* AccessibilityPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519872FE26879B9B00F84BCC /* AccessibilityPreferences.swift */; };
 		519CCABD2BFFAEF10079DCAF /* HardwareDecodeCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519CCABC2BFFAEF10079DCAF /* HardwareDecodeCapabilities.swift */; };
 		51AC1CAB2A9FBF3700DF7079 /* OpenSubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AC1CAA2A9FBF3700DF7079 /* OpenSubClient.swift */; };
@@ -772,7 +771,6 @@
 		5190390830A66E44006E03E8 /* libwebpmux.3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libwebpmux.3.dylib; path = deps/lib/libwebpmux.3.dylib; sourceTree = "<group>"; };
 		5190390930A66E44006E03E8 /* libzimg.2.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libzimg.2.dylib; path = deps/lib/libzimg.2.dylib; sourceTree = "<group>"; };
 		5190390A30A66E44006E03E8 /* libzstd.1.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libzstd.1.dylib; path = deps/lib/libzstd.1.dylib; sourceTree = "<group>"; };
-		5196819929EC963F00B05D55 /* CoreDisplay.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreDisplay.framework; path = /System/Library/Frameworks/CoreDisplay.framework; sourceTree = "<group>"; };
 		519872FE26879B9B00F84BCC /* AccessibilityPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPreferences.swift; sourceTree = "<group>"; };
 		519CCABC2BFFAEF10079DCAF /* HardwareDecodeCapabilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareDecodeCapabilities.swift; sourceTree = "<group>"; };
 		51A0F0F629FA2C8E000130CF /* Beta.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Beta.xcconfig; sourceTree = "<group>"; };
@@ -1260,7 +1258,6 @@
 				5190393D30A66E44006E03E8 /* libbs2b.0.dylib in Frameworks */,
 				5190393E30A66E44006E03E8 /* libdav1d.7.dylib in Frameworks */,
 				8451E6D92604AEFC009A15D7 /* Just in Frameworks */,
-				5196819A29EC963F00B05D55 /* CoreDisplay.framework in Frameworks */,
 				B4E446E825CB53920069F06E /* PromiseKit in Frameworks */,
 				B4E446F725CB54EF0069F06E /* Mustache in Frameworks */,
 			);
@@ -1423,7 +1420,6 @@
 				5190390A30A66E44006E03E8 /* libzstd.1.dylib */,
 				845E2F491E76CFC2002C6588 /* libz.tbd */,
 				49542974216C34950058F680 /* Cocoa.framework */,
-				5196819929EC963F00B05D55 /* CoreDisplay.framework */,
 				8403CEA62007CBD300645516 /* MediaPlayer.framework */,
 				496B19911E2968530035AF10 /* PIP.framework */,
 			);
@@ -2209,7 +2205,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "#!/bin/bash\n\nset -x\n\nSOURCE_DIR=\"${SRCROOT}/deps/plugins/\"\nDEST_DIR=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/plugins\"\n\nif [ -d \"$SOURCE_DIR\" ]; then\n  mkdir -p \"$DEST_DIR\"\n  find \"$SOURCE_DIR\" -name \"*.iinaplgz\" -type f -exec cp {} \"$DEST_DIR/\" \\;\n  echo \"Copied default plugins\"\nelse\n  echo \"Default plugins not found\"\nfi\n";
+			shellScript = "set -euo pipefail\n\nSOURCE_DIR=\"${SRCROOT}/deps/plugins/\"\nDEST_DIR=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/plugins\"\n\nif [ -d \"$SOURCE_DIR\" ]; then\n  mkdir -p \"$DEST_DIR\"\n  find \"$SOURCE_DIR\" -name \"*.iinaplgz\" -type f -exec cp {} \"$DEST_DIR/\" \\;\n  echo \"Copied default plugins\"\nelse\n  echo \"error: ${SOURCE_DIR} is missing, so this bundle would ship with no default plugins. Run scripts/pack-plugins.sh, then build the deps drop that carries them.\" >&2\n  exit 1\nfi\n\npackage_count=$(find \"$SOURCE_DIR\" -name \"*.iinaplgz\" -type f | wc -l | tr -d ' ')\nif [ \"$package_count\" -eq 0 ]; then\n  echo \"error: ${SOURCE_DIR} holds no plugin package (*.iinaplgz, packed by scripts/pack-plugins.sh).\" >&2\n  exit 1\nfi";
 		};
 		A5E71A002F1E4C0000A1B2C3 /* Bundle Metal Deps */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -2230,7 +2226,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n\ndeps=\"${SRCROOT}/deps\"\nframeworks=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nresources=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n\nif [[ -d \"${deps}/vulkan\" ]]; then\n  mkdir -p \"${resources}\"\n  rm -rf \"${resources}/vulkan\"\n  ditto \"${deps}/vulkan\" \"${resources}/vulkan\"\n  echo \"Bundled the Vulkan ICD manifests from ${deps}/vulkan\"\nfi\n\nif [[ -d \"${deps}/lib\" ]]; then\n  mkdir -p \"${frameworks}\"\n  for library in \"${deps}/lib/\"*.dylib; do\n    [[ -e \"${library}\" ]] || continue\n    name=\"$(basename \"${library}\")\"\n    [[ -e \"${frameworks}/${name}\" ]] && continue\n    cp -L \"${library}\" \"${frameworks}/${name}\"\n    codesign --force --sign - \"${frameworks}/${name}\"\n    echo \"Bundled ${name}\"\n  done\nfi\n";
+			shellScript = "set -euo pipefail\n\ndeps=\"${SRCROOT}/deps\"\nframeworks=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nresources=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n\nif [[ -d \"${deps}/vulkan\" ]]; then\n  mkdir -p \"${resources}\"\n  rm -rf \"${resources}/vulkan\"\n  ditto \"${deps}/vulkan\" \"${resources}/vulkan\"\n  echo \"Bundled the Vulkan ICD manifests from ${deps}/vulkan\"\nelse\n  echo \"error: ${deps}/vulkan is missing, so this bundle would carry no Vulkan ICD manifest and the app would fall back to a driver outside itself. Build the deps drop and link it as deps/vulkan.\" >&2\n  exit 1\nfi\n\nmanifest_count=$(find \"${deps}/vulkan\" -name '*.json' -type f 2>/dev/null | wc -l | tr -d ' ')\nif [[ \"${manifest_count}\" -eq 0 ]]; then\n  echo \"error: ${deps}/vulkan carries no ICD manifest (*.json), so the bundled driver could not be selected.\" >&2\n  exit 1\nfi\n\nif [[ -d \"${deps}/lib\" ]]; then\n  mkdir -p \"${frameworks}\"\n  for library in \"${deps}/lib/\"*.dylib; do\n    [[ -e \"${library}\" ]] || continue\n    name=\"$(basename \"${library}\")\"\n    if [[ -e \"${frameworks}/${name}\" ]] && cmp -s \"${library}\" \"${frameworks}/${name}\"; then\n      continue\n    fi\n    cp -L \"${library}\" \"${frameworks}/${name}\"\n    codesign --force --sign - \"${frameworks}/${name}\"\n    echo \"Bundled ${name}\"\n  done\nfi";
 		};
 		A5E71A002F1E4C0000A1B2C4 /* Pack Plugins */ = {
 			isa = PBXShellScriptBuildPhase;
