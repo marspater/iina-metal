@@ -294,11 +294,7 @@ class MenuController: NSObject, NSMenuDelegate {
     pictureInPicture.action = #selector(MainWindowController.menuTogglePIP(_:))
     alwaysOnTop.action = #selector(MainWindowController.menuAlwaysOnTop(_:))
     lockAspectRatio.action = #selector(MainWindowController.menuLockAspectRatio(_:))
-    if #available(macOS 13, *) {
-      liveText.action = #selector(MainWindowController.menuToggleLiveText(_:))
-    } else {
-      liveText.isHidden = true
-    }
+    liveText.action = #selector(MainWindowController.menuToggleLiveText(_:))
 
     // -- aspect
     var aspectList = AppData.aspects
