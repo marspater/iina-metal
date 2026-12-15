@@ -220,7 +220,6 @@ fileprivate class PluginListView: SettingsAccessory.Base {
     }
   }
 
-  static var currentPlugin: JavascriptPlugin?
   static var pluginHasUpdate: [String: Bool] = [:]
   static var isCheckingForUpdates: Bool = false
 
@@ -404,20 +403,16 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
     }
 
     @objc func actionsBtnAction(_ sender: NSButton) {
-      PluginListView.currentPlugin = plugin
-
       let actionMenu = NSMenu()
       actionMenu.addItem(withTitle: ui.localized(.text_Uninstall), image: ["trash"],
                          action: #selector(uninstallAction),
-                         target: plugin.isExternal ? nil : listView)
+                         target: plugin.isExternal ? nil : listView, obj: plugin)
       actionMenu.addItem(withTitle: ui.localized(.text_ShowInFinder), image: ["folder"],
-                         action: #selector(showPluginInFinderAction), target: listView)
+                         action: #selector(showPluginInFinderAction), target: listView, obj: plugin)
       NSMenu.popUpContextMenu(actionMenu, with: NSApp.currentEvent!, for: sender)
     }
 
     @objc func aboutBtnAction(_ sender: NSButton) {
-      PluginListView.currentPlugin = plugin
-
       let sheetWindow = PluginDetailsWindow(plugin: plugin, window: window!)
       window!.beginSheet(sheetWindow)
     }
@@ -506,8 +501,8 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 }
 
 extension PluginListView {
-  @objc func uninstallAction() {
-    guard let currentPlugin = PluginListView.currentPlugin else { return }
+  @objc func uninstallAction(_ sender: NSMenuItem) {
+    guard let currentPlugin = sender.representedObject as? JavascriptPlugin else { return }
     Utility.quickAskPanel("plugin_uninstall", titleArgs: [currentPlugin.name], sheetWindow: view.window!) { response in
       if response == .alertFirstButtonReturn {
         currentPlugin.enabled = false
@@ -517,8 +512,8 @@ extension PluginListView {
     }
   }
 
-  @objc func showPluginInFinderAction(_ sender: Any) {
-    guard let currentPlugin = PluginListView.currentPlugin else { return }
+  @objc func showPluginInFinderAction(_ sender: NSMenuItem) {
+    guard let currentPlugin = sender.representedObject as? JavascriptPlugin else { return }
     NSWorkspace.shared.activateFileViewerSelecting([currentPlugin.root])
   }
 }
