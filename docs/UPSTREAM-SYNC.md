@@ -110,6 +110,8 @@ this order:
    quoted option name; bare `wid` matches `width`), `VK_DRIVER_FILES`, `IINA_VK_DRIVER_FILES`,
    `layer-state:`, `target-colorspace-hint`, `headroomAllowsHDR`, `displayPeakLuminance`,
    `suspendedForHeadroom`. At `813a12eb` the counts are 2, 5, 2, 3, 2, 1, 6, 3, 2, 5.
+   The stability fixes add `handleGate`, `hooksInProgress` and `isOnRemoteVolume`; record their counts
+   before the rebase, because they grow with every caller.
 2. **Removed lines.** `git diff <tag>..HEAD -- iina/` and read the `-` lines. The fork's fixes are
    additive, so a removed line that upstream did not also remove is a resolution decision someone
    made — and it should be a decision you can name.
