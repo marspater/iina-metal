@@ -12,54 +12,22 @@ import Metal
 /// Metal layer for `VideoView`.
 ///
 /// mpv's video output draws into this `CAMetalLayer`: it takes a swapchain from the layer's `MTLDevice`
-/// and presents into the drawables the system hands it. The app draws nothing and paces nothing, so
-/// what is left here is the geometry the video output has to be told about and the extended dynamic
-/// range flag the drawable needs.
+/// and presents into the drawables the system hands it. The app draws nothing and paces nothing, and
+/// the video output observes the layer's geometry itself, so what is left here is the surface format,
+/// the extended dynamic range flag the drawable needs, and snapshots.
 class ViewLayer: CAMetalLayer {
 
   private weak var videoView: VideoView!
-
-  /// Receives the layer's geometry whenever it changes, as the video's bounds in points and its scale.
-  ///
-  /// The video output thread never reads layer geometry. The mpv context installs a closure here and
-  /// receives one value per change on the main thread, which it hands to the video output thread
-  /// together with a wakeup that raises the resize event. This is also what resizes the picture while
-  /// playback is paused.
-  var geometryObserver: ((CGRect, CGFloat) -> Void)?
 
   private let subsystem: Logger.Subsystem
 
   /// Indicates whether the view is being rendered as part of a live resizing operation.
   ///
-  /// While a live resize is in progress the geometry is not handed over and the last frame is
-  /// stretched to fill the layer, so an interactive resize does not reconfigure the swapchain for
-  /// every intermediate window size. The size the resize settles on is handed over once, when the
-  /// resize ends.
+  /// While a live resize is in progress the last frame is stretched to fill the layer rather than
+  /// redrawn at every intermediate window size.
   @Atomic var inLiveResize: Bool = false {
     didSet {
       contentsGravity = inLiveResize ? .resize : .resizeAspectFill
-      if !inLiveResize {
-        update(force: true)
-      }
-    }
-  }
-
-  /// Bounds of the video in points, observed on the main thread.
-  override var bounds: CGRect {
-    didSet {
-      // See `inLiveResize`: intermediate sizes during a live resize are not handed over.
-      if !inLiveResize {
-        update()
-      }
-    }
-  }
-
-  /// HiDPI scale of the video, observed on the main thread.
-  override var contentsScale: CGFloat {
-    didSet {
-      if !inLiveResize {
-        update()
-      }
     }
   }
 
@@ -71,8 +39,9 @@ class ViewLayer: CAMetalLayer {
                                      ["square.2.layers.3d.bottom.filled"])
     super.init()
     device = MTLCreateSystemDefaultDevice()
-    // A floating point surface format is what lets the video output request extended range content.
-    pixelFormat = .rgba16Float
+    // The format the video output negotiates for both standard and extended range content, so the
+    // layer and the swapchain agree from the start. The video output sets it again on every resize.
+    pixelFormat = .bgr10a2Unorm
     autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
     backgroundColor = NSColor.black.cgColor
     // When resized but the video output has not drawn a new frame, the old content's aspect ratio
@@ -108,23 +77,14 @@ class ViewLayer: CAMetalLayer {
     fatalError("init(coder:) has not been implemented")
   }
 
-  /// Hand the layer's geometry to the video output.
+  /// Ask for the current frame to be presented again.
   ///
-  /// - Parameter force: Kept for callers that asked for a redraw. The video output paces its own
-  ///   frames, so the geometry is handed over either way.
-  func update(force: Bool = false) {
-    guard Thread.isMainThread else {
-      DispatchQueue.main.async { [self] in update(force: force) }
-      return
-    }
-    guard let geometryObserver, let videoView else { return }
-    // The view has no size until it is laid out, and a zero size is not a resize.
-    guard bounds.width > 0, bounds.height > 0, contentsScale > 0 else { return }
-    videoView.$isUninited.withReadLock() { isUninited in
-      guard !isUninited else { return }
-      geometryObserver(bounds, contentsScale)
-    }
-  }
+  /// Nothing to do: the video output owns the drawables and observes the layer's geometry itself, so
+  /// a resize, a backing scale change or a forced redraw reaches it without the app's help. Kept so
+  /// the callers that ask for a redraw keep compiling.
+  ///
+  /// - Parameter force: Retained for those callers.
+  func update(force: Bool = false) {}
 
   // MARK: - Snapshot
 

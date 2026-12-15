@@ -647,6 +647,9 @@ class MPVController: NSObject {
     // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
     chkErr(mpv_initialize(mpv))
 
+    // Initializing the core applies the user's configuration over the options above.
+    reassertVideoOutputOptions()
+
     // The option watch-later-options is not available until after the mpv instance is initialized.
     // Useful to log the value of this option as users often ask about what the Watch Later feature
     // remembers.
@@ -665,12 +668,33 @@ class MPVController: NSObject {
     chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
   }
 
+  /// Correct a video output the user's configuration changed.
+  ///
+  /// The video output options are set before the core is initialized and are read back once here,
+  /// because a `vo`, `gpu-api` or `gpu-context` in the user's configuration is applied over them
+  /// during initialization and would leave the app with nothing to draw into. A differing value is
+  /// set back to what the app requires and named in one warning with the value it replaced.
+  private func reassertVideoOutputOptions() {
+    let required = [
+      (MPVOption.Video.vo, "gpu-next"),
+      (MPVOption.GPURendererOptions.gpuApi, "vulkan"),
+      (MPVOption.GPURendererOptions.gpuContext, "maclayer")
+    ]
+    for (option, value) in required {
+      let current = getString(option)
+      guard current != value else { continue }
+      log("Option \(option) was set to \(current ?? "nothing") by the user's configuration, " +
+          "setting it back to \(value)", level: .warning)
+      chkErr(setOptionString(option, value))
+    }
+  }
+
   /// Attach mpv's video output to the `VideoView` layer.
   ///
   /// The layer is passed as `wid`: an unretained pointer to the `ViewLayer`, which the app keeps alive
-  /// until `mpvUninitRendering` returns. The video output reads the layer's size and scale through the
-  /// closure `ViewLayer` offers and tags its colour space and extended dynamic range flag itself, so
-  /// nothing beyond the pointer is handed over here.
+  /// until `mpvUninitRendering` returns. The video output observes the layer's size and scale itself
+  /// and tags its colour space and extended dynamic range flag, so nothing beyond the pointer is
+  /// handed over here.
   func mpvInitRendering() {
     guard mpv != nil else {
       fatalError("mpvInitRendering() should be called after mpv handle being initialized!")
