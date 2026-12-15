@@ -1,4 +1,12 @@
-# IINA Metal
+<p align="center">
+<img height="256" src="docs/icon.png" alt="IINA Metal icon">
+</p>
+
+<h1 align="center">IINA METAL</h1>
+
+<p align="center">IINA Metal is the <b>modern</b> video player for macOS.</p>
+
+---
 
 This is my fork of [IINA](https://github.com/iina/iina), the macOS video player. I replaced its
 OpenGL video output with a Metal-only one: mpv renders through Vulkan on
