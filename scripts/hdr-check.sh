@@ -564,7 +564,9 @@ def main():
 main()
 PY
 
-play_lock="$root/scratch/locks/play.lock"
+# Under the bench lock no other player may run, so an exclusive run can point this at its own file
+# and skip the crew-wide queue.
+play_lock="${HDR_CHECK_PLAY_LOCK:-$root/scratch/locks/play.lock}"
 mkdir -p "$(dirname "$play_lock")"
 touch "$play_lock"
 
