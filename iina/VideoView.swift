@@ -366,6 +366,12 @@ extension VideoView {
     // converting them to PQ on the way to the layer changes the curve the display is calibrated for.
     // PQ files go out as PQ.
     let transfer = mpv.getString(MPVProperty.videoParamsGamma) == "hlg" ? "hlg" : "pq"
+    if !hdrTargetEngaged() {
+      VideoView.hdrEngagedAt = Date()
+      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
+        self?.screenParametersChanged()
+      }
+    }
     logHDR("Asking mpv for a BT.2020 \(transfer.uppercased()) target")
     mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, true)
     mpv.setString(MPVOption.GPURendererOptions.targetPrim, "bt.2020")
@@ -384,6 +390,13 @@ extension VideoView {
     let live = screen.maximumExtendedDynamicRangeColorComponentValue
     let engaged = hdrTargetEngaged()
     if engaged {
+      // macOS grants live headroom only once an extended range layer is on screen, so a reading of
+      // 1.0 taken right after the HDR target was engaged says nothing yet. A re-check is scheduled
+      // for the end of that delay.
+      if live <= 1.0, let since = VideoView.hdrEngagedAt,
+         Date().timeIntervalSince(since) < VideoView.headroomGrantDelay {
+        return true
+      }
       let allowed = live > 1.0
       if !allowed {
         VideoView.suspendedForHeadroom = true
@@ -411,6 +424,11 @@ extension VideoView {
 
   /// Live headroom that brings HDR back after it dropped out at 1.0.
   private static let headroomResumeThreshold: Double = 1.05
+
+  /// When the HDR target was last engaged, and how long macOS gets to grant headroom after that
+  /// before a live reading of 1.0 counts as no headroom.
+  private static var hdrEngagedAt: Date?
+  private static let headroomGrantDelay: TimeInterval = 1.5
 
   /// Whether the live headroom took HDR away, so the next explicit trigger knows to try again.
   private static var suspendedForHeadroom = false
