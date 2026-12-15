@@ -194,7 +194,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       .size(height: 48)
 
     let prevBtn = NSButton(image: .nextl, target: self, action: #selector(prevBtnAction))
+    prevBtn.setAccessibilityLabel(NSLocalizedString("mini_player.prev", comment: "prev"))
     let nextBtn = NSButton(image: .nextr, target: self, action: #selector(nextBtnAction))
+    nextBtn.setAccessibilityLabel(NSLocalizedString("mini_player.next", comment: "next"))
 
     self.togglePlaylistButton = NSButton(image: .sf("list.bullet.rectangle")!, target: self, action: #selector(togglePlaylist))
     self.toggleAlbumArtButton = NSButton(image: .sf("photo")!, target: self, action: #selector(toggleVideoView))
@@ -360,7 +362,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
 
     // tool tips
     togglePlaylistButton.toolTip = Preference.ToolBarButton.playlist.localizedDescription()
+    togglePlaylistButton.setAccessibilityLabel(Preference.ToolBarButton.playlist.localizedDescription())
     toggleAlbumArtButton.toolTip = NSLocalizedString("mini_player.album_art", comment: "album_art")
+    toggleAlbumArtButton.setAccessibilityLabel(NSLocalizedString("mini_player.album_art", comment: "album_art"))
     muteButton.toolTip = NSLocalizedString("mini_player.volume", comment: "volume")
 
     if Preference.bool(for: .alwaysFloatOnTop) {
