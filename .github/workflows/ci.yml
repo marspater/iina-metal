@@ -1,47 +1,132 @@
 name: CI
 
-permissions:
-  contents: read
+# What this workflow proves, and what it does not.
+#
+# The app draws through mpv's Vulkan renderer on KosmicKrisp, and links the libmpv and FFmpeg that
+# the dependency repo builds: three build phases stop the build when that drop is missing rather
+# than produce a bundle without a driver (docs/BUILD.md §2-4). No stock runner can build it or
+# download it, so the two jobs here are split by that fact and each one says which state it is in.
+#
+#   static  scripts/verify.sh --source-only: the source, suite and script rows of the fork's
+#           acceptance gate. Needs no drop, no bundle and no window, so it runs on every push.
+#   build   the Xcode build and the gate's bundle rows. Skipped, by name and by condition, unless
+#           a drop is published in the IINA_METAL_DEPS_URL repository variable (docs/CI.md).
+#
+# The rows that need a window, an mpv IPC socket and a person (docs/gate-results.md) are not here,
+# and a green run is not a substitute for them.
 
 on:
   push:
-      branches: [develop]
+    # metal is the fork's default branch and the one releases come from. develop is upstream's
+    # and is kept only so an upstream-shaped branch can never go unvalidated.
+    branches: [metal, develop]
   pull_request:
-      branches: [develop]
+    branches: [metal, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - xcode: "27"
-            deployment_target: ""
-    runs-on:  xcode-27
+  static:
+    name: static gate
+    # No Xcode in this job, so it does not take an Xcode image.
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install dependencies
-        run: ./other/download_libs.sh $DOWNLOAD_LIBS_ARGS
+      - name: Fork static gate
+        run: scripts/verify.sh --source-only
+
+      - name: What this job did not cover
+        if: always()
+        run: |
+          {
+            echo "### Static gate"
+            echo
+            echo "Ran \`scripts/verify.sh --source-only\`: the OpenGL, CGL, CVDisplayLink and"
+            echo "CoreDisplay bans, the bundled plugin directories, the repo's node suites, and the"
+            echo "script rows. Nothing read a built app."
+            echo
+            echo "Not covered here, and not replaced by this result:"
+            echo
+            echo "- the bundle rows (linkage, Metal dependency libraries, the Vulkan ICD manifest,"
+            echo "  the plugin packages, \`codesign --verify --deep --strict\`)"
+            echo "- the deprecation ceiling, which is measured from an \`xcodebuild\` log"
+            echo "- every row that needs a window, an mpv IPC socket and a person: docs/gate-results.md"
+            echo
+            echo "All of it needs the dependency drop. See the \`build\` job and docs/CI.md."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: build and bundle gate (needs the dependency drop)
+    needs: static
+    # Off unless a drop is published. The dependency repo builds Mesa with KosmicKrisp, mpv,
+    # libplacebo and the FFmpeg family, which is hours of work and not something a runner does.
+    if: vars.IINA_METAL_DEPS_URL != ''
+    # One configuration only: the fork is arm64 only with deployment target 27.0
+    # (Configs/Fork.xcconfig), so neither an architecture matrix nor a deployment matrix can pass.
+    # xcode-27 is GitHub's hosted macOS 27 image (arm64, Xcode 27), not a self-hosted label; a
+    # macOS 26 image cannot build a 27.0 deployment target.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unpack the dependency drop
         env:
-          DOWNLOAD_LIBS_ARGS: ${{ github.event_name == 'pull_request' && '--skip-plugins' || '' }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPS_URL: ${{ vars.IINA_METAL_DEPS_URL }}
+          DEPS_SHA256: ${{ vars.IINA_METAL_DEPS_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPS_SHA256:-}" ]]; then
+            echo "::warning::IINA_METAL_DEPS_SHA256 is unset, so this drop is not checked against a hash"
+          fi
+          curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/drop" "$DEPS_URL"
+          if [[ -n "${DEPS_SHA256:-}" ]]; then
+            printf '%s  %s\n' "$DEPS_SHA256" "$RUNNER_TEMP/drop" | shasum -a 256 -c -
+          fi
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          # bsdtar reads a zip as well as a tar, so the archive format is the publisher's choice.
+          tar -xf "$RUNNER_TEMP/drop" -C "$RUNNER_TEMP/unpacked"
+          drop="$RUNNER_TEMP/unpacked/drop"
+          if [[ ! -d "$drop" ]]; then
+            echo "::error::the archive has no drop/ directory at its root"
+            exit 1
+          fi
+          # lib/ is what the app links, vulkan/ is the ICD manifest and driver that Bundle Metal
+          # Deps copies into the bundle; a build without either fails there rather than here, with
+          # a message about a missing directory instead of a missing drop.
+          for part in lib vulkan; do
+            if [[ ! -d "$drop/$part" ]]; then
+              echo "::error::the drop has no $part/ directory"
+              exit 1
+            fi
+          done
+          mkdir -p deps
+          cp -R "$drop/lib" deps/lib
+          cp -R "$drop/vulkan" deps/vulkan
 
       - name: Build
-        run: xcodebuild -project iina.xcodeproj ONLY_ACTIVE_ARCH=NO -scheme iina -derivedDataPath . -configuration Nightly ${{ matrix.deployment_target }}
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
-
-      - name: Create DMG
         run: |
-          dmg_dir="$(mktemp -d)"
-          trap 'rm -rf "$dmg_dir"' EXIT
-          ditto Build/Products/Nightly/IINA.app "$dmg_dir/IINA.app"
-          ln -s /Applications "$dmg_dir/Applications"
-          hdiutil create -volname "IINA Nightly" -srcfolder "$dmg_dir" -ov -format UDZO IINA.dmg
+          set -o pipefail
+          xcodebuild -project iina.xcodeproj -scheme iina -configuration Debug \
+            -derivedDataPath .build build 2>&1 | tee build.log
 
-      - name: Save artifacts
+      - name: Bundle gate
+        run: |
+          scripts/verify.sh \
+            --app ".build/Build/Products/Debug/IINA Metal.app" \
+            --build-log build.log
+
+      - name: Keep the build log
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: IINA
-          path: IINA.dmg
-          archive: false
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
