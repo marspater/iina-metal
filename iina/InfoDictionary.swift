@@ -16,6 +16,9 @@ struct InfoDictionary {
 
   static let shared = InfoDictionary()
 
+  /// What this app calls itself. Not `IINA`: this is a fork, and both can be installed.
+  var appName: String { (dictionary["CFBundleDisplayName"] ?? dictionary["CFBundleName"]) as? String ?? "IINA" }
+
   var buildBranch: String? { dictionary["\(buildKeyPrefix).branch"] as? String }
   var buildConfiguration: String? { dictionary["\(buildKeyPrefix).configuration"] as? String }
   var buildCommit: String? { dictionary["\(buildKeyPrefix).commit"] as? String }

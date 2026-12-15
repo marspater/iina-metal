@@ -128,9 +128,7 @@ class InitialWindowController: NSWindowController {
     let appIcon = ui.image(iconImage, size: 68)
     appIcon.translatesAutoresizingMaskIntoConstraints = false
 
-    let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-      ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "IINA"
-    let iinaLabel = NSTextField(labelWithString: appName)
+    let iinaLabel = NSTextField(labelWithString: InfoDictionary.shared.appName)
     iinaLabel.font = .systemFont(ofSize: 20, weight: .bold)
     let versionLabel = NSTextField(labelWithString: "")
     versionLabel.translatesAutoresizingMaskIntoConstraints = false

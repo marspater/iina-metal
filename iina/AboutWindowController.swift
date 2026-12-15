@@ -25,7 +25,7 @@ fileprivate let ui = UIHelper(scope: "about")
 class AboutWindowController: NSWindowController {
   private let windowBackgroundBox = NSBox()
   private let iconImageView = NSImageView()
-  private let iinaLabel = NSTextField(labelWithString: "IINA")
+  private let iinaLabel = NSTextField(labelWithString: InfoDictionary.shared.appName)
   private let versionLabel = NSTextField(labelWithString: "")
   private let mpvVersionLabel = NSTextField(labelWithString: "")
   private let ffmpegVersionLabel = NSTextField(labelWithString: "")
@@ -64,7 +64,8 @@ class AboutWindowController: NSWindowController {
     let (version, build) = InfoDictionary.shared.version
     versionLabel.stringValue = ui.localized("version_build", version, build)
 
-    mpvVersionLabel.stringValue = MPVOptionDefaults.shared.mpvVersion
+    // mpv adds this when it is built from a source archive instead of a git checkout.
+    mpvVersionLabel.stringValue = MPVOptionDefaults.shared.mpvVersion.replacingOccurrences(of: "-UNKNOWN", with: "")
     ffmpegVersionLabel.stringValue = "FFmpeg \(String(cString: av_version_info()))"
 
     // Use a localized date for the build date.
