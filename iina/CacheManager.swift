@@ -12,10 +12,6 @@ class CacheManager {
 
   static let shared = CacheManager()
 
-  /// `ThumbnailCache` sets this after a write. Nothing reads it: the folder is listed on every call, because files
-  /// are also deleted without going through this class.
-  @Atomic var needsRefresh = true
-
   /// Held while the folder is measured or cleaned. That can take a while, so do not call this class on main.
   private let lock = Lock()
 

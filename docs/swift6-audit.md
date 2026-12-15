@@ -9,6 +9,15 @@ Commit `a47cf3a7`, Xcode 27.0 (27A266a), Swift 6.4, deployment target macOS 26.0
 - Swift snippets were compiled in Swift 6 against stand-in types, not applied to the app. The P2-1 edits are the exception: they were built in the real targets. `/* … */` marks a shape, not complete code. The Objective-C snippets were not compiled. The P1-6 change was run against a copy of the plugin and its test suite.
 - Several snippets assume their class is already `@MainActor` (PR 6). Where the fix must land earlier, the Swift 5 form is given.
 
+**Status:** Path A of section 4 is done. The findings below describe the code at `a47cf3a7`, before the fixes. Where the code differs from a snippet, the code is right:
+- **P0-2** is `MPVHandleGate` in `MPVController.swift`. The main thread still owns the pointer.
+- **P0-11** was reproduced in the running app. Changing the video layer's scale crashed the old build and not the fixed one.
+- **P1-6** plans differently from the snippet, which could use the previous file's size.
+- **Not in the findings:** when mpv quit by itself, a queued on-screen message read a property through a null handle and crashed the app. Every accessor in `MPVController` now checks for that.
+- **Thread Sanitizer:** no reports from the app over four runs with fast file switching, plugin hooks, `exec`, a web socket server and quitting through mpv. The About window, media keys, display sleep and plugin updates were not covered.
+
+Still open: P0-8, P1-2 to P1-4 except the online subtitle delay, P1-11, P1-14, and the P2 items that Path A leaves out.
+
 ## 1. Executive Health Check
 
 **Verdict:** the three leaf targets are three small edits away from Swift 6. The app is not close, and its compiler errors are the smaller problem: 11 crash, race or deadlock findings are live or armed, and the compiler explains almost none of them. Setting `SWIFT_VERSION = 6` before fixing them turns silent races into crashes.
