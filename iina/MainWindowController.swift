@@ -601,16 +601,6 @@ class MainWindowController: PlayerWindowController {
 
     // add notification observers
 
-    addObserver(to: .default, forName: NSView.frameDidChangeNotification, object: videoView) { [unowned self] _ in
-      if case .animating(_, _, _) = fsState {
-        forceDraw("window resized during animated enter or exit full screen")
-      } else if !videoView.videoLayer.inLiveResize {
-        forceDraw("window resized")
-      } else if Preference.unlockWindowAspectRatio && videoView.isIdle {
-        forceDraw("window resized with aspect ratio unlocked and paused")
-      }
-    }
-
     addObserver(to: .default, forName: NSApplication.didChangeScreenParametersNotification) { [unowned self] _ in
       // This observer handles a situation that the user connected a new screen or removed a screen
       let screens = NSScreen.screens
@@ -693,10 +683,6 @@ class MainWindowController: PlayerWindowController {
     // As there have been issues in this area, log details about the screen selection process.
     NSScreen.logAll(subsystem: subsystem)
     NSScreen.log("Window is on screen", window.screen, details: false, subsystem: subsystem)
-
-    // If a video is not actively playing then the initial drawing of the view needs to be forced.
-    // The forceDraw method will check to see if drawing is actually needed.
-    forceDraw("window loaded")
   }
 
   func setWindowToolbar() {
@@ -1345,7 +1331,6 @@ class MainWindowController: PlayerWindowController {
 
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
-    forceDraw("entered full screen mode")
 
     if Preference.bool(for: .blackOutMonitor) {
       blackOutOtherMonitors()
@@ -1412,7 +1397,6 @@ class MainWindowController: PlayerWindowController {
 
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
-    forceDraw("failed to enter full screen mode")
 
     if player.info.state.active {
       updateWindowParametersForMPV()
@@ -1514,7 +1498,6 @@ class MainWindowController: PlayerWindowController {
 
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
-    forceDraw("exited full screen mode")
 
     if Preference.bool(for: .pauseWhenLeavingFullScreen) && player.info.state == .playing {
       player.pause()
@@ -1565,7 +1548,6 @@ class MainWindowController: PlayerWindowController {
 
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
-    forceDraw("failed to exit full screen mode")
 
     if player.info.state.active {
       updateWindowParametersForMPV()
@@ -2912,12 +2894,6 @@ extension MainWindowController: PIPViewControllerDelegate {
 
     addVideoViewToWindow()
     oscFloatingView.updatePosition()
-
-    // Similarly, we need to run a redraw here as well. We check to make sure we are paused, because
-    // this causes a janky animation in either case but as it's not necessary while the video is
-    // playing and significantly more noticeable, we only redraw if we are paused. The forceDraw
-    // method checks to make sure drawing is required.
-    forceDraw("exiting PiP")
 
     updateTimer()
 

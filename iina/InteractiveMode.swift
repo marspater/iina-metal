@@ -107,7 +107,6 @@ class InteractiveModeController: NSObject {
     mainWindow.videoView.shadow = shadow
     mainWindow.videoView.needsLayout = true
     mainWindow.videoView.layoutSubtreeIfNeeded()
-    mainWindow.forceDraw("interactive cropping")
 
     mainWindow.videoViewContainer.addSubview(controlBar)
     controlBar.padding(.bottom(20)).center(.x)

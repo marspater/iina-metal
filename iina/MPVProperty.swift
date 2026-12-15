@@ -298,6 +298,10 @@ struct MPVProperty {
   static let videoDecParams = "video-dec-params"
   /** video-out-params */
   static let videoOutParams = "video-out-params"
+  /** video-out-params/primaries */
+  static let videoOutParamsPrimaries = "video-out-params/primaries"
+  /** video-out-params/gamma */
+  static let videoOutParamsGamma = "video-out-params/gamma"
   /** video-target-params */
   static let videoTargetParams = "video-target-params"
   /** video-frame-info */

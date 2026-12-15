@@ -405,7 +405,6 @@ fileprivate class CropView: HorizontalScrollViewWithIndicator {
       // run asynchronically to wait for potential videoview resize
       Task { @MainActor in
         mainWindow.player.removeCropFilter()
-        mainWindow.forceDraw("reset crop filter")
         mainWindow.sidebars.hideAllSideBars {
           mainWindow.interactiveMode.enter(mode: .crop, selectWholeVideoByDefault: true)
         }
