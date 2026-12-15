@@ -20,6 +20,11 @@ import JavaScriptCore
 // event.on("iina.window-resized")
 // event.on("iina.pip.changed")
 
+extension EventController.Name {
+  /// Sent to a plugin before it is disabled, reloaded or updated, while it can still use the API.
+  static let pluginWillUnload = Self("iina.plugin-will-unload")
+}
+
 class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
   private var addedListeners: [(String, EventController.Name)] = []
 
@@ -46,6 +51,13 @@ class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
   @objc func off(_ event: String,_ id: String) {
     if !player!.events.removeListener(id, for: .init(event)) {
       log("Event listener not found for id \(id)", level: .warning)
+    }
+  }
+
+  /// Calls only this plugin's listeners: `player.events` is shared by all plugins of the player.
+  func emitWillUnload() {
+    for (id, name) in addedListeners where name == .pluginWillUnload {
+      player?.events.listeners[name]?[id]?.call(withArguments: [])
     }
   }
 

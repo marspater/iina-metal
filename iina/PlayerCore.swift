@@ -359,16 +359,27 @@ class PlayerCore: NSObject {
 
   static func reloadPluginForAll(_ plugin: JavascriptPlugin, forced: Bool = false) {
     playerCores.forEach { $0.reloadPlugin(plugin, forced: forced) }
+    // Players created by a plugin are not in `playerCores`. Without `enablePlugins` such a player holds only its
+    // owner's instance, and it is closed when the owner is unloaded.
+    for player in JavascriptAPIGlobalController.playerCores where player.loadsAllPlugins {
+      let isCurrent = player.plugins.contains { $0.plugin === plugin }
+      player.reloadPlugin(plugin, forced: forced && !isCurrent)
+    }
     AppDelegate.shared.menuController?.updatePluginMenu()
   }
 
+  private var loadsAllPlugins = false
+
   func clearPlugins() {
+    let instances = plugins
     pluginMap.removeAll()
     plugins.removeAll()
+    instances.forEach { $0.unload() }
   }
 
   func loadPlugins() {
-    pluginMap.removeAll()
+    loadsAllPlugins = true
+    clearPlugins()
     plugins = JavascriptPlugin.plugins.compactMap { plugin in
       guard plugin.enabled else { return nil }
       let instance = JavascriptPluginInstance(player: self, plugin: plugin)
@@ -379,16 +390,14 @@ class PlayerCore: NSObject {
 
   func reloadPlugin(_ plugin: JavascriptPlugin, forced: Bool = false) {
     let id = plugin.identifier
-    if let _ = pluginMap[id] {
-      if plugin.enabled {
-        // no need to reload, unless forced
-        guard forced else { return }
-        pluginMap[id] = JavascriptPluginInstance(player: self, plugin: plugin)
-      } else {
-        pluginMap.removeValue(forKey: id)
-      }
-    } else {
-      guard plugin.enabled else { return }
+    if let instance = pluginMap[id] {
+      // no need to reload, unless forced
+      guard forced || !plugin.enabled else { return }
+      pluginMap.removeValue(forKey: id)
+      plugins.removeAll { $0 === instance }
+      instance.unload()
+    }
+    if plugin.enabled {
       pluginMap[id] = JavascriptPluginInstance(player: self, plugin: plugin)
     }
 

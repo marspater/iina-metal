@@ -60,4 +60,21 @@ for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneW
 ok("canNavigate allows the plugin's files, blank pages and listed sites, and nothing else",
   /func canNavigate[^]*?case "about": return true\s*case "file": return isInsideFolder\(url, root: plugin\.root\)\s*case "http", "https": return canAccess\(url: url\)\s*default: return false/.test(instance));
 
+// Unload
+const core = read("PlayerCore.swift");
+const plugin = read("JavascriptPlugin.swift");
+const event = read("JavascriptAPIEvent.swift");
+const global = read("JavascriptAPIGlobal.swift");
+ok("unload runs once and tells the plugin before it tears down",
+  /func unload\(\) \{\s*guard !isUnloaded else \{ return \}\s*isUnloaded = true[^]*?emitWillUnload\(\)[^]*?tearDown\(\)\s*\}/.test(instance));
+ok("the unload event reaches only the plugin's own listeners", /for \(id, name\) in addedListeners where name == \.pluginWillUnload/.test(event));
+ok("a reload unloads the old instance before it creates the new one",
+  /func reloadPlugin\(_[^]*?instance\.unload\(\)[^]*?JavascriptPluginInstance\(player: self, plugin: plugin\)/.test(core) &&
+  /unloadGlobalInstance\(\)\s*globalInstance = \.init/.test(plugin));
+ok("clearing, removing and recreating plugins unload them",
+  /func clearPlugins\(\)[^]*?forEach \{ \$0\.unload\(\) \}/.test(core) && /func remove\(\) -> Int\? \{\s*unloadGlobalInstance\(\)/.test(plugin) &&
+  /func recreateAllPlugins\(\) \{\s*plugins\.forEach \{ \$0\.unloadGlobalInstance\(\) \}/.test(plugin));
+ok("players created by a plugin reload too, and drop their plugins before they shut down",
+  /for player in JavascriptAPIGlobalController\.playerCores where player\.loadsAllPlugins/.test(core) && /\$0\.clearPlugins\(\)\s*\$0\.mainWindow\.close\(\)\s*\$0\.shutdown\(\)/.test(global));
+
 finish("PLUGIN HOST CHECKS");
