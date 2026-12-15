@@ -1109,4 +1109,4 @@
 "settings.$PluginUpToDate" = "All plugins are up to date.";
 "settings.$ErrorCheckingUpdates" = "Error checking for updates.";
 "settings.$UpdateAvailable" = "Plugin updates available: %@";
-"settings.$CheckForUpdates" = "Checking for updates…";
+"settings.$CheckingForUpdates" = "Checking for updates…";

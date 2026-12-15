@@ -189,7 +189,7 @@ fileprivate class PluginUpdateView: SettingsContainer {
       }
       checkUpdateButton.isHidden = false
     case .refreshing:
-      checkUpdateLabel.stringValue = ui.localized("$CheckForUpdates")
+      checkUpdateLabel.stringValue = ui.localized("$CheckingForUpdates")
       checkUpdateButton.isHidden = true
     }
   }
