@@ -11,7 +11,8 @@ fileprivate let ui = UIHelper.shared
 
 extension SidebarViewController.TabType {
   static let pluginPlaceholder = SidebarViewController.TabType(
-    0, NSLocalizedString("sidebar.plugins", comment: ""), .puzzlepieceExtensionFill)
+    0, "plugins", .puzzlepieceExtensionFill,
+    displayName: NSLocalizedString("sidebar.plugins", comment: ""))
 }
 
 class PluginViewController: SidebarViewController {
@@ -26,7 +27,8 @@ class PluginViewController: SidebarViewController {
 
   override var allTabs: [TabType] {
     [.pluginPlaceholder] + allTabs_.enumerated().map { (i, tuple) in
-      TabType(i + 1, tuple.id, .puzzlepieceExtensionFill)
+      TabType(i + 1, tuple.id, .puzzlepieceExtensionFill,
+              displayName: tuple.name.isEmpty ? tuple.id : tuple.name)
     }
   }
   override var defaultTab: TabType { .pluginPlaceholder }
@@ -103,7 +105,7 @@ class PluginViewController: SidebarViewController {
 
   override func updateTabActiveStatus() {
     let name = if currentTab.tag == 0 {
-      TabType.pluginPlaceholder.name
+      TabType.pluginPlaceholder.localizedName
     } else {
       allTabs_[currentTab.tag - 1].name
     }

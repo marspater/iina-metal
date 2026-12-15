@@ -305,7 +305,7 @@ class SidebarViewController: NSViewController {
     for tab in allTabs {
       // don't show label if isLeading
       let isSelected = tab.tag == currentTag && !isLeading
-      let label = NSLocalizedString("sidebar.\(tab.name)", comment: tab.name)
+      let label = tab.localizedName
       tabButtonsSegmentControl.setLabel(isSelected ? label : "", forSegment: tab.tag)
     }
     tabButtonsSegmentControl.selectedSegment = currentTag
@@ -330,7 +330,7 @@ class SidebarViewController: NSViewController {
       // The segment label is blanked unless the tab is selected, so the accessible name has to come
       // from the image: AppKit reads an image-only segment's name from the image's description.
       guard let image = configured.copy() as? NSImage else { continue }
-      image.accessibilityDescription = NSLocalizedString("sidebar.(tab.name)", comment: tab.name)
+      image.accessibilityDescription = tab.localizedName
       tabButtonsSegmentControl.setImage(image, forSegment: tab.tag)
     }
 
@@ -385,11 +385,21 @@ extension SidebarViewController {
     var tag: Int
     var name: String
     var image: NSImage
+    /// The tab's own name when `name` is not a localization key. Plugin tabs carry the name the
+    /// plugin gives its sidebar tab; built-in tabs leave this nil and localize `name`.
+    var displayName: String?
 
-    init(_ value: Int, _ name: String, _ image: NSImage) {
+    init(_ value: Int, _ name: String, _ image: NSImage, displayName: String? = nil) {
       self.tag = value
       self.name = name
       self.image = image
+      self.displayName = displayName
+    }
+
+    /// The text the tab shows and announces.
+    var localizedName: String {
+      if let displayName { return displayName }
+      return NSLocalizedString("sidebar.\(name)", comment: name)
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
