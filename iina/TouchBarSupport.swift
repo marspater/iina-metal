@@ -82,7 +82,10 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
 
     case .playPause:
       let item = NSCustomTouchBarItem(identifier: identifier)
-      item.view = NSButton(image: NSImage(named: NSImage.touchBarPauseTemplateName)!, target: self, action: #selector(self.touchBarPlayBtnAction(_:)))
+      let playPauseButton = NSButton(image: NSImage(named: NSImage.touchBarPauseTemplateName)!,
+                                     target: self, action: #selector(self.touchBarPlayBtnAction(_:)))
+      playPauseButton.setAccessibilityLabel(NSLocalizedString("touchbar.play_pause", comment: "Play / Pause"))
+      item.view = playPauseButton
       item.customizationLabel = NSLocalizedString("touchbar.play_pause", comment: "Play / Pause")
       self.touchBarPlayPauseBtn = item.view as? NSButton
       return item
@@ -149,12 +152,18 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
 
     case .exitFullScr:
       let item = NSCustomTouchBarItem(identifier: identifier)
-      item.view = NSButton(image: NSImage(named: NSImage.touchBarExitFullScreenTemplateName)!, target: self, action: #selector(self.touchBarExitFullScrAction(_:)))
+      let exitFullScreenButton = NSButton(image: NSImage(named: NSImage.touchBarExitFullScreenTemplateName)!,
+                                          target: self, action: #selector(self.touchBarExitFullScrAction(_:)))
+      exitFullScreenButton.setAccessibilityLabel(NSLocalizedString("touchbar.exit_full_screen",
+                                                                   comment: "Exit Full Screen"))
+      item.view = exitFullScreenButton
       return item
 
     case .togglePIP:
       let item = NSCustomTouchBarItem(identifier: identifier)
-      item.view = NSButton(image: .sf("pip.enter")!, target: self, action: #selector(self.touchBarTogglePIP(_:)))
+      let pipButton = NSButton(image: .sf("pip.enter")!, target: self, action: #selector(self.touchBarTogglePIP(_:)))
+      pipButton.setAccessibilityLabel(NSLocalizedString("touchbar.toggle_pip", comment: "Toggle PIP"))
+      item.view = pipButton
       item.customizationLabel = NSLocalizedString("touchbar.toggle_pip", comment: "Toggle PIP")
       return item
 
@@ -210,6 +219,7 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
     let item = NSCustomTouchBarItem(identifier: identifier)
     let button = NSButton(image: NSImage(named: imageName)!, target: self, action: action)
     button.tag = tag
+    button.setAccessibilityLabel(customLabel)
     item.view = button
     item.customizationLabel = customLabel
     return item

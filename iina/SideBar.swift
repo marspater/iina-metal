@@ -18,6 +18,7 @@ class SideBarContainer: TranslucentView {
 
     super.init(liquidGlassCornerRadius: 12, vevCornerRadius: 0, padding: (0, 0))
 
+    setAccessibilityRole(.group)
     LayoutValue.panelCornerRadius.use { [weak self] value in
       self?.setCornerRadius(liquidGlass: value, vev: 0)
     }

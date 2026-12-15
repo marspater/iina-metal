@@ -673,6 +673,9 @@ fileprivate class EqualizerView: NSView {
       resetButton.bezelStyle = .smallSquare
       resetButton.isBordered = false
       resetButton.tag = c.tag
+      resetButton.setAccessibilityLabel(
+        String(format: NSLocalizedString("sidebar.reset_label", comment: "reset"),
+               ui.localized("sidebar.\(c.labelKey)")))
 
       stack.addArrangedSubview(ui.hStack(
         spacing: 8,
