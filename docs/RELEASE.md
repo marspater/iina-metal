@@ -50,14 +50,17 @@ CODE_SIGN_ENTITLEMENTS = iina/IINA.entitlements
 
 `-` is an **ad-hoc** signature: a hash of the code with no certificate and no team behind it. It
 is enough for the machine that built the app to run it, and it is not enough for anyone else's
-Gatekeeper, which is the subject of the last section. The hardened runtime is on, and the
-entitlements that end up in the signed app are
+Gatekeeper, which is the subject of the last section. The hardened runtime is on.
+`Configs/Release.xcconfig` turns off the base entitlements Xcode otherwise injects, so the signed
+app carries exactly the two the app needs:
 
 ```
 com.apple.security.cs.allow-unsigned-executable-memory   (JavaScript plugins JIT)
 com.apple.security.cs.disable-library-validation         (the bundled dylibs in Frameworks)
-com.apple.security.get-task-allow                        (should not be in a release, see §6)
 ```
+
+`com.apple.security.get-task-allow` is deliberately absent: with it, any process running as the
+same user could attach a debugger to a release build. §6 records how that was proven.
 
 ## 4. Verifying the bundle
 
@@ -109,18 +112,44 @@ copied whole. Copies keep their code signature only if copied with `ditto` or `c
 editing anything inside the bundle; any later change inside `Contents` invalidates the seal and
 `codesign --verify` will say so.
 
-## 6. Known gaps in the release build
+## 6. Fixed, and what is left
 
-- **`get-task-allow` is present.** Xcode injects it (`CODE_SIGN_INJECT_BASE_ENTITLEMENTS`) even
-  for an ad-hoc Release signature, so the shipped app can be attached to by a debugger. The fix
-  is one line — `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` in `Configs/Release.xcconfig` — and it
-  needs a rebuild to prove.
-- **No notarisation**, below.
-- **`Contents/MacOS/youtube-dl` is a universal binary**, 37 MB, x86_64 and arm64, in an app that
-  is otherwise arm64 only. It comes from the dependency drop, not from this repository.
-- **`/System/Library/PrivateFrameworks/PIP.framework`** is linked for Picture-in-Picture, as it
-  is upstream. A private framework is a distribution risk (not a local-build one): App Review
-  rejects it, and a future macOS may move it.
+**Fixed: `get-task-allow` in a release signature.** Xcode injects that entitlement
+(`CODE_SIGN_INJECT_BASE_ENTITLEMENTS`, on by default) even when signing ad-hoc, which left a
+release build attachable by any process running as the same user. `Configs/Release.xcconfig` now
+sets `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO`. Proven from the signature rather than from the
+setting, on the same bundle rebuilt with the setting in place:
+
+```
+$ codesign -d --entitlements :- "…/IINA Metal.app"      # before
+<dict><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+<key>com.apple.security.cs.disable-library-validation</key><true/>
+<key>com.apple.security.get-task-allow</key><true/></dict>
+
+$ codesign -d --entitlements :- "…/IINA Metal.app"      # after
+<dict><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+<key>com.apple.security.cs.disable-library-validation</key><true/></dict>
+
+$ codesign --verify --deep --strict --verbose=2 "…/IINA Metal.app"
+…: valid on disk
+…: satisfies its Designated Requirement                  (exit 0)
+```
+
+The seal still holds, and `Signature=adhoc`, `flags=0x10002(adhoc,runtime)` and
+`Runtime Version=27.0.0` are unchanged, so the hardened runtime is still on.
+
+Two things that are not defects, recorded so nobody hunts for them as app bugs:
+
+- **`Contents/MacOS/youtube-dl` is an x86_64+arm64 universal binary**, about 37 MB, in an app that
+  is otherwise arm64 only. It arrives with the dependency drop (`deps/executable/`) and is copied
+  into the bundle by the build; this repository does not build it, and its fat architecture is not
+  a regression to fix here. It is the only non-arm64 Mach-O in the bundle.
+- **`/System/Library/PrivateFrameworks/PIP.framework`** is linked for Picture-in-Picture, exactly
+  as upstream IINA links it. That is upstream's design and a distribution constraint rather than
+  a build defect: App Review would reject a private framework, and a future macOS may move it.
+  Nothing in this fork should "fix" it locally.
+
+**Left: no notarisation**, below.
 
 ## 7. What notarisation would add, and why this fork does not do it
 
