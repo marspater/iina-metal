@@ -184,11 +184,14 @@ How each column was made, because the columns must be comparable:
 - The VideoToolbox column comes from the specialised lane's tool at 1.5x, 1920x801, the same frame
   (frame 7440 at t=310 s, frame 14400 at t=600 s). Apple's scaler offers only 1.5x, 2x and 4x and
   refuses sources wider than 1280 px, so 1.5x is the only factor that compares with these.
-- The QuickTime column is **not in the sheet**. QuickTime 10.5 shows its "media isn't compatible"
-  alert for these files (the profile 5 clip's 6-channel E-AC-3 audio), and while that sheet is up its
-  window stays 700x270 with no video, so a capture is a flat grey frame. Dismissing it needs one
-  Continue click that has to come from a person; three automated attempts failed and one was killed
-  before it could report. Recorded as blocked, not as a result.
+- The QuickTime column is **not in the sheet, by decision**: the checkpoint is the scaler pick, and
+  HDR reference appearance is settled on the panel at the second checkpoint. It is not there because
+  QuickTime is uncapturable. QuickTime is capturable on this machine — Lane K captured it from the
+  same app on the generated HDR pattern — and my grey frames were the wrong window: a 700x270 or
+  1280x135 window is QuickTime's chrome, not a video window. The correct target is its 1710x962
+  movie window, and the extra wrinkle is that these two files raise QuickTime's "media isn't
+  compatible" alert (the profile 5 clip carries 6-channel E-AC-3), which holds the window in its
+  loading state until someone presses Continue once.
 
 ### Pending
 
