@@ -67,21 +67,24 @@ const before = (file, func, call) => {
   return guard >= 0 && guard < body.indexOf(call);
 };
 ok("every way to open a file waits for its volume in the background", [
-  ["iina/PlayerCore.swift", "openURL(_ url", "openURLs("],
+  ["iina/PlayerCore.swift", "openURLsWhenReady(", "openURLs("],
   ["iina/PlayerCore.swift", "openURLString(", "URL(fileURLWithPath"],
   ["iina/AppDelegate.swift", "applicationDidFinishLaunching(", "URL(fileURLWithPath"],
   ["iina/AppDelegate.swift", "handleOpenFile()", "URL(fileURLWithPath"],
   ["iina/AppDelegate.swift", "openFile(_ sender", "noteNewRecentDocumentURL"],
-  ["iina/HistoryWindowController.swift", "playAction(", "openURLs("],
   ["iina/HistoryWindowController.swift", "playInNewWindowAction(", "openURLs("],
   ["iina/SidebarPlaylistPane.swift", "contextMenuPlayInNewWindow(", "openURLs("],
   ["iina/SidebarPlaylistPane.swift", "pasteFromPasteboard(", "getPlayableFiles("],
   ["iina/SidebarPlaylistPane.swift", "addFileAction(", "getPlayableFiles("],
   ["iina/Utility.swift", "revealInFinder(", "activateFileViewerSelecting("],
-].every((entry) => before(...entry)));
+].every((entry) => before(...entry)) &&
+  [["iina/PlayerCore.swift", "openURL(_ url"], ["iina/HistoryWindowController.swift", "playAction("]].every(([file, func]) => {
+    const body = src.functionBody(src.read(file) || "", "func " + func) || "";
+    return body.includes("openURLsWhenReady(") && !body.includes("openURLs(");
+  }));
 ok("a network address is not checked as a local path",
   /whenVolumesRespond\(to: urls\.filter\(\\\.isFileURL\)/.test(src.read("iina/Utility.swift") || "") &&
-  /whenVolumesRespond\(to: \[url\]\)/.test(src.read("iina/PlayerCore.swift") || ""));
+  /whenVolumesRespond\(to: urls,/.test(src.functionBody(src.read("iina/PlayerCore.swift") || "", "func openURLsWhenReady(") || ""));
 ok("the title of a remote file does not make AppKit read it",
   /isRemoteFile \{[\s\S]*?representedURL = nil/.test(src.functionBody(src.read("iina/MainWindowController.swift") || "", "override func updateTitle()") || "") &&
   /isRemoteFile \? url\.lastPathComponent/.test(src.functionBody(src.read("iina/Titlebar.swift") || "", "func updateTitle()") || ""));
