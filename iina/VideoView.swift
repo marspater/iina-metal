@@ -365,7 +365,7 @@ extension VideoView {
     // A HLG file keeps its own transfer: the system decoders hand HLG frames to the compositor, so
     // converting them to PQ on the way to the layer changes the curve the display is calibrated for.
     // PQ files go out as PQ.
-    let transfer = mpv.getString(MPVProperty.videoParamsGamma) == "hlg" ? "hlg" : "pq"
+    let transfer = hdrTransfer()
     if !hdrTargetEngaged() {
       VideoView.hdrEngagedAt = Date()
       DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
@@ -416,6 +416,16 @@ extension VideoView {
     return false
   }
 
+  /// The HDR transfer the frames reaching the renderer carry.
+  ///
+  /// It is read after the filter chain, because `video-params` is the chain's input: a filter that
+  /// changes the transfer, such as stripping Dolby Vision from a profile 8.4 file to leave its HLG
+  /// base layer, shows only in `video-out-params`, which is set once the renderer is configured.
+  private func hdrTransfer() -> String {
+    let gamma = player.mpv.getString("video-out-params/gamma") ?? player.mpv.getString(MPVProperty.videoParamsGamma)
+    return gamma == "hlg" ? "hlg" : "pq"
+  }
+
   /// Whether mpv is rendering to an HDR transfer rather than the SDR one.
   private func hdrTargetEngaged() -> Bool {
     let target = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
@@ -453,7 +463,9 @@ extension VideoView {
           let screen = window?.screen else { return }
     let wantsHDR = isHDRVideo() && headroomAllowsHDR(on: screen, allowResume: false)
     let hasHDR = hdrTargetEngaged()
-    if wantsHDR != hasHDR {
+    let transferStale = wantsHDR && hasHDR &&
+      hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
+    if wantsHDR != hasHDR || transferStale {
       applyEdrDecision(allowResumeAfterSuspend: false)
     }
   }
