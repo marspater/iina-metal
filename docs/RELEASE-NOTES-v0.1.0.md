@@ -1,6 +1,6 @@
 # IINA Metal v0.1.0
 
-**15 December 2026** · app `marspater/iina-metal` at `b13c6368` · dependency build
+**15 December 2026** · app `marspater/iina-metal` at `2a52af52` · dependency build
 `marspater/iina-metal-deps` at `2a31757` · IINA 1.5.3, bundle version 185 · ad-hoc signed, arm64,
 macOS 27.
 
@@ -50,6 +50,7 @@ Each row names where the evidence is, so a reader can check it rather than trust
 | HLG keeps its transfer | an HLG file reaches an HLG layer rather than being converted to PQ | row 24, in the same batch |
 | A fresh install installs the bundled plugins | with the app's Application Support folder and preferences removed, one launch installs all five packages into `plugins/` as `io.github.marspater.{upscaler,vr360}.iinaplugin`, `io.iina.{opensub,user-script,ytdl}.iinaplugin`, records all five as installed and sets all five `PluginEnabled.*` | milestone M4, 15 December; the M4 procedure is in the hand-off note |
 | The install step | an existing installation is moved to a dated backup, the new copy is verified before it takes the real name, a broken seal and a running copy are both refused, and a second run changes nothing | `scripts/install-release.sh`, rehearsed into a throwaway destination |
+| A refused mpv command leaves the plugins honest | a shader removal mpv refuses is no longer appended a second time, values captured before a reload are read again instead of reused, and a non-finite number arriving in an overlay message is clamped before it reaches the shader | the plugins' own test suite (`bundled-plugins/*/test`, run by `scripts/verify.sh`) |
 
 ## What is not proven
 
@@ -85,6 +86,14 @@ that was hidden; each is a check that has not been completed.
   release notes' own `docs/RELEASE.md` §10 lists what to check afterwards, but the launch-from-
   `/Applications`-after-a-restart check is a person's to do.
 - **Lenient VR support** — see the waiver below.
+- **Two of the plugin fixes have no test.** The VR session used to report a successful detach while
+  still attached, and it remembered parameters the player had refused; both were rewritten against a
+  live session and neither has a unit test. The plugin's own test notes say so, and they are listed
+  here for the same reason.
+- **The full-screen animation hold is not a frame-drop result.** The video view is now held across the
+  animation instead of taking a new size on every frame, and the layer keeps the last drawable
+  stretched. Each animation frame is *still* a swapchain rebuild, so no drop-count improvement is
+  claimed: the full-screen rows have not been re-run since.
 - **VoiceOver has not been driven through the interface.** The names are in place and were audited
   control by control; nobody has listened to the app read back to them for the lengths a screen-reader
   pass needs.
@@ -133,7 +142,8 @@ install, and what the app's plugin records do and do not reset, are in
 - No self-updater; no notarisation, so another Mac's Gatekeeper needs the quarantine flag cleared.
 - The driver cannot present in mailbox mode; the swapchain is three images whatever `swapchain-depth`
   says.
-- Entering full screen can drop frames for about a second. The cause is not confirmed; two later
-  runs on the rewritten video layer measured 27 and 41 frames on different commits, and the reading
-  is drawable starvation rather than a slow shader.
+- Entering full screen can drop frames for about a second. The cause is not confirmed; two runs
+  measured 27 and 41 frames on different commits, and the reading is drawable starvation rather than a
+  slow shader. A hold added before this release keeps the last drawable stretched through the
+  animation, but nothing has measured whether the dropped-frame count moves.
 - A window that is partly covered is throttled by macOS itself, so drops there are not the player's.
