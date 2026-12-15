@@ -141,26 +141,41 @@ call that did something look identical in a conflict hunk.
 
 ## What the test suite proves
 
-`node test/run.js` runs eight suites that read the sources rather than the binary: the Vulkan bundle
-and its manifest, driver selection, the app contracts, the screenshot format, the HDR target table,
-the shader lists, and the plugin install and preference contracts. No build, no player, no lock.
-Exit codes are `0` all passed, `1` a check failed, `2` a suite could not finish.
+`node test/run.js` runs nine suites that read the sources rather than the binary: the Vulkan bundle
+and its manifest, driver selection, the app contracts, the screenshot format, the HDR target table, the
+shader lists, the plugin install and preference contracts, and the translation fallback. No build, no
+player and no lock. Exit codes are `0` all passed, `1` a check failed, `2` a suite could not finish.
 
-At `813a12eb` it reports **139 passed, 2 failed, 1 skipped**, and the two failures are known and
-pre-existing:
+**Run it; do not quote this document.** The number moves whenever a suite is added and whenever the
+checks that inspect a built bundle either run or skip, so any count written here is a record of one
+tree on one day, not a target. At the time of writing, on `metal` 813a12eb:
+
+| Invocation | Result |
+|---|---|
+| `node test/run.js` | 147 passed, 2 skipped, all green |
+| `IINA_APP=<built>.app node test/run.js` | 169 passed, 0 skipped, all green |
+
+The difference is the bundle-inspecting checks: without `IINA_APP` they skip, and a clean-looking
+summary then hides the fact that they never ran. `scripts/verify.sh` sets `IINA_APP` to
+`.build/Build/Products/Debug/IINA Metal.app` when that directory exists and prints a note when it does
+not (`scripts/verify.sh:120-127`), which is the run you want before a merge.
+
+### The two reds, and why they were red
+
+Until `f0779d79` and its follow-up `9f044c03`, two checks failed on every branch:
 
 - `vulkan-bundle.test.js` — *"the copy fails the build when the ICD drop is missing"*. The build phase
-  guards `deps/vulkan` with `[[ -d … ]]` and carries on, so an app can be built with no driver in it.
+  guarded `deps/vulkan` with `[[ -d … ]]` and carried on, so an app could be built with no driver in it.
 - `plugin-install.test.js` — *"the copy phase fails the build when the default plugins are missing"*.
-  Same shape: the phase prints `Default plugins not found` and carries on.
+  Same shape: the phase printed `Default plugins not found` and carried on.
 
-Both are one-line changes to `project.pbxproj`, and both suites say so in their own failure text. They
-are expected to stay red until that file's owner changes them; a rebase does not make them pass, and a
-green summary that includes them would mean someone quietly weakened the check.
+They were red because the gate warned instead of failing, which is worth remembering for a different
+reason than the fix: a check that names a real hazard, fails every run and is left red stops being read.
+That is why the summary line names the failing suites rather than only counting them.
 
-What the suite therefore proves after a rebase is narrow: the source-level contracts still hold. It
-proves nothing about the video path, the layer, HDR or pacing, because none of that is in the sources
-as text — for those, the checks are `scripts/hdr-check.sh` and a player run under the bench lock.
+What the suite proves after a rebase is narrow: the source-level contracts still hold. It proves nothing
+about the video path, the layer, HDR or pacing — none of that is in the sources as text. For those, the
+checks are `scripts/hdr-check.sh` and a player run under the bench lock.
 
 ### The `IINA_SOURCE_REF` caveat
 
@@ -169,10 +184,11 @@ revision than the working tree: `test/sources.js` materialises the ref with `git
 temporary directory and reads that. It does not check the ref out, and it does not verify what the ref
 is.
 
-So a green run is only green for the revision you named. Two ways to get burned: leaving it set from a
-previous run while reviewing a different tree, and naming a branch that has moved since you last
-looked at it. Print the ref beside the summary, and run the suite once more without it on the tree you
-are about to merge.
+So a green run is only green for the revision you named. Three ways to get burned: leaving it set from
+a previous run while reviewing a different tree, naming a branch that has moved since you last looked
+at it, and — the one this document was born from — measuring a stale worktree and writing the number
+beside a fresher sha. Print the ref beside the summary, and run the suite once more without it on the
+tree you are about to merge.
 
 ## Checklist
 
