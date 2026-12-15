@@ -154,6 +154,8 @@ class MPVController: NSObject {
     MPVProperty.videoParamsRotate: MPV_FORMAT_INT64,
     MPVProperty.videoParamsPrimaries: MPV_FORMAT_STRING,
     MPVProperty.videoParamsGamma: MPV_FORMAT_STRING,
+    MPVProperty.videoOutParamsPrimaries: MPV_FORMAT_STRING,
+    MPVProperty.videoOutParamsGamma: MPV_FORMAT_STRING,
     MPVProperty.idleActive: MPV_FORMAT_FLAG,
     MPVProperty.currentAo: MPV_FORMAT_STRING
   ]
@@ -708,7 +710,7 @@ class MPVController: NSObject {
     let width: Int
     let height: Int
     let bytesPerRow: Int
-    /// Packed 8-bit RGB, three bytes per pixel.
+    /// Packed 8-bit BGRA, four bytes per pixel, alpha unused.
     let pixels: [UInt8]
   }
 
@@ -721,7 +723,7 @@ class MPVController: NSObject {
   /// - Returns: The frame as packed RGB pixels, or `nil` if mpv could not produce one.
   func rawScreenshot() -> RawScreenshot? {
     guard let mpv else { return nil }
-    guard var args = try? MPVNode.create([MPVCommand.screenshotRaw.rawValue, "video", "rgb24"] as [Any?]) else {
+    guard var args = try? MPVNode.create([MPVCommand.screenshotRaw.rawValue, "video", "bgra"] as [Any?]) else {
       return nil
     }
     defer { MPVNode.free(args) }
@@ -1288,6 +1290,12 @@ class MPVController: NSObject {
       fallthrough;
 
     case MPVProperty.videoParamsGamma:
+      fallthrough;
+
+    case MPVProperty.videoOutParamsPrimaries:
+      fallthrough;
+
+    case MPVProperty.videoOutParamsGamma:
       DispatchQueue.main.async { self.player.refreshEdrMode() }
 
     case MPVOption.TrackSelection.vid:
