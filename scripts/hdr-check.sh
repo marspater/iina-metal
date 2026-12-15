@@ -179,7 +179,8 @@ class Player:
             self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.PIPE, env=env)
         elif is_macho(binary):
-            bundle = os.path.dirname(os.path.dirname(binary))
+            # binary is <app>.app/Contents/MacOS/<executable>, so the bundle is three levels up.
+            bundle = os.path.abspath(os.path.join(binary, "..", "..", ".."))
             argv = ["open", "-g", "-n", bundle, "--args"] + list(args) + [
                 "--mpv-mute=yes", ipc_flag(binary) + sock]
             opened = subprocess.run(argv, capture_output=True, env=env)
