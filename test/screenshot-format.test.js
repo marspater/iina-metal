@@ -105,7 +105,7 @@ if (!call) {
       (inspectingSource ? " (read from mpv's command table)" : " (pinned command table)"),
     formats.includes(format),
     "asked for " + JSON.stringify(format) + ", mpv accepts " + JSON.stringify(formats),
-    "red on metal; fixed on wip/metal-layer (b353a0f0) — re-run with IINA_SOURCE_REF=wip/metal-layer"
+    "fixed on metal (7fa2d14c); a tree that predates the merge still asks for rgb24 — IINA_SOURCE_REF=metal shows the merged state"
   );
 
   const layout = LAYOUTS[format];
@@ -139,13 +139,13 @@ if (!call) {
       "the snapshot is tagged with a named RGB colour space",
       /CGColorSpaceCreateDeviceRGB\(\)/.test(viewLayer),
       false,
-      "red on metal; fixed on wip/metal-layer (302aa641) — re-run with IINA_SOURCE_REF=wip/metal-layer"
+      "fixed on metal (7fa2d14c, 32-bit sRGB snapshot); a tree that predates the merge still builds 24-bit DeviceRGB — IINA_SOURCE_REF=metal shows the merged state"
     );
     check(
       "the snapshot colour space is sRGB",
       /CGColorSpace\(name:\s*CGColorSpace\.(?:sRGB|extendedSRGB|itur_709)\)/.test(viewLayer),
       true,
-      "red on metal; fixed on wip/metal-layer (302aa641) — re-run with IINA_SOURCE_REF=wip/metal-layer"
+      "fixed on metal (7fa2d14c, 32-bit sRGB snapshot); a tree that predates the merge still builds 24-bit DeviceRGB — IINA_SOURCE_REF=metal shows the merged state"
     );
   }
 }

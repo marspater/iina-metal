@@ -41,14 +41,17 @@ The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test
 - `IINA_APP=/path/to/IINA.app` — inspect a built bundle. Without it those checks skip.
 - `MPV_SOURCE=/path/to/mpv` — read the `screenshot-raw` format list from mpv's command table instead
   of the pinned one.
-- `IINA_SOURCE_REF=<branch>` and `HDR_SOURCE_REF=<branch>` — read the app sources from a branch
-  without checking it out, so a decision can be checked before it merges
-  (`HDR_SOURCE_REF=wip/hdr node test/hdr-targets.test.js`).
+- `IINA_SOURCE_REF=<ref>` and `HDR_SOURCE_REF=<ref>` — read the app sources from a branch or a remote
+  ref without checking it out, so a decision can be checked before it merges. Every suite that reads
+  app code honours `IINA_SOURCE_REF` (`IINA_SOURCE_REF=metal node test/run.js`); `HDR_SOURCE_REF` wins
+  over it for the HDR table alone.
 - `deps/vulkan` is gitignored: a checkout without the deps drop skips the drop-level checks.
 
 ## For `scripts/verify.sh`
 
-Until that script exists, this is what it should call once the E2 freeze lifts:
+`scripts/verify.sh` is on `metal` as a stub: a `#!/bin/bash` line and nothing else, so the acceptance
+matrix in ORCHESTRATION.md §9 is not run by anything yet. When that stub is filled in, this is the
+call for the repo tests:
 
 ```
 node test/run.js --json      # one line, exit 0 green / 1 red / 2 did not finish

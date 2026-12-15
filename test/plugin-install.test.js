@@ -75,15 +75,14 @@ function order(text, first, second) {
 // The two states that need per-plugin memory
 // ---------------------------------------------------------------------------
 
-// State 1: a default plugin that a later build adds. The block is gated on one marker file for the
-// machine, so an existing user's second launch never looks at the bundle again.
+// State 1: a default plugin that a later build adds has to reach an existing user, so whether it was
+// offered is remembered per plugin (`DefaultPluginInstalled.<identifier>`), not once for the machine.
 check(
   "a default plugin added in a later build still installs for an existing user",
-  /FirstRunManager\.[a-zA-Z]+\(for: \.init\([^)]*identifier/.test(install) ||
-    /(?:UserDefaults\.standard|Preferences)\.[a-zA-Z]+\([^)]*identifier/.test(install),
+  /installedDefaultPluginKey\s*\+\s*identifier/.test(install),
   true,
-  "red on metal: the gate is one marker for the machine, `installedDefaultPlugins`, so a new default " +
-    "plugin never installs for an existing user. Owner: META-38"
+  "fixed on metal (1777b884); a tree that predates the merge gates the whole block on one marker, so " +
+    "a new default plugin never reaches an existing user — IINA_SOURCE_REF=metal shows the merged state"
 );
 
 // State 2: a plugin the user removed. Nothing records a removal, so the retry path (the marker is
