@@ -1,13 +1,15 @@
 #!/bin/bash
 # Usage: scripts/lock.sh [--prio 1|2|3|4] build|bench|play <command> [args...]
 #
-# build  the build lock only: compiles.
+# build  the bench lock, then the build lock: compiles, and waits for a running
+#        measurement rather than refusing to start.
 # bench  the bench lock, then the play lock: a timing, drop-count or thermal run.
 # play   the play lock only: a playback that measures nothing.
 #
-# The order is always bench, then play, and is never taken any other way. Every
-# acquisition is bounded and names the holder when it gives up; the command itself
-# is not bounded, so a long rebuild is safe under the timeout.
+# The order is always bench first, then play or build, and is never taken any other
+# way, so no two runs can wait on each other. Every acquisition is bounded and names
+# the holder when it gives up; the command itself is not bounded, so a long rebuild
+# is safe under the timeout.
 #
 # --prio 1 (M1 path, I1-I3), 2 (K), 3 (P), 4 (C, default). A waiter with a higher
 # number yields to a queued marker with a lower one. Waiting runs publish a marker
@@ -42,7 +44,7 @@ kind="$1"
 shift
 
 case "$kind" in
-  build) locks=(build) ;;
+  build) locks=(bench build) ;;
   bench) locks=(bench play) ;;
   play) locks=(play) ;;
   *) echo "lock.sh: unknown lock '$kind' (expected build, bench or play)" >&2; exit 64 ;;
@@ -94,13 +96,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 yield_to_queued_priority
-
-# A compile does not run while a measurement holds the bench lock. This only looks,
-# so build never holds anything but the build lock.
-if [[ "$kind" == build ]] && ! lockf -s -t 0 "$dir/bench.lock" true 2>/dev/null; then
-  blocked bench
-  exit 75
-fi
 
 fd=8
 held=()
