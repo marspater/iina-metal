@@ -475,6 +475,41 @@ def main():
                     time.sleep(0.2)
                 return {}
 
+            def poll_target(source_gamma, timeout=12.0):
+                """The renderer publishes the target a few seconds after the file loads.
+
+                An SDR file with the target options reset publishes nothing at all, so an empty
+                value means "nothing overrides this file" rather than a failure.
+                """
+                target = {}
+                end = time.time() + timeout
+                while time.time() < end:
+                    time.sleep(1.0)
+                    try:
+                        candidate = player.get("video-target-params")
+                    except RuntimeError:
+                        candidate = None
+                    if candidate and candidate.get("gamma"):
+                        target = candidate
+                    if source_gamma in ("pq", "hlg") and target.get("gamma") == source_gamma:
+                        break
+                    if source_gamma not in ("pq", "hlg") and target.get("gamma") != "pq":
+                        break
+                return target
+
+            def wait_for_file(expected, timeout=40.0):
+                """Wait until the player reports `expected` as the file it is playing."""
+                end = time.time() + timeout
+                while time.time() < end:
+                    try:
+                        playing = player.get("filename")
+                    except RuntimeError:
+                        playing = None
+                    if playing and os.path.basename(playing) == expected:
+                        return True
+                    time.sleep(0.2)
+                return False
+
             def apply_policy():
                 """Emulate what the app does per file: set or reset the target options."""
                 if not policy:
@@ -487,8 +522,9 @@ def main():
                 hdr = params.get("gamma") in ("pq", "hlg") and params.get("primaries") in (
                     "bt.2020", "display-p3")
                 if hdr:
+                    transfer = "hlg" if params.get("gamma") == "hlg" else "pq"
                     player.command("set_property", "target-colorspace-hint", "yes")
-                    player.command("set_property", "target-trc", "pq")
+                    player.command("set_property", "target-trc", transfer)
                     player.command("set_property", "target-prim", "bt.2020")
                 else:
                     player.command("set_property", "target-colorspace-hint", "no")
@@ -496,12 +532,14 @@ def main():
                     player.command("set_property", "target-prim", "auto")
                 time.sleep(2.0)
 
+            # A playlist start can still be settling when the first reading is taken, so ask for the
+            # first index explicitly and wait for it to be the current file.
+            first_name = os.path.basename(files[0])
+            player.command("playlist-play-index", 0, timeout=60)
+            wait_for_file(first_name)
             apply_policy()
-            first = read_params(os.path.basename(files[0]), timeout=30)
-            try:
-                first_target = player.get("video-target-params") or {}
-            except RuntimeError:
-                first_target = {}
+            first = read_params(first_name, timeout=30)
+            first_target = poll_target((first or {}).get("gamma"))
             readings.append({
                 "file": os.path.basename(files[0]),
                 "source_gamma": (first or {}).get("gamma"),
@@ -513,16 +551,7 @@ def main():
             for index, path in enumerate(files[1:], start=1):
                 expected = os.path.basename(path)
                 player.command("playlist-play-index", index, timeout=60)
-                deadline = time.time() + 40
-                while time.time() < deadline:
-                    try:
-                        playing = player.get("filename")
-                    except RuntimeError:
-                        playing = None
-                    if playing and os.path.basename(playing) == expected:
-                        break
-                    time.sleep(0.2)
-                else:
+                if not wait_for_file(expected):
                     raise RuntimeError("playlist-play-index never reached " + expected)
                 apply_policy()
                 source = read_params(expected, timeout=30)
@@ -530,20 +559,7 @@ def main():
                 # with the target options reset publishes nothing at all, so an empty value means
                 # "nothing overrides this file" rather than a failure.
                 source_gamma = (source or {}).get("gamma")
-                target = {}
-                for attempt in range(4):
-                    time.sleep(3.0 if attempt == 0 else 2.0)
-                    try:
-                        candidate = player.get("video-target-params")
-                    except RuntimeError:
-                        candidate = None
-                    if candidate and candidate.get("gamma"):
-                        target = candidate
-                    if source_gamma in ("pq", "hlg"):
-                        if target.get("gamma") == "pq":
-                            break
-                    elif not target or target.get("gamma") != "pq":
-                        break
+                target = poll_target(source_gamma)
                 time.sleep(1.0)
                 readings.append({
                     "file": expected,
