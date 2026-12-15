@@ -2186,7 +2186,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "echo \"Copy symlinks:\"\n\nfor file in \"${SRCROOT}/deps/lib/\"*.dylib; do\n    if [[ -h \"$file\" ]]; then\n        cp -R \"$file\" \"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/$(basename \"$file\")\"\n    fi\ndone";
+			shellScript = "echo \"Copy symlinks:\"\n\n# A link in deps/lib points outside the app, so it is copied with -L: a Frameworks directory holding\n# a link to the dependency checkout cannot be sealed (codesign refuses a symlink that leaves the\n# bundle) and leaves the app loading its libraries from wherever it was built. The destination is\n# removed first, because an incremental build leaves the previous link there and cp refuses to copy a\n# file onto itself.\nfor file in \"${SRCROOT}/deps/lib/\"*.dylib; do\n    if [[ -h \"$file\" ]]; then\n        destination=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/$(basename \"$file\")\"\n        rm -f \"$destination\"\n        cp -RL \"$file\" \"$destination\"\n    fi\ndone";
 		};
 		E3E720A12CD7073D003470BF /* Copy Default Plugins */ = {
 			isa = PBXShellScriptBuildPhase;
