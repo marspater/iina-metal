@@ -362,6 +362,8 @@ fileprivate class SubPositionScaleDelayView: NSView {
     )
     scaleResetButton.bezelStyle = .smallSquare
     scaleResetButton.isBordered = false
+    scaleResetButton.setAccessibilityLabel(
+      String(format: NSLocalizedString("sidebar.reset_label", comment: "reset"), ui.localized("sidebar.scale")))
 
     self.delayView = SubDelayView(player: player)
 

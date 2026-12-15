@@ -632,7 +632,15 @@ extension HistoryWindowController: NSToolbarDelegate {
     case Self.groupBy:
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = NSLocalizedString("history_window.toolbar.group_by", comment: "Group By")
-      let segmentedControl = NSSegmentedControl(images: [.sf("calendar.badge.clock")!, .sf("folder")!], trackingMode: .selectOne, target: self, action: #selector(groupByChangedAction(_:)))
+      let byDate = NSLocalizedString("history_window.toolbar.group_by.date_tooltip", comment: "Sort by Date")
+      let byLocation = NSLocalizedString("history_window.toolbar.group_by.location_tooltip",
+                                         comment: "Sort by Folder and Website")
+      // Image-only segments take their name from the image, so each one needs a description.
+      let groupByImages = [
+        NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: byDate),
+        NSImage(systemSymbolName: "folder", accessibilityDescription: byLocation),
+      ].compactMap { $0 }
+      let segmentedControl = NSSegmentedControl(images: groupByImages, trackingMode: .selectOne, target: self, action: #selector(groupByChangedAction(_:)))
       segmentedControl.setTag(SortOption.lastPlayed.rawValue, forSegment: 0)
       segmentedControl.setTag(SortOption.fileLocation.rawValue, forSegment: 1)
       segmentedControl.setToolTip(NSLocalizedString("history_window.toolbar.group_by.date_tooltip", comment: "Sort by Date"), forSegment: 0)
@@ -652,8 +660,14 @@ extension HistoryWindowController: NSToolbarDelegate {
     case Self.expandCollapse:
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = NSLocalizedString("history_window.toolbar.expand_collapse", comment: "Expand/Collapse")
+      let expandAll = NSLocalizedString("history_window.toolbar.expand_all", comment: "Expand All")
+      let collapseAll = NSLocalizedString("history_window.toolbar.collapse_all", comment: "Collapse All")
+      let expandCollapseImages = [
+        NSImage(systemSymbolName: "chevron.down.circle", accessibilityDescription: expandAll),
+        NSImage(systemSymbolName: "chevron.up.circle", accessibilityDescription: collapseAll),
+      ].compactMap { $0 }
       let segmentedControl = NSSegmentedControl(
-        images: [.sf("chevron.down.circle")!, .sf("chevron.up.circle")!],
+        images: expandCollapseImages,
         trackingMode: .momentary,
         target: self,
         action: #selector(expandCollapseAction(_:))

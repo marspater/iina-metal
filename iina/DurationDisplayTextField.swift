@@ -61,6 +61,17 @@ class DurationDisplayTextField: NSTextField {
       stringValue = "-\(remaining.stringRepresentationWithPrecision(precision))"
     }
     self.stringValue = stringValue
+
+    // The label is a bare number; name which number it is, and let the click that switches between
+    // total duration and remaining time be performed by an assistive technology too.
+    let labelKey = switch mode {
+    case .current: "osc.current_time"
+    case .duration: "osc.duration"
+    case .remaining: "osc.remaining_time"
+    }
+    setAccessibilityLabel(NSLocalizedString(labelKey, comment: labelKey))
+    setAccessibilityRole(mode == .current ? .staticText : .button)
+    setAccessibilityValue(stringValue)
   }
 
   override func mouseDown(with event: NSEvent) {
@@ -69,6 +80,13 @@ class DurationDisplayTextField: NSTextField {
     guard mode != .current else { return }
     self.switchMode()
     Preference.set(mode == .remaining, for: .showRemainingTime)
+  }
+
+  override func accessibilityPerformPress() -> Bool {
+    guard mode != .current else { return false }
+    self.switchMode()
+    Preference.set(mode == .remaining, for: .showRemainingTime)
+    return true
   }
 
   override func scrollWheel(with event: NSEvent) {

@@ -168,6 +168,7 @@ class SidebarViewController: NSViewController {
       image: .sf("sidebar.squares.leading")!,
       target: self, action: #selector(dismissSidebar)
     )
+    closeSidebarBtn.setAccessibilityLabel(NSLocalizedString("sidebar.hide", comment: "hide_sidebar"))
     closeSidebarBtn.widthAnchor.constraint(equalTo: closeSidebarBtn.heightAnchor).isActive = true
     closeSidebarBtnSizeConstraint = closeSidebarBtn.widthAnchor.constraint(equalToConstant: 28)
     closeSidebarBtnSizeConstraint.isActive = true
@@ -325,7 +326,11 @@ class SidebarViewController: NSViewController {
 
     let config = isCompact ? compactIconConfig : iconConfig
     for tab in allTabs {
-      let image = tab.image.withSymbolConfiguration(config) ?? tab.image
+      let configured = tab.image.withSymbolConfiguration(config) ?? tab.image
+      // The segment label is blanked unless the tab is selected, so the accessible name has to come
+      // from the image: AppKit reads an image-only segment's name from the image's description.
+      guard let image = configured.copy() as? NSImage else { continue }
+      image.accessibilityDescription = NSLocalizedString("sidebar.(tab.name)", comment: tab.name)
       tabButtonsSegmentControl.setImage(image, forSegment: tab.tag)
     }
 

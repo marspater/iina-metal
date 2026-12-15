@@ -23,6 +23,7 @@ final class PlaySliderLoopKnob: NSView {
     didSet {
       doubleValue = doubleValue.clamped(to: slider.range)
       slider.needsDisplay = true
+      setAccessibilityValue(doubleValue)
     }
   }
 
@@ -89,6 +90,13 @@ final class PlaySliderLoopKnob: NSView {
     // The frame is calculated and set once the superclass is initialized.
     super.init(frame: NSZeroRect)
     self.toolTip = toolTip
+    // The thumb is draggable only, so without a role and a pair of actions a loop point cannot be
+    // placed by anyone who cannot drag.
+    setAccessibilityElement(true)
+    setAccessibilityRole(.slider)
+    setAccessibilityLabel(toolTip)
+    setAccessibilityMinValue(slider.minValue)
+    setAccessibilityMaxValue(slider.maxValue)
     // This knob is hidden unless the mpv A-B loop feature is activated.
     isHidden = true
     // Set the size of the frame to match the size of the slider's knob. The frame origin will be
@@ -99,6 +107,23 @@ final class PlaySliderLoopKnob: NSView {
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// Move the loop point by a fraction of the slider's span and hand it to the player.
+  private func nudge(by fraction: Double) {
+    doubleValue = (doubleValue + slider.span * fraction).clamped(to: slider.range)
+    NotificationCenter.default.post(Notification(name: .iinaPlaySliderLoopKnobChanged, object: self))
+    NSAccessibility.post(element: self, notification: .valueChanged)
+  }
+
+  override func accessibilityPerformIncrement() -> Bool {
+    nudge(by: 0.01)
+    return true
+  }
+
+  override func accessibilityPerformDecrement() -> Bool {
+    nudge(by: -0.01)
+    return true
+  }
 
   /// Constrain the x coordinate to insure the knob stays within the bar.
   /// - Parameter x: The proposed x coordinate.

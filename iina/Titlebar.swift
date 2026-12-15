@@ -50,7 +50,7 @@ class Titlebar: NSView {
   private var trailingConstraint: NSLayoutConstraint!
   private var topConstraint: NSLayoutConstraint!
   private var verticalConstraint: NSLayoutConstraint!
-  private var titleTextField: NSTextField!
+  private(set) var titleTextField: NSTextField!
   private var docIcon: NSImageView!
 
   var oscView: TimeLabelOverflowedStackView!
@@ -106,6 +106,8 @@ class Titlebar: NSView {
 
     onTopButton.size(height: 16)
     onTopButton.imageScaling = .scaleProportionallyDown
+    onTopButton.setAccessibilityRole(.checkBox)
+    onTopButton.setAccessibilityLabel(NSLocalizedString("titlebar.float_on_top", comment: "float_on_top"))
     onTopButton.translatesAutoresizingMaskIntoConstraints = false
     onTopButton.bezelStyle = .smallSquare
     onTopButton.isBordered = false
@@ -113,6 +115,8 @@ class Titlebar: NSView {
 
     removeBlackBarButton.size(height: 16)
     removeBlackBarButton.imageScaling = .scaleProportionallyDown
+    removeBlackBarButton.setAccessibilityLabel(
+      NSLocalizedString("sidebar.fit_window_to_video", comment: "fit_window_to_video"))
     removeBlackBarButton.translatesAutoresizingMaskIntoConstraints = false
     removeBlackBarButton.bezelStyle = .smallSquare
     removeBlackBarButton.isBordered = false
@@ -255,6 +259,7 @@ class Titlebar: NSView {
 
   func updateOnTopIcon() {
     let isOntop = mainWindow.isOntop
+    onTopButton.setAccessibilityValue(isOntop ? 1 : 0)
     onTopButton.isHidden = Preference.bool(for: .alwaysShowOnTopIcon) ? false : !isOntop
     onTopButton.image = isOntop ?
       .sf("pin.fill", withConfiguration: accessoryIconConfig) :

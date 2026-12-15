@@ -185,6 +185,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
     indicator.translatesAutoresizingMaskIntoConstraints = false
     indicator.bezelStyle = .smallSquare
     indicator.isBordered = false
+    indicator.setAccessibilityLabel(NSLocalizedString("sidebar.scroll", comment: "scroll"))
     addSubview(indicator)
     indicator.size(width: 8).padding(.trailing).center(.y)
     scrollView.padding(.vertical, .leading).spacing(.trailing(4), to: indicator)
@@ -539,6 +540,7 @@ fileprivate class SpeedView: SidebarSliderView {
     }
     input.formatter = speedFormatter
     resetButton.toolTip = ui.localized("quicksetting.reset_speed")
+    resetButton.setAccessibilityLabel(ui.localized("quicksetting.reset_speed"))
   }
 
   /// Return the slider value that represents the given playback speed.

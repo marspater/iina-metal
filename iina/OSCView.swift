@@ -62,6 +62,13 @@ class OSCController {
       .minimal: mainWindow.oscMinimalView,
     ]
 
+    // Announce the control bar as one toolbar, so its transport buttons are read as a group rather
+    // than as a stray set of buttons inside the video area.
+    [mainWindow.oscBottomView, mainWindow.oscFloatingView, mainWindow.oscMinimalView].forEach {
+      $0?.setAccessibilityRole(.toolbar)
+      $0?.setAccessibilityLabel(NSLocalizedString("osc.playback_controls", comment: "playback_controls"))
+    }
+
     self.volumeView = NSView()
     volumeView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -85,6 +92,8 @@ class OSCController {
     self.rightArrowButton = NSButton(image: .sf("forward.fill", withConfiguration: .arrowIconConfig)!,
                                      target: mainWindow, action: #selector(MainWindowController.rightButtonAction))
     rightArrowButton.maxAcceleratorLevel = 5
+
+    updateArrowButtonLabels(.defaultValue)
 
     [mainWindow.playButton, leftArrowButton, rightArrowButton].forEach { button in
       button!.translatesAutoresizingMaskIntoConstraints = false
@@ -238,6 +247,25 @@ class OSCController {
     currentButton?.image = isHighlighted ? button.alternateImage() : button.image()
   }
 
+  /// Name the arrow buttons after what they currently do, for VoiceOver and for the tooltip.
+  ///
+  /// The two buttons are identical glyphs whose meaning comes from the `Use left/right button for`
+  /// setting, so a name fixed at creation time would describe the wrong action after the setting
+  /// changes.
+  private func updateArrowButtonLabels(_ arrowBtnFunction: Preference.ArrowButtonAction) {
+    let keys = switch arrowBtnFunction {
+    case .speed: (left: "osc.arrow_slower", right: "osc.arrow_faster")
+    case .playlist: (left: "osc.arrow_previous_media", right: "osc.arrow_next_media")
+    case .seek: (left: "osc.arrow_rewind", right: "osc.arrow_fast_forward")
+    }
+    [leftArrowButton, rightArrowButton].enumerated().forEach { index, button in
+      let key = index == 0 ? keys.left : keys.right
+      let label = NSLocalizedString(key, comment: key)
+      button?.toolTip = label
+      button?.setAccessibilityLabel(label)
+    }
+  }
+
   /// Configure the OSC arrow buttons based on IINA's `Use left/right button for` setting.
   ///
   /// For most settings the button is configured to be a
@@ -246,6 +274,7 @@ class OSCController {
   /// [multiLevelAccelerator](https://developer.apple.com/documentation/appkit/nsbutton/buttontype/multilevelaccelerator) button.
   /// This allows the user to control the speed using pressure when using devices that support pressure sensitivity.
   func updateArrowButtons(_ arrowBtnFunction: Preference.ArrowButtonAction) {
+    updateArrowButtonLabels(arrowBtnFunction)
     let isPlaylist = arrowBtnFunction == .playlist
     leftArrowButton.image = .sf(isPlaylist ? "backward.end.fill" : "backward.fill",
                                 withConfiguration: .arrowIconConfig)

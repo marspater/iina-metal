@@ -457,6 +457,7 @@ class MainWindowController: PlayerWindowController {
 
     videoViewContainer = NSView()
     videoViewContainer.translatesAutoresizingMaskIntoConstraints = false
+    videoViewContainer.setAccessibilityLabel(NSLocalizedString("sidebar.video", comment: "video"))
 
     DispatchQueue.main.async { [weak self] in
       if #available(macOS 14, *) {
@@ -485,6 +486,11 @@ class MainWindowController: PlayerWindowController {
     cv.addSubview(bufferIndicatorView)
     titleBarView = Titlebar(mainWindow: self)
     cv.addSubview(titleBarView)
+    // The video area names itself after the playing media, so a VoiceOver user hears the title when
+    // the group is entered rather than a generic label.
+    if let titleField = titleBarView.titleTextField {
+      videoViewContainer.setAccessibilityTitleUIElement(titleField)
+    }
     sidebars.installSubviews(in: cv)
 
     // thumbnail peek view

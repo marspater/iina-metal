@@ -60,7 +60,9 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
       let btn = NSButton(image: .sf(imageName, withConfiguration: config)!, target: self, action: action)
       btn.isBordered = false
-      btn.toolTip = NSLocalizedString("mini_player.\(title)", comment: title)
+      let label = NSLocalizedString("mini_player.\(title)", comment: title)
+      btn.toolTip = label
+      btn.setAccessibilityLabel(label)
       btn.imageScaling = .scaleNone
       return btn
     }
@@ -70,6 +72,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     loopBtn.setButtonType(.momentaryPushIn)
     updateLoopBtnStatus()
     shuffleBtn = makeButton("shuffle", "shuffle", #selector(shuffleBtnAction))
+    shuffleBtn.setAccessibilityRole(.checkBox)
     updateShuffleBtnStatus()
     sortBtn = makeButton("sort", "arrow.up.arrow.down", #selector(sortBtnAction))
     addBtn = makeButton("add", "plus", #selector(addToPlaylistBtnAction))
@@ -103,6 +106,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     tableView.doubleAction = #selector(doubleAction)
     tableView.registerForDraggedTypes([.iinaPlaylistItem, .nsFilenames, .nsURL, .string])
     tableView.headerView = nil
+    tableView.setAccessibilityLabel(NSLocalizedString("sidebar.playlist", comment: "playlist"))
     tableView.backgroundColor = .sidebarTableBackground
     tableView.gridStyleMask = [.solidHorizontalGridLineMask]
 
@@ -179,11 +183,19 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     let loopMode = player.getLoopMode()
     loopBtn.image = loopMode == .file ? .sf("repeat.1") : .sf("repeat")
     loopBtn.contentTintColor = loopMode == .off ? nil : .controlAccentColor
+    // The glyph and its tint are the only clue to the loop state; say it out loud as well.
+    let stateKey = switch loopMode {
+    case .off: "playlist.loop_off"
+    case .file: "playlist.loop_file"
+    case .playlist: "playlist.loop_playlist"
+    }
+    loopBtn.setAccessibilityValue(NSLocalizedString(stateKey, comment: stateKey))
   }
 
   func updateShuffleBtnStatus() {
     guard player.info.state.active else { return }
     shuffleBtn.contentTintColor = player.info.isShuffled ? .controlAccentColor : nil
+    shuffleBtn.setAccessibilityValue(player.info.isShuffled ? 1 : 0)
   }
 
   // MARK: - Total length
@@ -766,6 +778,8 @@ class PlaylistIsChosenCellView: NSTableCellView {
     super.init(frame: frameRect)
     addSubview(label)
     label.padding(.horizontal(2)).center(.y)
+    // The triangle only marks the playing row; the row says so itself, so keep it out of the tree.
+    label.setAccessibilityElement(false)
   }
   
   required init?(coder: NSCoder) {
@@ -840,6 +854,7 @@ class PlaylistTrackCellView: NSTableCellView {
   }
 
   func update(pane: SidebarPlaylistPane, player: PlayerCore, item: MPVPlaylistItem, row: Int) {
+    setAccessibilityLabel(item.isPlaying ? NSLocalizedString("playlist.now_playing", comment: "now_playing") : nil)
     // file name
     let filename = item.filenameForDisplay
     let displayStr: String = NSString(string: filename).deletingPathExtension
@@ -964,5 +979,7 @@ class PlaylistPrefixButton: NSButton {
 
   private func refresh() {
     self.title = isFolded ? "…" : text
+    // Folded, the title is the ellipsis: name the folder itself instead of announcing the glyph.
+    setAccessibilityLabel(text.isEmpty ? nil : text)
   }
 }
