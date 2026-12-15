@@ -131,12 +131,12 @@ paths:
 1. **The frame rate.** `windowDidChangeScreen` calls `videoView.updateDisplayLink()`
    (`iina/PlayerWindowController.swift:618-620`). Despite the name there is no display link any more:
    it writes the display's refresh rate into mpv's `display-fps-override`
-   (`iina/VideoView.swift:208-239`), taking the rate from the display mode because that is what carries
+   (`iina/VideoView.swift:229-260`), taking the rate from the display mode because that is what carries
    fractional rates like 59.94 Hz, falling back to the screen's `maximumFramesPerSecond`, and never
    writing 0 (`:228-237`).
 2. **The HDR decision.** It is recomputed for the new screen
    inside `updateDisplayLink()` itself, when the display or its rate changed
-   (`iina/VideoView.swift:243-244`), reached from `windowDidChangeScreen`
+   (`iina/VideoView.swift:257-259`), reached from `windowDidChangeScreen`
    (`iina/PlayerWindowController.swift:618-620`). The display id it compares against is cached on the
    view (`iina/VideoView.swift:34`).
 

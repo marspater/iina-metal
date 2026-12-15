@@ -126,12 +126,12 @@ The third check should print `KosmicKrisp` and `Mesa 26.3.2`. mpv's property
 `current-gpu-context` should read `maclayer` at the same time. If `Driver name` says MoltenVK, or
 nothing at all, `VK_DRIVER_FILES` is pointing somewhere else: either the app fell back to a manifest
 it found on the system, or `IINA_VK_DRIVER_FILES` is set in the environment that launched it
-(`iina/AppDelegate.swift:178-204`).
+(`iina/AppDelegate.swift:201`).
 
 ## 6. First run
 
 At every launch the app looks at the packages in `Contents/Resources/plugins` and installs the ones
-this installation has not installed yet (`iina/AppDelegate.swift:278-325`). It is deliberately not a
+this installation has not installed yet (`iina/AppDelegate.swift:291-341`). It is deliberately not a
 first-run step: a build can bundle a plugin that did not exist when the app first ran, so the install
 is keyed on the set of bundled packages (`DefaultPluginsSignature`) and on a per-plugin record of
 whether it was installed or removed by the user. The practical consequences are the ones you want — a
