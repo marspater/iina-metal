@@ -30,6 +30,12 @@ class VolumeButton: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     addSubview(imageView)
     imageView.padding(.all)
+    imageView.setAccessibilityElement(false)
+
+    // A bare view with a mouse-down handler is invisible to assistive technologies: expose the
+    // control as a button whose name and press action follow the mute state.
+    setAccessibilityElement(true)
+    setAccessibilityRole(.button)
   }
   
   required init?(coder: NSCoder) {
@@ -41,7 +47,15 @@ class VolumeButton: NSView {
     NSApp.sendAction(action, to: target, from: self)
   }
 
+  override func accessibilityPerformPress() -> Bool {
+    guard let target, let action else { return false }
+    NSApp.sendAction(action, to: target, from: self)
+    return true
+  }
+
   func update() {
+    setAccessibilityLabel(NSLocalizedString(player?.info.isMuted == true ? "osd.unmute" : "osd.mute",
+                                             comment: "mute_button"))
     let res = volumeIcon()
     guard let icon = res.image, res.name != previousIcon else { return }
     let useReplace = (previousIcon?.contains("slash") ?? false) || (res.name.contains("slash"))
