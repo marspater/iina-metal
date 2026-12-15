@@ -143,6 +143,12 @@
   let windowClosed = false;
   let lastPrefSig = "";
   let lastPlanSig = "";
+  // A chain mpv keeps refusing is retried a few times, then left to the next real change: the
+  // removals our own retry makes fire shader notifications, so an uncapped retry would re-run
+  // itself every update.
+  const MAX_CHAIN_RETRIES = 3;
+  let failedPlanSig = "";
+  let failedPlanCount = 0;
 
   function prefSignature() {
     return [
@@ -176,6 +182,7 @@
       pixelFormat: safeGetMpvString("video-params/pixelformat"),
       hwPixelFormat: safeGetMpvString("video-params/hw-pixelformat"),
       gamma: safeGetMpvString("video-params/gamma"),
+      primaries: safeGetMpvString("video-params/primaries"),
       sigPeak: safeGetMpvNumber("video-params/sig-peak"),
     };
   }
@@ -187,7 +194,9 @@
         remaining.push(shaderPath);
       }
     }
+    const removedAll = remaining.length === 0;
     ownedShaderPaths = remaining;
+    return removedAll;
   }
 
   // The player's own values for every property the plugin touches, captured before the first write
@@ -244,54 +253,73 @@
         video,
       });
 
-      const resolvedPaths = [];
-      const activeNames = [];
+      const chain = [];
       for (let i = 0; i < plan.shaderFiles.length; i++) {
         const shaderPath = resolveBundledShaderPath(plan.shaderFiles[i]);
         if (file && typeof file.exists === "function" && !file.exists(shaderPath)) {
           console.warn(`Video Upscaler: missing vendored shader ${shaderPath}`);
           continue;
         }
-        resolvedPaths.push(shaderPath);
-        activeNames.push(plan.shortNames[i]);
+        chain.push({ path: shaderPath, name: plan.shortNames[i] });
       }
 
       const planSig = JSON.stringify({
         tier: plan.tier,
-        paths: resolvedPaths,
+        paths: chain.map((entry) => entry.path),
         mpv: plan.mpv,
       });
-
-      state.lastPlan = Object.assign({}, plan, { activeNames });
 
       if (!showOSD && planSig === lastPlanSig) {
         updateSidebar();
         return;
       }
 
+      if (!showOSD && planSig === failedPlanSig && failedPlanCount >= MAX_CHAIN_RETRIES) {
+        updateSidebar();
+        return;
+      }
+
       // List etiquette: remove ONLY our own previously appended shaders, then append ours.
-      removeOwnedShaders();
+      const removedAll = removeOwnedShaders();
       applyMpvOptions(plan.mpv);
 
-      const newlyOwned = [];
-      for (const shaderPath of resolvedPaths) {
-        if (safeMpvCommand("change-list", ["glsl-shaders", "append", shaderPath])) {
-          newlyOwned.push(shaderPath);
+      // Only the shaders mpv accepted are ours to remove later and are named as active.
+      const attachedPaths = [];
+      const activeNames = [];
+      for (const entry of chain) {
+        if (safeMpvCommand("change-list", ["glsl-shaders", "append", entry.path])) {
+          attachedPaths.push(entry.path);
+          activeNames.push(entry.name);
         }
       }
       // Anything the removal step could not take out is still in the list and still ours, so it has
       // to stay in the set we try to remove next time.
-      ownedShaderPaths = ownedShaderPaths.concat(newlyOwned);
-      lastPlanSig = planSig;
+      ownedShaderPaths = ownedShaderPaths.concat(attachedPaths);
+      // A refused append, or a shader left behind in the list, means the chain is not the plan, so
+      // the signature stays uncommitted and the next update runs the plan again instead of settling
+      // on a chain that is missing a shader.
+      if (removedAll && activeNames.length === chain.length) {
+        lastPlanSig = planSig;
+        failedPlanSig = "";
+        failedPlanCount = 0;
+      } else if (failedPlanSig === planSig) {
+        failedPlanCount += 1;
+      } else {
+        failedPlanSig = planSig;
+        failedPlanCount = 1;
+      }
+      state.lastPlan = Object.assign({}, plan, { activeNames });
 
       if (showOSD) {
         if (plan.tier === "compare") {
           safeOsd("A/B Compare: ORIGINAL (Shaders Off)");
         } else if (plan.tier === "vr-bypass") {
           safeOsd("Upscaler: VR bypass (mpv360 active)");
-        } else if (activeNames.length > 0) {
+        } else if (chain.length > 0) {
           const debandTag = plan.mpv && plan.mpv.deband === "yes" ? " + Deband" : "";
-          safeOsd(`Upscaler: ${activeNames.join(" + ")}${debandTag}`);
+          const names = activeNames.length > 0 ? activeNames.join(" + ") : "no shader attached";
+          const partialTag = activeNames.length < chain.length ? " (partial)" : "";
+          safeOsd(`Upscaler: ${names}${debandTag}${partialTag}`);
         } else if (plan.tier === "standby") {
           safeOsd("Upscaler: Standby (native / 4K)");
         } else {

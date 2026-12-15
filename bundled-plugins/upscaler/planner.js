@@ -117,16 +117,20 @@ const FORBIDDEN_LIVE_ACTION_SHADERS = [
   "ArtCNN_C4F16",
 ];
 
+const HDR_GAMMAS = ["pq", "hlg", "st2084", "arib-std-b67"];
+const WIDE_GAMUT_PRIMARIES = ["bt.2020", "bt.2100"];
+
 function isHdrSource(video) {
   if (!video) return false;
   if (video.isHdr === true) return true;
   const gamma = String(video.gamma || "").toLowerCase();
-  if (gamma === "pq" || gamma === "hlg" || gamma === "st2084" || gamma === "arib-std-b67") {
-    return true;
-  }
+  if (HDR_GAMMAS.includes(gamma)) return true;
+  const primaries = String(video.primaries || "").toLowerCase();
+  if (!WIDE_GAMUT_PRIMARIES.includes(primaries)) return false;
+  // sig-peak is a luminance signal, and SDR content can carry a peak above 1.0 too, so it only
+  // corroborates wide-gamut primaries; on its own it never makes a source HDR.
   const sigPeak = Number(video.sigPeak);
-  if (Number.isFinite(sigPeak) && sigPeak > 1.2) return true;
-  return false;
+  return Number.isFinite(sigPeak) && sigPeak > 1.2;
 }
 
 function detectBitDepth(video) {
@@ -170,7 +174,7 @@ function overshootsWindow(videoWidth, videoHeight, viewportWidth, viewportHeight
  * @param {string} [input.hdScaler]         Override for 720p-1080p live-action luma scaler
  * @param {string} [input.lowResScaler]     Override for <=576p live-action luma scaler
  * @param {string[]} [input.existingShaders] Current mpv glsl-shaders list
- * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, sigPeak, isHdr }
+ * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, primaries, sigPeak, isHdr }
  */
 function planUpscaling(input) {
   const mode = VALID_MODES.includes(input.mode) ? input.mode : "live-action";

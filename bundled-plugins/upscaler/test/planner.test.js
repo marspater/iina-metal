@@ -201,7 +201,32 @@ test("manual modes: animation, text, downscale, off", () => {
   assert.equal(off.mpv, null, "off hands every mpv option back to the player");
 });
 
-// 11. Step 5 groundwork: nothing listed as failing the HDR check is applied to HDR sources
+// 11. HDR comes from the transfer function and primaries; a luminance peak alone does not prove it
+test("SDR gamma with a signal peak above 1.2 is still classified SDR", () => {
+  const sdr = planner.planUpscaling({
+    mode: "live-action",
+    video: {
+      width: 1280,
+      height: 720,
+      viewportWidth: 2560,
+      viewportHeight: 1440,
+      pixelFormat: "yuv420p",
+      gamma: "bt.1886",
+      primaries: "bt.709",
+      sigPeak: 1.5,
+    },
+  });
+  assert.equal(sdr.meta.isHdr, false, "bt.1886 SDR content can carry a sig-peak above 1.0");
+  assert.equal(planner.isHdrSource({ gamma: "bt.1886", sigPeak: 1.5 }), false);
+  assert.equal(sdr.mpv.deband, "yes", "an 8-bit SDR source still gets deband");
+
+  // The same peak on HDR transfer function or wide-gamut primaries does classify as HDR.
+  assert.equal(planner.isHdrSource({ gamma: "bt.1886", primaries: "bt.2020", sigPeak: 1.5 }), true);
+  assert.equal(planner.isHdrSource({ gamma: "pq", primaries: "bt.709", sigPeak: 1.0 }), true);
+  assert.equal(planner.isHdrSource({ gamma: "bt.1886", primaries: "bt.2020", sigPeak: 1.0 }), false);
+});
+
+// 12. Step 5 groundwork: nothing listed as failing the HDR check is applied to HDR sources
 test("no shader excluded for HDR reaches an HDR plan", () => {
   for (const mode of planner.VALID_MODES) {
     const plan = planner.planUpscaling({
@@ -217,7 +242,7 @@ test("no shader excluded for HDR reaches an HDR plan", () => {
   }
 });
 
-// 12. Nothing runs, and the player's own settings stay untouched, when the source already fills the window
+// 13. Nothing runs, and the player's own settings stay untouched, when the source already fills the window
 test("standby on a source that fills the window leaves mpv options alone", () => {
   const plan = planner.planUpscaling({
     mode: "live-action",

@@ -28,9 +28,10 @@ function createHost(options = {}) {
   const sidebarMessages = [];
   const store = Object.assign({ mode: "live-action", autoOnlyWhenNeeded: true }, options.preferences || {});
   const timers = [];
-  // mpv can refuse a command while it rebuilds its filters; `failRemoves` makes the first N shader
-  // removals fail so that path is exercised.
+  // mpv can refuse a command while it rebuilds its filters; `failRemoves` / `failAppends` make the
+  // first N shader removals or appends fail so those paths are exercised.
   let failRemoves = options.failRemoves || 0;
+  let failAppends = options.failAppends || 0;
 
   const properties = Object.assign(
     {
@@ -98,8 +99,13 @@ function createHost(options = {}) {
       commands.push([name].concat(args));
       if (name === "change-list" && args[0] === "glsl-shaders") {
         const [, action, value] = args;
-        if (action === "append") properties["glsl-shaders"].push(value);
-        else if (action === "remove") {
+        if (action === "append") {
+          if (failAppends > 0) {
+            failAppends -= 1;
+            throw new Error("change-list refused: mpv is busy");
+          }
+          properties["glsl-shaders"].push(value);
+        } else if (action === "remove") {
           if (failRemoves > 0) {
             failRemoves -= 1;
             throw new Error("change-list refused: mpv is busy");
@@ -355,6 +361,40 @@ test("a removal mpv refuses is retried instead of the shader being forgotten", (
   host.flush();
   assert.deepEqual(host.properties["glsl-shaders"].slice().sort(), ours.slice().sort());
   assert.equal(host.properties["glsl-shaders"].length, ours.length, "no duplicate entries");
+});
+
+test("an append mpv refuses is retried on the next update and never reported as active", () => {
+  // mpv can refuse a change-list command while it swaps filters. Committing the plan signature on
+  // that refusal told the next update the chain was already in place, so the missing shader was
+  // never retried and the sidebar named a shader mpv had not taken.
+  const host = createHost({ failAppends: 1 });
+  host.start();
+
+  const reports = host.sidebarMessages
+    .filter(([name]) => name === "update")
+    .map(([, message]) => Array.from(message.activeNames));
+  assert.deepEqual(reports[0], ["CfL Chroma"], "only the shader mpv took is reported active");
+  assert.deepEqual(shaderNames(host.properties["glsl-shaders"]), [
+    "ravu-zoom-ar-r3.hook",
+    "CfL_Prediction.glsl",
+  ]);
+  assert.deepEqual(reports[reports.length - 1], ["RAVU-Zoom-AR r3", "CfL Chroma"]);
+});
+
+test("a chain mpv keeps refusing is retried a few times and then left alone", () => {
+  // The retry removes the shaders that did land, which fires a shader notification of its own, so an
+  // uncapped retry would re-run the same refused chain on every update.
+  const host = createHost({ failAppends: 100 });
+  host.start();
+  assert.deepEqual(host.properties["glsl-shaders"], [], "nothing mpv refused is in the list");
+
+  for (let i = 0; i < 6; i++) host.emit("iina.window-resized");
+  const attempts = host.appended().length;
+  assert.equal(attempts, 6, "three passes of a two-shader chain, then the retry stops");
+
+  host.emit("iina.window-resized");
+  host.emit("iina.window-resized");
+  assert.equal(host.appended().length, attempts, "the refused chain stops re-running itself");
 });
 
 test("an option a later plan introduces is still handed back on unload", () => {
