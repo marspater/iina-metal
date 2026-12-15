@@ -18,6 +18,13 @@
 #   24 HLG keeps its transfer  a HLG file stays on the HLG curve through the layer, at 100% and
 #                            at 50% display brightness
 #
+# Evidence rule, binding on every row here: a timing or drop row counts only with the feature it
+# claims named in `vo-passes` in that same run. A row that cannot show that proof is a failure, not a
+# result, and the harness reports it as one. Row 16 therefore appends the shader list one file per
+# call, reads `vo-passes` after each append, and fails when a file's own pass does not appear. Never
+# pass the list as one comma-joined value: mpv opens that string as a single filename and renders the
+# built-in scaler while the row looks healthy.
+#
 # The layer's own state comes from the `layer-state:` line the app writes to its log, and for
 # standalone mpv from mpv's own layer log, which this script captures to a file per run.
 #
@@ -29,6 +36,7 @@
 #                     upscaler,windowmodes,endurance,hlg-iphone
 #   --shaders <list>  comma separated shader files for row 16 (default: the upscaler plugin's
 #                     render list, see UPSCALER_SHADERS)
+#   --check-shaders   run the shader-name proof row 16 relies on and exit; no window, no lock
 #   --ui              also drive Picture in Picture and the mini player through the menus
 #   --endurance       include the 20 minute drop-count run (bench lock, battery power)
 #   --keep            keep the session directory
@@ -47,6 +55,7 @@ only=""
 endurance=0
 keep=0
 ui=0
+check_shaders=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -55,30 +64,12 @@ while [[ $# -gt 0 ]]; do
     --only) only="$2"; shift 2 ;;
     --shaders) shaders="$2"; shift 2 ;;
     --endurance) endurance=1; shift ;;
+    --check-shaders) check_shaders=1; shift ;;
     --ui) ui=1; shift ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
-done
-
-binary="$(ls -d "$app"/Contents/MacOS/* 2>/dev/null | head -1)"
-if [[ -z "$binary" || ! -x "$binary" ]]; then
-  echo "hdr-check: no app binary in $app (build the app first, or pass --app)" >&2
-  exit 2
-fi
-
-# The rows test the app: it is the component that picks the target options and, through the layer
-# view, the EDR flag. A standalone player is only usable for a row that compares renders.
-app_side=0
-file -b "$binary" 2>/dev/null | grep -q 'Mach-O' && app_side=1
-require_app() {
-  [[ $app_side -eq 1 ]] && return 0
-  skipping "$1: needs the app, because the app is what sets the target and the layer"
-  return 1
-}
-for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4 sdr-1080p.mp4; do
-  [[ -f "$media/$clip" ]] || { echo "hdr-check: missing $media/$clip" >&2; exit 2; }
 done
 
 if [[ -z "$shaders" ]]; then
@@ -472,6 +463,34 @@ def passes(player):
     return sorted(names)
 
 
+# The words that name a shader file in `vo-passes`. A file's own passes rarely repeat its file name,
+# so the ones whose pass text differs are listed; anything else falls back to its file-name stem.
+PASS_WORDS = {
+    "cfl_prediction": ["chroma from luma"],
+    "ravu-zoom-ar-r3": ["ravu"],
+    "nnedi3-nns64-win8x4": ["nnedi3"],
+    # FSRCNNX names none of its own passes after itself; its feature-map and aggregation passes do.
+    "fsrcnnx_x2_16-0-4-1": ["feature map", "aggregation"],
+    "artcnn_c4f16": ["artcnn"],
+}
+
+
+def pass_words(path):
+    """The words that prove a shader file ran, from its name."""
+    stem = os.path.basename(path).split(".")[0].lower()
+    if stem in PASS_WORDS:
+        return PASS_WORDS[stem]
+    first = re.split(r"[-_]", stem)[0]
+    return [first] if len(first) >= 3 else []
+
+
+def names_chain(path, listed):
+    """Does this pass list name the shader this file contributes?"""
+    haystack = " ".join(listed).lower()
+    words = pass_words(path)
+    return bool(words) and all(word in haystack for word in words)
+
+
 def layer_state(log, since=0):
     """The last layer-state reading: pixel format, colour space and EDR flag.
 
@@ -571,9 +590,65 @@ def guard_file(player, rest):
         player.wait_for("video-target-params")
 
 
+PROVE_SAMPLES = {
+    "ravu-zoom-ar-r3.hook": ["debanding", "RAVU-Zoom-AR (luma, r3)",
+                             "Chroma From Luma Prediction (Upscaling Chroma)"],
+    "CfL_Prediction.glsl": ["RAVU-Zoom-AR (luma, r3)",
+                            "Chroma From Luma Prediction (Upscaling Chroma)"],
+    "nnedi3-nns64-win8x4.hook": ["debanding",
+                                 "NNEDI3 (double_y, nns64, win8x4)",
+                                 "Chroma From Luma Prediction (Upscaling Chroma)"],
+    "FSRCNNX_x2_16-0-4-1.glsl": ["debanding", "feature map 1", "mapping 1_1",
+                                 "aggregation",
+                                 "Chroma From Luma Prediction (Upscaling Chroma)"],
+    "ArtCNN_C4F16.glsl": ["debanding", "ArtCNN C4F16 (Conv2D)",
+                          "ArtCNN C4F16 (Depth-To-Space)",
+                          "Chroma From Luma Prediction (Upscaling Chroma)"],
+}
+
+
+def prove(shaders):
+    """Windowless check of the shader-name matcher row 16 depends on.
+
+    Each file is matched against the passes it really produces, then against the shaders-off list,
+    which must not name it. Both directions have to hold or the proof is worthless.
+    """
+    off = ["ortho (vert) upscaling (lanczos)", "ortho (horiz) upscaling (lanczos), color decoding",
+           "frame blending", "color encoding, dithering (10 bits)"]
+    failures, lines = [], []
+    for path in [p for p in shaders.split(",") if p]:
+        name = os.path.basename(path)
+        if not os.path.isfile(path):
+            failures.append("%s does not exist" % path)
+            continue
+        sample = PROVE_SAMPLES.get(name)
+        if sample is None:
+            lines.append("%s: no sample passes, matching %s against the off list only"
+                         % (name, " ".join(pass_words(path))))
+            if names_chain(path, off):
+                failures.append("%s is named by the shaders-off list, so it proves nothing" % name)
+            continue
+        named = names_chain(path, sample)
+        wrongly = names_chain(path, off)
+        lines.append("%s: named by its own passes=%s, named by the off list=%s, words=%s"
+                     % (name, named, wrongly, " ".join(pass_words(path))))
+        if not named:
+            failures.append("%s is not named by the passes it produces" % name)
+        if wrongly:
+            failures.append("%s is also named by the shaders-off list" % name)
+    for line in lines:
+        print(line)
+    if failures:
+        sys.exit("shader-name proof failed: " + "; ".join(failures))
+    print("shader-name proof: every file is named by its own passes and none by the off list")
+
+
 def main():
     action = sys.argv[1]
     sock = tempfile.mktemp(prefix="iina-ipc-", suffix=".sock")
+    if action == "prove":
+        prove(sys.argv[2])
+        return
     if action in ("upscale", "edrsweep"):
         # One launch drives the whole row: toggles and screenshots both happen inside it.
         if action == "upscale":
@@ -595,9 +670,27 @@ def main():
                 player.command("set_property", "screenshot-tag-colorspace", "yes")
                 player.command("screenshot-to-file", out["off"], "video", timeout=40)
                 out["passes_off"] = passes(player)
+                # One file per call, each proved by its own passes before the next is added. A file
+                # that does not show up in `vo-passes` fails the row here rather than at the end,
+                # where a later file's passes could mask it.
+                out["chain"] = []
                 for path in [p for p in shaders.split(",") if p]:
-                    player.command("change-list", "glsl-shaders", "append", path)
+                    try:
+                        player.command("change-list", "glsl-shaders", "append", path)
+                    except RuntimeError as error:
+                        out["chain"].append({"shader": os.path.basename(path), "error": str(error)})
+                        break
                     time.sleep(2.0)
+                    listed = passes(player)
+                    loaded = [os.path.basename(p) for p in (player.try_get("glsl-shaders") or [])]
+                    out["chain"].append({
+                        "shader": os.path.basename(path),
+                        "listed": listed,
+                        "names_it": names_chain(path, listed),
+                        "in_list": os.path.basename(path) in loaded,
+                    })
+                    if not out["chain"][-1]["names_it"]:
+                        break
                 player.command("seek", "2", "absolute+exact", timeout=20)
                 time.sleep(2.0)
                 player.command("screenshot-to-file", out["on"], "video", timeout=40)
@@ -979,6 +1072,36 @@ def main():
 main()
 PY
 
+# The shader-name proof row 16 depends on, checked without launching anything: it matches each file
+# against the passes it really produces and against the shaders-off list, and fails if a file is not
+# named by its own passes or is named by the off list. No window, no lock, no app.
+if [[ $check_shaders -eq 1 ]]; then
+  python3 "$run/player.py" prove "$shaders"
+  status=$?
+  rm -rf "$run"
+  exit $status
+fi
+
+# The rows need the app, its clips and the shader list before anything is launched.
+binary="$(ls -d "$app"/Contents/MacOS/* 2>/dev/null | head -1)"
+if [[ -z "$binary" || ! -x "$binary" ]]; then
+  echo "hdr-check: no app binary in $app (build the app first, or pass --app)" >&2
+  exit 2
+fi
+
+# The rows test the app: it is the component that picks the target options and, through the layer
+# view, the EDR flag. A standalone player is only usable for a row that compares renders.
+app_side=0
+file -b "$binary" 2>/dev/null | grep -q 'Mach-O' && app_side=1
+require_app() {
+  [[ $app_side -eq 1 ]] && return 0
+  skipping "$1: needs the app, because the app is what sets the target and the layer"
+  return 1
+}
+for clip in hdr10-patches.mp4 hdr10-4k.mp4 hlg-1080p.mp4 sdr-1080p.mp4; do
+  [[ -f "$media/$clip" ]] || { echo "hdr-check: missing $media/$clip" >&2; exit 2; }
+done
+
 stray=""
 
 # One player at a time across the machine: every launch queues on the shared play lock. Run through
@@ -1276,15 +1399,23 @@ PY
 import json, sys
 
 d = json.load(open(sys.argv[1]))
-want = [p.split("/")[-1].split(".")[0] for p in sys.argv[2].split(",") if p]
+want = [os.path.basename(p) for p in sys.argv[2].split(",") if p]
 if not d.get("fullscreen"):
     sys.exit("the window was not full screen, so the layer is not the one the shader runs on")
+chain = d.get("chain") or []
+failed = [c for c in chain if c.get("error") or not c.get("names_it")]
+if len(chain) != len(want):
+    sys.exit("only %d of %d shader files were appended; a row that stops early has no chain"
+             % (len(chain), len(want)))
+if failed:
+    first = failed[0]
+    if first.get("error"):
+        sys.exit("appending %s failed: %s" % (first["shader"], first["error"]))
+    sys.exit("vo-passes does not name %s after it was appended; it lists %s"
+             % (first["shader"], "; ".join(first.get("listed") or []) or "nothing"))
 on = "; ".join(d.get("passes_on") or [])
-missing = [name for name in want if name.lower() not in on.lower()]
-if missing:
-    sys.exit("vo-passes does not name %s; it lists %s" % (", ".join(missing), on or "nothing"))
 layer = d.get("layer") or {}
-print("full screen, vo-passes on: %s, layer %s edr=%s" % (
+print("full screen, every shader named in vo-passes (%s), layer %s edr=%s" % (
     on, layer.get("colorspace"), layer.get("edr")))
 PY
 )
