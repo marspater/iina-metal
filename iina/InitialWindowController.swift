@@ -175,10 +175,12 @@ class InitialWindowController: NSWindowController {
       infoButton.isHidden = true
     case .beta:
       versionLabel.stringValue = "\(version) (build \(build))"
-    case .nightly:
-      versionLabel.stringValue = "\(version)+g\(infoDict.shortCommitSHA ?? "")"
-    case .debug:
-      versionLabel.stringValue = "\(version)+g\(infoDict.shortCommitSHA ?? "")"
+    case .nightly, .debug:
+      if let shortCommitSHA = infoDict.shortCommitSHA {
+        versionLabel.stringValue = "\(version)+g\(shortCommitSHA)"
+      } else {
+        versionLabel.stringValue = "\(version) (build \(build))"
+      }
     }
 
     playbackHistoryTableView.delegate = self
