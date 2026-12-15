@@ -348,7 +348,7 @@ func unlinkPlugin(_ args: ArraySlice<String>) -> Bool {
 
 // MARK: - Utilities
 
-fileprivate var appSupportDir: URL {
+fileprivate nonisolated var appSupportDir: URL {
   let appSupportPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
   let bundleID = Bundle.main.bundleIdentifier ?? "com.colliderli.iina"
   let url = appSupportPath.first!.appendingPathComponent(bundleID).appendingPathComponent("plugins")
