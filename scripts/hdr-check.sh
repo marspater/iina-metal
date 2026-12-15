@@ -378,11 +378,18 @@ def layer_state(log, since=0):
                     key, value = token.split("=", 1)
                     fields[key.strip().lower()] = value.strip(",;")
             if fields:
+                edr = fields.get("edr") or fields.get("edr-flag") or ""
+                if edr.lower() in ("true", "yes", "on"):
+                    edr = "on"
+                elif edr.lower() in ("false", "no", "off"):
+                    edr = "off"
                 state = {
-                    "format": fields.get("format") or fields.get("pixelformat"),
-                    "colorspace": fields.get("colorspace") or fields.get("colorspace_name"),
-                    "edr": fields.get("edr"),
-                    "metadata": fields.get("metadata"),
+                    "format": fields.get("format") or fields.get("pixelformat")
+                              or fields.get("pixel-format"),
+                    "colorspace": fields.get("colorspace") or fields.get("colorspace_name")
+                                  or fields.get("color-space"),
+                    "edr": edr,
+                    "metadata": fields.get("metadata") or fields.get("edr-metadata"),
                 }
         elif "Metal layer state changed" in line:
             block = lines[index + 1:index + 6]
@@ -829,6 +836,17 @@ check_hdr() {  # rows 10, 11, 14
     no "$label: no layer-state reading in $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("log") or "the player log")' "$json" 2>/dev/null || echo "the player log")"
     return
   fi
+  # C2's fallback is part of the contract: with live headroom at 1.0 the app drops HDR content to the
+  # SDR target on purpose, and the row records that instead of demanding an HDR layer.
+  local log_path
+  log_path=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("log") or "")' "$json" 2>/dev/null)
+  if [[ "$transfer" == "pq" || "$transfer" == "hlg" ]] && [[ "$tgamma" != "$transfer" ]] &&
+     grep -qs 'dropping to the SDR target' "$log_path"; then
+    [[ "$edr" != "on" ]] || { no "$label: the EDR flag is on with an SDR target"; return; }
+    ok "$label: source $vgamma, no live headroom so the C2 fallback holds the SDR target ($tprim/$tgamma, layer $cs, EDR off)"
+    return
+  fi
+
   if [[ "$transfer" == "pq" || "$transfer" == "hlg" ]]; then
     # One rule everywhere: the target transfer follows the source's own transfer, and the layer's
     # colour space follows the target. The EDR flag is our ViewLayer's job, so it is asserted here
