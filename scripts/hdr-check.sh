@@ -193,6 +193,7 @@ class Player:
             self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.PIPE, env=env)
         self.log_root = None if is_mpv(binary) else iina_log_root(binary)
+        self.binary = binary
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         deadline = time.time() + 90
         while True:
@@ -298,6 +299,34 @@ class Player:
             time.sleep(interval)
         raise RuntimeError("property %s never became available (%s)" % (prop, last or "no value"))
 
+    def app_pid(self):
+        """The pid of the instance we just launched, by its executable path."""
+        try:
+            out = subprocess.run(["pgrep", "-n", "-f", self.binary], capture_output=True, text=True).stdout
+        except OSError:
+            return 0
+        out = out.strip()
+        return int(out) if out.isdigit() else 0
+
+    def activate(self, seconds=20.0):
+        """Bring this instance frontmost until it publishes a target, then return how long it took.
+
+        An occluded layer is not configured, so a row that reads a target or a layer needs the window
+        on screen. The allowance covers this window only, for this many seconds.
+        """
+        pid = self.app_pid()
+        if not pid:
+            return 0.0
+        script = ('tell application "System Events" to set frontmost of '
+                  '(first process whose unix id is %d) to true' % pid)
+        subprocess.run(["osascript", "-e", script], capture_output=True)
+        started = time.time()
+        while time.time() - started < seconds:
+            if self.try_get("video-target-params", timeout=4):
+                break
+            time.sleep(1.0)
+        return time.time() - started
+
     def quit(self):
         try:
             self.command("quit", timeout=3)
@@ -392,8 +421,12 @@ PROPS = ("video-target-params", "video-params", "video-out-params", "hwdec-curre
          "vo-passes", "frame-drop-count", "vo-delayed-frame-count", "current-gpu-context")
 
 
+FRONTMOST = {"seconds": 0.0}
+
+
 def emit(payload):
     payload["layer"] = layer_state(payload.pop("log_path", ""))
+    payload["frontmost_seconds"] = round(FRONTMOST["seconds"], 1)
     print(json.dumps(payload))
 
 
@@ -407,6 +440,9 @@ def main():
             player = Player(binary, [clip], sock, log)
             out = {"off": prefix + "-off.png", "on": prefix + "-on.png"}
             try:
+                if os.environ.get("IINA_ACTIVATE") == "1":
+                    player.resolve_log()
+                    FRONTMOST["seconds"] = player.activate()
                 player.wait_for("video-target-params")
                 player.resolve_log()
                 time.sleep(3.0)
@@ -440,6 +476,9 @@ def main():
         player = Player(binary, [clip], sock, log)
         out = {"before": before, "saved": saved, "png100": png100, "png50": png50}
         try:
+            if os.environ.get("IINA_ACTIVATE") == "1":
+                player.resolve_log()
+                FRONTMOST["seconds"] = player.activate()
             player.wait_for("video-target-params")
             player.resolve_log()
             time.sleep(4.0)
@@ -502,6 +541,9 @@ def main():
         player = Player(binary, rest, sock, log)
         stderr = ""
         try:
+            if os.environ.get("IINA_ACTIVATE") == "1" and not is_mpv(binary):
+                player.resolve_log()
+                FRONTMOST["seconds"] = player.activate()
             player.wait_for("video-target-params")
             player.resolve_log()
             time.sleep(4.0)
