@@ -776,6 +776,12 @@ class PlayerCore: NSObject {
   ///
   func switchToMiniPlayer(automatically: Bool = false, showMiniPlayer: Bool = true) {
     log("Switch to mini player, automatically=\(automatically)")
+    // The video view is in the PiP window's content view while PiP is up, so moving it into the mini
+    // player here would leave the PiP panel on screen with nothing in it.
+    guard mainWindow.pipStatus != .inPIP else {
+      Logger.log("Not switching to mini player while in PiP", level: .verbose, subsystem: subsystem)
+      return
+    }
     if !automatically {
       // Toggle manual override
       overrideAutoSwitchToMusicMode = !overrideAutoSwitchToMusicMode
