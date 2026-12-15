@@ -146,19 +146,29 @@ and its manifest, driver selection, the app contracts, the screenshot format, th
 shader lists, the plugin install and preference contracts, and the translation fallback. No build, no
 player and no lock. Exit codes are `0` all passed, `1` a check failed, `2` a suite could not finish.
 
-**Run it; do not quote this document.** The number moves whenever a suite is added and whenever the
-checks that inspect a built bundle either run or skip, so any count written here is a record of one
-tree on one day, not a target. At the time of writing, on `metal` 813a12eb:
+**Re-run it; never quote a count from this file.** A total is true for one tree on one day, and it
+moves whenever a lane teaches a suite to find something real. Measured on 2026-12-15 at
+`metal` 813a12eb, with a built bundle in the checkout:
 
-| Invocation | Result |
+| Invocation | Result that day |
 |---|---|
-| `node test/run.js` | 147 passed, 2 skipped, all green |
+| `node test/run.js` | 154 passed, 1 skipped, all green |
+| `node test/run.js`, in a checkout with no `.build` | 147 passed, 2 skipped, all green |
 | `IINA_APP=<built>.app node test/run.js` | 169 passed, 0 skipped, all green |
 
-The difference is the bundle-inspecting checks: without `IINA_APP` they skip, and a clean-looking
-summary then hides the fact that they never ran. `scripts/verify.sh` sets `IINA_APP` to
-`.build/Build/Products/Debug/IINA Metal.app` when that directory exists and prints a note when it does
-not (`scripts/verify.sh:120-127`), which is the run you want before a merge.
+Two things in those rows are stable and worth understanding even though the totals are not.
+
+**A bundle in `.build` decides whether some checks exist.**
+`test/vulkan-bundle.test.js:127-135` looks for a product in `.build/Build/Products/{Debug,Release}`
+under either product name, so a checkout that has never been built silently skips the bundle's checks
+and still prints a clean summary.
+
+**One skip survives every case except the explicit one.** Even with a bundle in `.build`, the
+translation-fallback suite's bundle block skips, because it wants `IINA_APP` and not a guess
+(`test/i18n-fallback.test.js:84`). That is why the third row is the only one where nothing is hidden:
+`scripts/verify.sh` sets `IINA_APP` to `.build/Build/Products/Debug/IINA Metal.app` when that directory
+exists and prints a note when it does not (`scripts/verify.sh:120-127`). That is the run to do before a
+merge, and the number it prints is the one to compare against the number you wrote down yourself.
 
 ### The two reds, and why they were red
 
