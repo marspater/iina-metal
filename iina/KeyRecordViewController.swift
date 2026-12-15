@@ -19,6 +19,14 @@ class KeyRecordViewController: NSViewController, KeyRecordViewDelegate, NSRuleEd
 
   private lazy var criterions: [Criterion] = KeyBindingDataLoader.load()
 
+  private var inputChangedObserver: NSObjectProtocol?
+
+  deinit {
+    if let inputChangedObserver {
+      NotificationCenter.default.removeObserver(inputChangedObserver)
+    }
+  }
+
   @objc dynamic var ready = false
 
   var keyCode: String {
@@ -98,8 +106,8 @@ class KeyRecordViewController: NSViewController, KeyRecordViewDelegate, NSRuleEd
     keyLabel.delegate = self
     actionTextField.delegate = self
 
-    NotificationCenter.default.addObserver(forName: .iinaKeyBindingInputChanged, object: nil, queue: .main) { [unowned self] _ in
-      self.updateCommandField()
+    inputChangedObserver = NotificationCenter.default.addObserver(forName: .iinaKeyBindingInputChanged, object: nil, queue: .main) { [weak self] _ in
+      self?.updateCommandField()
     }
   }
 
