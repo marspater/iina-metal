@@ -968,6 +968,7 @@ class PlayerCore: NSObject {
   ///     running when the mpv core is shutdown it may call into mpv triggering a crash.
   func stop() {
     guard info.state != .shutDown else { return }
+    openRequest += 1  // a file still waiting for its volume was meant for what is being closed
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.

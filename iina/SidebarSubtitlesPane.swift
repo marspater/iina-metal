@@ -275,7 +275,8 @@ fileprivate class SubDelayView: SidebarSliderView {
 
   override func sliderAction() {
     let sliderValue: Double
-    switch NSApp.currentEvent!.type {
+    // VoiceOver and the keyboard can move the slider with no event at hand.
+    switch NSApp.currentEvent?.type {
     case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
       // The same 50 ms steps as the audio delay.
       sliderValue = (slider.doubleValue * 20.0).rounded() / 20.0

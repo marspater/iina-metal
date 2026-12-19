@@ -70,7 +70,10 @@ function rootFor(ref) {
   if (ref in materialized) return materialized[ref];
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iina-src-"));
-  const archive = spawnSync("git", ["-C", REPO, "archive", "--format=tar", ref, ...ARCHIVE_PATHS, "iina.xcodeproj"], {
+  // An older revision may lack a folder, and git archive refuses a path it does not have.
+  const present = new Set(spawnSync("git", ["-C", REPO, "ls-tree", "--name-only", ref], { encoding: "utf8" }).stdout.split("\n"));
+  const paths = [...ARCHIVE_PATHS, "iina.xcodeproj"].filter((p) => present.has(p));
+  const archive = spawnSync("git", ["-C", REPO, "archive", "--format=tar", ref, ...paths], {
     maxBuffer: 1024 * 1024 * 1024,
   });
   if (archive.status !== 0) {

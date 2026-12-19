@@ -113,9 +113,14 @@ const volumes = sources.functionBody(read("iina/Utility.swift"), "static func wh
 ok("D10 a late answer is ignored while the app quits", /DispatchQueue\.main\.async \{[^}]*guard !AppDelegate\.shared\.isTerminating else \{ return \}\s*if responds/.test(volumes));
 ok("D10 the alert names a file that did not answer", /unanswered\.withLock \{ \$0\.first \}/.test(volumes));
 const core = read("iina/PlayerCore.swift");
-ok("D11 every way to open a file counts as the newest request", (core.match(/openRequest \+= 1/g) || []).length === 2 && /guard request == openRequest/.test(core) && (core.match(/then: ifStillWanted/g) || []).length === 2);
+ok("D11 every way to open a file counts as the newest request", (core.match(/openRequest \+= 1/g) || []).length === 3 && /guard request == openRequest/.test(core) && (core.match(/then: ifStillWanted/g) || []).length === 2);
 const inspector = read("iina/InspectorWindowController.swift");
 ok("D12 the watch list stays reachable with no video open", /isHidden = !info\.state\.active && !\(selectedTabVC is StatusVC\)/.test(inspector) && /selectedTabViewItemIndex = sender\.selectedSegment\s*hideStaleValues\(\)/.test(inspector));
 ok("D13 a failed or running plugin check is not shown as a count", /guard case \.foundUpdate = page\.updateView\.status else \{ return \}/.test(read("iina/SettingsPagePlugin.swift")));
+
+const network = sources.functionBody(read("iina/SettingsPageNetwork.swift"), "override func pageLoaded()") || "";
+ok("D14 enabling the yt-dlp section leaves the switch in charge of its detail rows", /setControlsEnabled\(in: view, enabled: enabled[^]*switchChanged\(nil\)/.test(network));
+ok("D15 closing a player drops a file still waiting for its volume", /func stop\(\) \{\s*guard info\.state != \.shutDown else \{ return \}\s*openRequest \+= 1/.test(read("iina/PlayerCore.swift")));
+ok("D16 the subtitle delay slider moves without a mouse event", !/NSApp\.currentEvent!/.test(read("iina/SidebarSubtitlesPane.swift")));
 
 finish("ui-state checks");
