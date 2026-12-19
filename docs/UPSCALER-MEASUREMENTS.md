@@ -74,6 +74,21 @@ Placed after a luma prescaler, CfL downscales the already enlarged luma again. M
 front of the chain was never slower and scored within −0.02 to +0.14 dB of the old order in
 every chain and ratio. Live action chains now start with it.
 
+### Does CfL Chroma help at all?
+
+The same chains with and without CfL, PSNR of the colour channels (U / V) against the reference, mean
+of 8 photos:
+
+| Case | With CfL | Without |
+|---|---|---|
+| FSRCNNX-16, 2×, CRF 28 source | 42.87 / 42.51 | 42.52 / 42.29 |
+| FSRCNNX-16, 3×, CRF 28 source | 41.24 / 40.64 | 40.60 / 40.13 |
+| RAVU-Zoom, 3×, lossless source | 44.58 / 43.48 | 43.56 / 42.72 |
+| No enlarging (1:1), against the original photo | 47.48 / 47.16 | 48.43 / 48.19 |
+
+CfL gains 0.2 to 1.0 dB when the video is enlarged and loses about 1 dB at 1:1, so it belongs in the
+upscaling chains and not in standby. Luma does not change.
+
 ### Deband
 
 Turning deband off changed scores by at most 0.1 dB, so the current settings remove no detail from
@@ -120,6 +135,54 @@ runs), so compare figures within one table only.
 
 - HDR sources: no HDR clip went through the FSRCNNX low-res chain.
 - Real video: the scores come from still photos, the drop test from a generated clip.
+
+## Other render options, measured the same day
+
+None of these changed a default. They are recorded so the next attempt starts from the numbers.
+
+**Cheaper chroma while the plugin stands by.** When the window is not larger than the video, mpv
+upscales 4:2:0 chroma to full size with Lanczos before it shrinks the picture.
+
+| Case | Lanczos chroma | Bilinear chroma |
+|---|---|---|
+| GPU time, 3840×2160 HDR10 into 3420×2148 | 7.6 ms | 4.4 ms |
+| GPU time, 3840×2160 HDR10 into 1920×1080 | 7.5 ms | 2.9 ms |
+| Luma score at half size, against a Lanczos or area reference | 36.41 / 36.62 dB | 36.41 / 36.62 dB |
+| Colour difference between the two renders, half size to 1:1 | | 54.3 to 56.4 dB |
+
+The saving looks free, but standby promises to leave the player's settings alone (tests in
+`planner.test.js` and `plugin.test.js` pin it), and nothing tied the saving to fewer dropped frames.
+
+**4K60 HDR.** A generated 3840×2160 60 fps HDR10 clip, with the app's HDR options, in a 3420×2148
+window, paced, 15 s per run: 0 dropped frames of 900 with the app's settings, and 0 to 19 with peak
+detection or contrast recovery turned off. The Dolby Vision drops in [`HDR.md`](HDR.md) were not
+reproduced: they came from Dolby Vision files in the app itself, not a generated clip in standalone mpv.
+No run showed a peak-detection pass in `vo-passes`, so the option rows prove nothing about those
+passes. Chroma upscaling took about 5.5 of the 8 ms.
+
+**Motion interpolation.** On this 60 Hz panel, `video-sync=display-resample` with `interpolation`
+engaged (video speed correction 1.001, `frame mixing (2 frames)` in 20% of `vo-passes` samples). With
+the RAVU-Zoom chain on 1080p24 in a 3420×2148 window, though, it added 9 to 21 delayed frames per 18
+seconds against none with the default sync: random hitches in place of a regular 3:2 cadence. At 4K24
+HDR10 without shaders it added 0 to 2. It stays an advanced option. Standalone mpv, runs not
+interleaved.
+
+**Automatic downscaling in Live Action.** Downscale mode (CfL + SSimDownscaler) scored 2 to 3 dB better
+than mpv's default against a Lanczos reference and up to 2.7 dB worse against an area reference. That
+measures resemblance to the reference kernel, not quality. It also doubled GPU time (7.5 → 14.4 ms at
+4K → 1080p), so Live Action keeps standing by. Dropping CfL from Downscale mode saves 3.9 ms with no
+change in luma; its effect on colour was not scored.
+
+**Shadows in standard-range video.** Grey patches 5, 10, 20, 48, 128 and 208 of 255 as 10-bit output:
+
+| Path | 5 | 10 | 20 | 48 | 128 | 208 |
+|---|---|---|---|---|---|---|
+| BT.709 file today (hint off, `bt.1886` passed through) | 19 | 42 | 79 | 192 | 514 | 836 |
+| Colour-managed sRGB target, BT.709 or P3 primaries | 12 | 33 | 75 | 192 | 515 | 837 |
+
+`treat-srgb-as-power22` does not affect the passthrough path. BT.709 files therefore show deep shadows
+brighter than wide-gamut files. Which one is right needs a frame rendered by the system player as a
+reference, which [`HDR.md`](HDR.md) could not get either, so this stays open.
 
 ## What 3.0.9 changes
 
