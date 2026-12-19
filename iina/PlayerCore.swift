@@ -2384,6 +2384,9 @@ class PlayerCore: NSObject {
     if info.state != .loading {
       log("Playback has stopped")
       info.state = .idle
+      // An idle player waits in the pool for reuse. Without this mpv keeps its video output, and with
+      // it the swapchain and textures of a window that is closed. Opening a file sets it back.
+      mpv.setString(MPVOption.Window.forceWindow, "no", level: .verbose)
       postNotification(.iinaPlayerStopped)
       if let pendingUrl {
         self.pendingUrl = nil
