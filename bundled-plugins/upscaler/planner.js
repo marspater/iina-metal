@@ -92,20 +92,15 @@ const SHADER_FILES = {
 // Single constant table of scaler choices per mode.
 const MODE_SCALERS = {
   liveActionHd: "ravu-zoom-ar-r3",
-  liveActionLowRes: "nnedi3-nns64",
+  liveActionLowRes: "FSRCNNX_x2_16",
   animation: ["ArtCNN_C4F16"],
   animationLowRes: ["Anime4K_Restore_VL", "ArtCNN_C4F16"],
   text: ["CAS-scaled"],
   downscale: ["SSimDownscaler"],
 };
 
-// Which table entries are provisional. The live-action picks are the two candidates the gate
-// measurements compare; the winner replaces the default here and in the sidebar, and nothing else
-// in the planner changes.
-const MODE_SCALERS_AWAITING_GATE = {
-  liveActionHd: "gate measurement: ravu-zoom-ar-r3 vs FSRCNNX_x2_16",
-  liveActionLowRes: "gate measurement: nnedi3-nns64 vs ravu-zoom-ar-r3",
-};
+// Measured on an M5 (docs/UPSCALER-MEASUREMENTS.md): FSRCNNX scored best everywhere, but dropped over
+// half the frames of 1080p60 in a full-screen window, so HD keeps RAVU-Zoom and low-res takes FSRCNNX.
 
 // Shaders that failed the HDR luminance check are listed here and dropped for HDR sources only.
 // Every mode is still to be checked against the 2% luminance target; until then nothing is excluded.
@@ -115,7 +110,7 @@ const VALID_MODES = ["live-action", "animation", "text", "downscale", "off"];
 // "nnedi3-ravu" names a chain (NNEDI3 doubling, then RAVU-Zoom to the window), not a file, so it has
 // no SHADER_FILES entry.
 const VALID_HD_SCALERS = ["ravu-zoom-ar-r3", "FSRCNNX_x2_16", "ravu-lite-ar-r4", "nnedi3-ravu"];
-const VALID_LOWRES_SCALERS = ["nnedi3-nns64", "ravu-zoom-ar-r3", "nnedi3-ravu"];
+const VALID_LOWRES_SCALERS = ["FSRCNNX_x2_16", "nnedi3-nns64", "ravu-zoom-ar-r3", "nnedi3-ravu"];
 
 // Live-action modes must never append any sharpening or anime shader.
 const FORBIDDEN_LIVE_ACTION_SHADERS = [
@@ -230,6 +225,7 @@ function planUpscaling(input) {
     "temporal-dither": "yes",
     sharpen: 0,
     deband: "no",
+    "scaler-resizes-only": "yes",
   };
 
   // VR guard: when mpv360.glsl is present in glsl-shaders, append no prescaler and nothing else.
@@ -304,17 +300,17 @@ function planUpscaling(input) {
         ? input.lowResScaler
         : MODE_SCALERS.liveActionLowRes;
       const lumaKey = isLowRes ? lowKey : hdKey;
+      // CfL first: after a luma prescaler it would shrink the enlarged luma back down, which cost up
+      // to a fifth of the frame time and scored no better.
+      shaders.push("CfL_Prediction");
       if (lumaKey === "nnedi3-ravu") {
         const doubles = !overshootsWindow(vw, vh, ow, oh, 2);
         if (doubles) shaders.push("nnedi3-nns64");
-        // CfL before RAVU keeps chroma work at the prescaled size, not the window size.
-        shaders.push("CfL_Prediction");
         if (!doubles || scale / 2 > 1.03) shaders.push("ravu-zoom-ar-r3");
       } else {
         const lumaInfo = SHADER_FILES[lumaKey];
 
         shaders.push(lumaKey);
-        shaders.push("CfL_Prediction");
 
         // If a 2x prescaler overshoots the window (e.g. 1080p -> 2160p on a 2560x1440 Retina screen),
         // append SSimDownscaler with mitchell dscale to cleanly bring it back down to exact window pixels.
@@ -325,6 +321,10 @@ function planUpscaling(input) {
           mpvOpts["linear-downscaling"] = "no";
         }
       }
+
+      // NNEDI3's output sits half a pixel off and says so; mpv applies that only in the final
+      // scaler, which it skips at an exact 2x unless told not to.
+      if (shaders.includes("nnedi3-nns64")) mpvOpts["scaler-resizes-only"] = "no";
 
       mpvOpts.scale = "ewa_lanczossharp";
       mpvOpts.cscale = "ewa_lanczossharp";
@@ -401,7 +401,6 @@ function planUpscaling(input) {
 module.exports = {
   SHADER_FILES,
   MODE_SCALERS,
-  MODE_SCALERS_AWAITING_GATE,
   HDR_EXCLUDED_SHADERS,
   VALID_MODES,
   VALID_HD_SCALERS,

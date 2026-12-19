@@ -16,7 +16,9 @@ class SideBarContainer: TranslucentView {
     self.mainWindow = mainWindow
     self.isLeading = isLeading
 
-    super.init(liquidGlassCornerRadius: 12, vevCornerRadius: 0, padding: (0, 0))
+    // Not interactive: the glass's press response renders its content without the backdrop, which
+    // turned the text fields' plus-lighter fills black on every click in the panel.
+    super.init(liquidGlassCornerRadius: 12, vevCornerRadius: 0, padding: (0, 0), isInteractive: false)
 
     setAccessibilityRole(.group)
     LayoutValue.panelCornerRadius.use { [weak self] value in

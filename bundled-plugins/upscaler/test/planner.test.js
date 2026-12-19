@@ -36,7 +36,7 @@ test("offline bundle: zero URLs in main.js/planner.js and no network-request per
   assert.equal(info.allowedDomains, undefined, "Info.json must omit allowedDomains");
 });
 
-// 3. Live-action low-res (240p, 360p, 480p, 576p) uses NNEDI3-64 + CfL, 8-bit SDR deband, zero sharpening
+// 3. Live-action low-res (240p, 360p, 480p, 576p) uses CfL + FSRCNNX-16, 8-bit SDR deband, zero sharpening
 test("live-action low-res (240p-576p, 8-bit SDR)", () => {
   for (const [w, h] of [[426, 240], [640, 360], [854, 480], [1024, 576]]) {
     const plan = planner.planUpscaling({
@@ -44,7 +44,7 @@ test("live-action low-res (240p-576p, 8-bit SDR)", () => {
       video: { width: w, height: h, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "videotoolbox", hwPixelFormat: "nv12", gamma: "bt.1886" },
     });
     assert.equal(plan.tier, "live-lowres");
-    assert.deepEqual(plan.shaders, ["nnedi3-nns64", "CfL_Prediction"]);
+    assert.deepEqual(plan.shaders, ["CfL_Prediction", "FSRCNNX_x2_16"]);
     assert.equal(plan.mpv.sharpen, 0);
     assert.equal(plan.mpv.deband, "yes");
   }
@@ -57,7 +57,7 @@ test("live-action low-res 576p overshooting 720p window appends SSimDownscaler",
     video: { width: 1024, height: 576, viewportWidth: 1280, viewportHeight: 720, pixelFormat: "yuv420p" },
   });
   assert.equal(plan.tier, "live-lowres");
-  assert.deepEqual(plan.shaders, ["nnedi3-nns64", "CfL_Prediction", "SSimDownscaler"]);
+  assert.deepEqual(plan.shaders, ["CfL_Prediction", "FSRCNNX_x2_16", "SSimDownscaler"]);
   assert.equal(plan.mpv.dscale, "mitchell");
   assert.equal(plan.mpv["linear-downscaling"], "no");
   assert.equal(plan.mpv.sharpen, 0);
@@ -67,10 +67,11 @@ test("live-action low-res 576p overshooting 720p window appends SSimDownscaler",
 test("live-action HD (1080p 8-bit SDR) uses ravu-zoom-ar-r3 + CfL, no overshoot", () => {
   const plan = planner.planUpscaling({
     mode: "live-action",
+    hdScaler: "ravu-zoom-ar-r3",
     video: { width: 1920, height: 1080, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
   });
   assert.equal(plan.tier, "live-hd");
-  assert.deepEqual(plan.shaders, ["ravu-zoom-ar-r3", "CfL_Prediction"]);
+  assert.deepEqual(plan.shaders, ["CfL_Prediction", "ravu-zoom-ar-r3"]);
   assert.equal(plan.mpv.deband, "yes");
   assert.equal(plan.mpv.sharpen, 0);
 });
@@ -82,7 +83,7 @@ test("live-action HD with 2x FSRCNNX_x2_16 overshooting appends SSimDownscaler",
     hdScaler: "FSRCNNX_x2_16",
     video: { width: 1920, height: 1080, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
   });
-  assert.deepEqual(plan.shaders, ["FSRCNNX_x2_16", "CfL_Prediction", "SSimDownscaler"]);
+  assert.deepEqual(plan.shaders, ["CfL_Prediction", "FSRCNNX_x2_16", "SSimDownscaler"]);
   assert.equal(plan.mpv.dscale, "mitchell");
   assert.equal(plan.mpv.sharpen, 0);
 });
@@ -169,19 +170,27 @@ const chain = (w, h, ow, oh, key) => planner.planUpscaling({
   video: { width: w, height: h, viewportWidth: ow, viewportHeight: oh, pixelFormat: "yuv420p", gamma: "bt.1886" },
 });
 
-test("nnedi3-ravu: NNEDI3 doubles, CfL, then RAVU-Zoom finishes to the window", () => {
-  assert.deepEqual(chain(854, 480, 3420, 1924, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction", "ravu-zoom-ar-r3"]);
-  assert.deepEqual(chain(1280, 720, 3420, 1924, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction", "ravu-zoom-ar-r3"]);
-  assert.deepEqual(chain(1280, 720, 2560, 1440, "nnedi3-ravu").shaders, ["nnedi3-nns64", "CfL_Prediction"]);
+test("nnedi3-ravu: CfL, NNEDI3 doubles, then RAVU-Zoom finishes to the window", () => {
+  assert.deepEqual(chain(854, 480, 3420, 1924, "nnedi3-ravu").shaders, ["CfL_Prediction", "nnedi3-nns64", "ravu-zoom-ar-r3"]);
+  assert.deepEqual(chain(1280, 720, 3420, 1924, "nnedi3-ravu").shaders, ["CfL_Prediction", "nnedi3-nns64", "ravu-zoom-ar-r3"]);
+  assert.deepEqual(chain(1280, 720, 2560, 1440, "nnedi3-ravu").shaders, ["CfL_Prediction", "nnedi3-nns64"]);
   assert.deepEqual(chain(1920, 1080, 3420, 1924, "nnedi3-ravu").shaders, ["CfL_Prediction", "ravu-zoom-ar-r3"]);
   assert.equal(chain(1920, 1080, 3420, 1924, "nnedi3-ravu").mpv.sharpen, 0);
 });
 
-test("nnedi3-ravu is selectable for both tiers and today's defaults are unchanged", () => {
+test("nnedi3-ravu is selectable for both tiers; FSRCNNX is the low-res default, RAVU-Zoom the HD one", () => {
   assert.ok(planner.VALID_HD_SCALERS.includes("nnedi3-ravu") && planner.VALID_LOWRES_SCALERS.includes("nnedi3-ravu"));
-  assert.deepEqual(chain(854, 480, 3420, 1924).shaders, ["nnedi3-nns64", "CfL_Prediction"]);
-  assert.deepEqual(chain(1920, 1080, 3420, 1924).shaders, ["ravu-zoom-ar-r3", "CfL_Prediction"]);
-  assert.equal(chain(854, 480, 3420, 1924, "nnedi3-ravu").shortNames[0], "NNEDI3-64");
+  assert.deepEqual(chain(854, 480, 3420, 1924).shaders, ["CfL_Prediction", "FSRCNNX_x2_16"]);
+  assert.deepEqual(chain(1920, 1080, 3420, 1924).shaders, ["CfL_Prediction", "ravu-zoom-ar-r3"]);
+  assert.equal(chain(854, 480, 3420, 1924, "nnedi3-ravu").shortNames[1], "NNEDI3-64");
+});
+
+test("NNEDI3 chains keep mpv's final scaler on so its half-pixel offset is applied", () => {
+  assert.equal(chain(640, 360, 1280, 720, "nnedi3-nns64").mpv["scaler-resizes-only"], "no");
+  assert.equal(chain(854, 480, 3420, 1924, "nnedi3-ravu").mpv["scaler-resizes-only"], "no");
+  // Overshooting 1080p drops NNEDI3 from nnedi3-ravu, and other chains leave mpv's default alone.
+  assert.equal(chain(1920, 1080, 3420, 1924, "nnedi3-ravu").mpv["scaler-resizes-only"], "yes");
+  assert.equal(chain(640, 360, 1280, 720, "FSRCNNX_x2_16").mpv["scaler-resizes-only"], "yes");
 });
 
 test("a cropped 720p film takes the HD chain; small and portrait sizes stay low-res", () => {

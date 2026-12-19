@@ -26,7 +26,12 @@ function createHost(options = {}) {
   const sets = [];
   const osd = [];
   const sidebarMessages = [];
-  const store = Object.assign({ mode: "live-action", autoOnlyWhenNeeded: true }, options.preferences || {});
+  // The tests below were written around two-shader chains, so they pin the earlier scalers; the default
+  // is tested on its own.
+  const store = Object.assign(
+    { mode: "live-action", autoOnlyWhenNeeded: true, hdScaler: "ravu-zoom-ar-r3", lowResScaler: "nnedi3-nns64" },
+    options.preferences || {},
+  );
   const timers = [];
   // mpv can refuse a command while it rebuilds its filters; `failRemoves` / `failAppends` make the
   // first N shader removals or appends fail so those paths are exercised.
@@ -240,10 +245,20 @@ function shaderNames(paths) {
   return paths.map((p) => p.slice(p.lastIndexOf("/") + 1));
 }
 
+test("with no scaler chosen, low-res takes FSRCNNX and HD takes RAVU-Zoom", () => {
+  const host = createHost({ preferences: { hdScaler: undefined, lowResScaler: undefined } });
+  host.start();
+  assert.deepEqual(shaderNames(host.appended()), ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]);
+  host.setVideo({ width: 854, height: 480, "video-out-params/w": 854, "video-out-params/h": 480 });
+  host.emit("iina.window-resized");
+  host.flush();
+  assert.deepEqual(shaderNames(host.properties["glsl-shaders"]), ["CfL_Prediction.glsl", "FSRCNNX_x2_16-0-4-1.glsl"]);
+});
+
 test("live action on an 8-bit SDR clip appends the prescaler and CfL from the plugin folder", () => {
   const host = createHost();
   host.start();
-  assert.deepEqual(shaderNames(host.appended()), ["ravu-zoom-ar-r3.hook", "CfL_Prediction.glsl"]);
+  assert.deepEqual(shaderNames(host.appended()), ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]);
   assert.equal(host.appended()[0].startsWith(SHADER_DIR), true, "shaders resolve inside the plugin");
   assert.equal(host.properties.sharpen, 0);
   assert.equal(host.properties.deband, "yes");
@@ -316,7 +331,7 @@ test("VR switching on mid-playback removes the upscaler entries", () => {
   const host = createHost();
   host.start();
   const ours = host.appended();
-  assert.deepEqual(shaderNames(ours), ["ravu-zoom-ar-r3.hook", "CfL_Prediction.glsl"]);
+  assert.deepEqual(shaderNames(ours), ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]);
 
   const vrShader = `${HOME}/shaders/mpv360.glsl`;
   host.properties["glsl-shaders"].push(vrShader);
@@ -396,12 +411,12 @@ test("an append mpv refuses is retried on the next update and never reported as 
   const reports = host.sidebarMessages
     .filter(([name]) => name === "update")
     .map(([, message]) => message.chain + (message.partial ? " (partial)" : ""));
-  assert.equal(reports[0], "CfL Chroma (partial)", "only the shader mpv took is reported active");
+  assert.equal(reports[0], "RAVU-Zoom (partial)", "only the shader mpv took is reported active");
   assert.deepEqual(shaderNames(host.properties["glsl-shaders"]), [
-    "ravu-zoom-ar-r3.hook",
     "CfL_Prediction.glsl",
+    "ravu-zoom-ar-r3.hook",
   ]);
-  assert.equal(reports[reports.length - 1], "RAVU-Zoom + CfL Chroma");
+  assert.equal(reports[reports.length - 1], "CfL Chroma + RAVU-Zoom");
 });
 
 test("a chain mpv keeps refusing is retried a few times and then left alone", () => {
@@ -485,9 +500,9 @@ test("a silently refused append is retried and never reported as active", () => 
   const host = createHost({ failAppends: 1, silent: true });
   host.start();
   const reports = host.sidebarMessages.filter(([n]) => n === "update").map(([, m]) => m.chain);
-  assert.equal(reports[0], "CfL Chroma");
+  assert.equal(reports[0], "RAVU-Zoom");
   assert.equal(host.properties["glsl-shaders"].length, 2);
-  assert.equal(reports[reports.length - 1], "RAVU-Zoom + CfL Chroma");
+  assert.equal(reports[reports.length - 1], "CfL Chroma + RAVU-Zoom");
 });
 
 test("a silently refused removal keeps the shader owned", () => {
@@ -642,10 +657,10 @@ test("a shader its own size condition skips is named as idle", () => {
     width: 720, height: 406, "video-out-params/w": 720, "video-out-params/h": 406, "osd-width": 864, "osd-height": 488,
   });
   host.start();
-  assert.match(shownIn(host).chain, /^NNEDI3-64 \(idle below 1\.42×\) \+ CfL Chroma/);
+  assert.match(shownIn(host).chain, /^CfL Chroma \+ NNEDI3-64 \(idle below 1\.42×\)/);
   host.setVideo({ "osd-width": 1656, "osd-height": 934 });
   host.emit("iina.window-resized");
-  assert.equal(shownIn(host).chain, "NNEDI3-64 + CfL Chroma");
+  assert.equal(shownIn(host).chain, "CfL Chroma + NNEDI3-64");
 });
 
 test("comparing with no chain of ours leaves nothing switched on", () => {

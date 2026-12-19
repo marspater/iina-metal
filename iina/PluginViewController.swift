@@ -180,11 +180,11 @@ class PluginViewController: SidebarViewController {
 
   override func tabBtnSegmentControlAction(_ sender: NSSegmentedControl) {
     pluginMenu.minimumWidth = tabButtonsSegmentControl.frame.width
-    let currentItem = pluginMenu.items.first(where: {
-      currentTab.name == $0.representedObject as? String
-    })
     if sender.selectedSegment == 1 {
-      pluginMenu.popUp(positioning: currentItem, at: .zero, in: sender)
+      // Drop the list below the pill: positioning it on the checked item pushed it up into the title bar.
+      let gap: CGFloat = 4
+      let below = NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + gap : -gap)
+      pluginMenu.popUp(positioning: nil, at: below, in: sender)
     }
   }
 

@@ -59,7 +59,8 @@
     <div class="row">
       <label class="name" for="lowResScaler">Low-Res (up to 1024×576)</label>
       <select id="lowResScaler">
-        <option value="nnedi3-nns64">NNEDI3-64 (recommended, soft edges)</option>
+        <option value="FSRCNNX_x2_16">FSRCNNX-16 (recommended, 2× neural network)</option>
+        <option value="nnedi3-nns64">NNEDI3-64 (soft edges)</option>
         <option value="ravu-zoom-ar-r3">RAVU-Zoom (exact size)</option>
         <option value="nnedi3-ravu">NNEDI3 + RAVU (NNEDI3 from 2×, more GPU load)</option>
       </select>
@@ -69,7 +70,7 @@
       <label class="name" for="hdScaler">HD (anything larger)</label>
       <select id="hdScaler">
         <option value="ravu-zoom-ar-r3">RAVU-Zoom (recommended, exact size)</option>
-        <option value="FSRCNNX_x2_16">FSRCNNX-16 (2× neural network)</option>
+        <option value="FSRCNNX_x2_16">FSRCNNX-16 (2× neural network, heavy at 60 fps)</option>
         <option value="ravu-lite-ar-r4">RAVU-Lite (2×, lightest)</option>
         <option value="nnedi3-ravu">NNEDI3 + RAVU (NNEDI3 from 2×, more GPU load)</option>
       </select>
@@ -96,7 +97,7 @@
         };
         var DEFAULTS = {
           mode: "live-action",
-          lowResScaler: "nnedi3-nns64",
+          lowResScaler: "FSRCNNX_x2_16",
           hdScaler: "ravu-zoom-ar-r3",
           autoOnlyWhenNeeded: true,
         };
