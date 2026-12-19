@@ -52,7 +52,7 @@ the plugin and no network access. Permissions: `show-osd`, `file-system`.
 
 | Mode | Chain |
 |---|---|
-| Live Action | NNEDI3-64 up to 1024×576, RAVU-Zoom (AR r3) for anything larger, with CfL chroma protection |
+| Live Action | CfL chroma protection, then FSRCNNX-16 up to 1024×576 and RAVU-Zoom (AR r3) for anything larger |
 | Animation | ArtCNN C4F16 (Anime4K restore on low-resolution sources) with CfL |
 | Text / screen recording | CAS with CfL |
 | Downscale | SSimDownscaler with CfL |
@@ -61,8 +61,8 @@ the plugin and no network access. Permissions: `show-osd`, `file-system`.
 A source counts as low-resolution when its short side is 576 or less and its long side is 1024 or
 less, so a cropped 720p film such as 1280x534 takes the HD chain. Both prescaler menus also offer
 **NNEDI3 + RAVU-Zoom (higher GPU load)**, an opt-in choice that runs NNEDI3 first where a 2x step does
-not overshoot the window and finishes with RAVU-Zoom. It is not the default and nothing has been
-measured for it yet.
+not overshoot the window and finishes with RAVU-Zoom. It is not the default; its scores and frame
+drops are in [`UPSCALER-MEASUREMENTS.md`](UPSCALER-MEASUREMENTS.md).
 
 `Only Upscale When Needed` is on by default
 (`preferences.html`), which is what keeps a 4K file from being upscaled into a 1080p window.
@@ -86,14 +86,13 @@ The pass names are the shaders' own (`RAVU-Zoom-AR`, `NNEDI3`, `feature map`, `A
 shader that is registered but absent from `vo-passes` means its size condition was false — RAVU needs
 output/source above 1.0, FSRCNNX above 1.1, ArtCNN above 1.3, NNEDI3 and RAVU-Lite above 1.414. The
 sidebar marks such a shader as idle. A choice made in the sidebar is also announced on the OSD
-(`Upscaler: RAVU-Zoom + CfL Chroma`, `Upscaler: Standby (window not larger than video)`,
+(`Upscaler: CfL Chroma + RAVU-Zoom`, `Upscaler: Standby (window not larger than video)`,
 `bundled-plugins/upscaler/main.js`); changes the plugin makes by itself, on a resize or a new file, are
 shown in the sidebar only.
 
-**Provisional, by the code's own admission.** The two live-action defaults are the candidates a
-measurement was set up to compare — RAVU-Zoom-AR against FSRCNNX for HD, NNEDI3-64 against
-RAVU-Zoom-AR for low resolution (`bundled-plugins/upscaler/planner.js`, the comment above the live-action chains) — so the default can
-change. No shader is currently excluded for HDR sources, and every mode still owes a check against
+**Measured defaults.** The live-action defaults come from the scores and frame-drop tests in
+[`UPSCALER-MEASUREMENTS.md`](UPSCALER-MEASUREMENTS.md): FSRCNNX scored best at every ratio but drops
+frames on 1080p60 in a large window, so it is the low-res default and RAVU-Zoom stays the HD one. No shader is currently excluded for HDR sources, and every mode still owes a check against
 the luminance target (`planner.js`). **Untested by me:** the HDR luminance behaviour of every
 mode, and how the chains look on anything but the clips I had.
 

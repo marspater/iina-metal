@@ -101,7 +101,7 @@ const panel = read("bundled-plugins/upscaler/sidebar.html");
 const px = (css, selector, property) => Number(((css.split(selector + " {")[1] || "").split("}")[0].match(new RegExp(property + ": (?:\\S+ )?(\\d+)px;")) || [])[1]);
 ok("D8 the upscaler panel uses the sidebar's card, control and margin",
   px(panel, "#scaler-status, button", "border-radius") === value("cardCornerRadius") &&
-  px(panel, ".seg2 button, .seg3 button", "border-radius") === value("controlCornerRadius") &&
+  px(panel, ".seg2 button", "border-radius") === value("controlCornerRadius") &&
   px(panel, "body", "padding") === value("sidebarMargin"));
 const readout = read("bundled-plugins/vr360/ui/overlay.html");
 ok("D8 the VR360 read-out looks like the player's messages", px(readout, "#hud", "border-radius") === value("messageCornerRadius") && /#hud \{[^}]*padding: 8px 16px;/.test(readout) && /padding: \(16, 8\)/.test(read("iina/OSDView.swift")));

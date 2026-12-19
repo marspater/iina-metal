@@ -63,17 +63,13 @@
             font-size: 11px;
         }
 
-        .container, .seg2, .seg3 {
+        .container, .seg2 {
             display: grid;
             gap: 8px;
         }
 
         .seg2 {
             grid-template-columns: repeat(2, 1fr);
-        }
-
-        .seg3 {
-            grid-template-columns: repeat(3, 1fr);
         }
 
         button {
@@ -85,7 +81,7 @@
             gap: 2px;
         }
 
-        .seg2 button, .seg3 button {
+        .seg2 button {
             text-align: center;
             align-items: center;
             border-radius: 8px;
@@ -142,13 +138,6 @@
             margin-top: 2px;
             overflow-wrap: break-word;
         }
-
-        /* Three cards need about 100 points each; a narrow sidebar stacks them. */
-        @media (max-width: 345px) {
-            .seg3 {
-                grid-template-columns: 1fr;
-            }
-        }
     </style>
 </head>
 <body>
@@ -166,7 +155,11 @@
     <div class="container" id="mode-container" role="group" aria-labelledby="mode-title"></div>
 
     <h2 id="lowres-title">Live Action: Low-Res (up to 1024×576)<span class="tag" id="lowres-tag"></span></h2>
-    <div class="seg3" id="lowres-seg" role="group" aria-labelledby="lowres-title">
+    <div class="seg2" id="lowres-seg" role="group" aria-labelledby="lowres-title">
+        <button data-scaler="FSRCNNX_x2_16">
+            <div class="label">FSRCNNX-16</div>
+            <div class="desc">2× neural network</div>
+        </button>
         <button data-scaler="nnedi3-nns64">
             <div class="label">NNEDI3-64</div>
             <div class="desc">Soft edges</div>
@@ -189,7 +182,7 @@
         </button>
         <button data-scaler="FSRCNNX_x2_16">
             <div class="label">FSRCNNX-16</div>
-            <div class="desc">2× neural network</div>
+            <div class="desc">2× network, heavy at 60 fps</div>
         </button>
         <button data-scaler="ravu-lite-ar-r4">
             <div class="label">RAVU-Lite</div>
