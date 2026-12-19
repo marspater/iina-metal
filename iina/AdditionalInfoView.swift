@@ -62,7 +62,7 @@ class AdditionalInfoView: TranslucentView {
     batteryImage.padding(.all(0))
     batteryLabel.center()
 
-    super.init(liquidGlassCornerRadius: 16, vevCornerRadius: 10, padding: (16, 8), isInteractive: false)
+    super.init(liquidGlassCornerRadius: .messageCornerRadius, vevCornerRadius: .messageFallbackCornerRadius, padding: (16, 8), isInteractive: false)
 
     if let clockImage = NSImage.sf(["clock"])?
       .withSymbolConfiguration(.init(pointSize: 18, weight: .bold)) {

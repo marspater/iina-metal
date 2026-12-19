@@ -10,7 +10,6 @@
 extension NSStackView.VisibilityPriority {
   static let oscDetachEarly = NSStackView.VisibilityPriority(rawValue: 850)
   static let oscDetachEarlier = NSStackView.VisibilityPriority(rawValue: 800)
-  static let oscDetachEarliest = NSStackView.VisibilityPriority(rawValue: 750)
 }
 
 fileprivate extension LayoutValue {

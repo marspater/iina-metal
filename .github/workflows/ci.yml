@@ -33,11 +33,18 @@ concurrency:
 jobs:
   static:
     name: static gate
-    # No Xcode in this job, so it does not take an Xcode image.
-    runs-on: macos-15
+    # Nothing here needs a Mac, and GitHub often has none free: the job was cancelled after 15 minutes
+    # in the queue, before its first step.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+
+      # The scripts use plutil only to read one key of an Info.json: plutil -extract <key> raw -o - <file>
+      - name: Stand in for plutil
+        run: |
+          printf '%s\n' '#!/bin/sh' 'exec jq -er --arg key "$2" ".[\$key]" "$6"' | sudo tee /usr/local/bin/plutil > /dev/null
+          sudo chmod +x /usr/local/bin/plutil
 
       - name: Fork static gate
         run: scripts/verify.sh --source-only

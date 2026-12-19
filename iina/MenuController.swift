@@ -212,6 +212,13 @@ class MenuController: NSObject, NSMenuDelegate {
 
   func bindMenuItems() {
 
+    // The app menu and Help name this app, in every language, the way the Dock does.
+    for menu in [NSApp.mainMenu?.items.first?.submenu, NSApp.helpMenu] {
+      for item in menu?.items ?? [] {
+        item.title = item.title.replacingOccurrences(of: "IINA", with: InfoDictionary.shared.appName)
+      }
+    }
+
     [cycleSubtitles, cycleAudioTracks, cycleVideoTracks].forEach { item in
       item?.action = #selector(MainMenuActionHandler.menuCycleTrack(_:))
     }

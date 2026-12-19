@@ -13,8 +13,6 @@ let IINA_ENABLE_PLUGIN_SYSTEM = true
 
 /** Max time interval for repeated `application(_:openFile:)` calls. */
 fileprivate let OpenFileRepeatTime = TimeInterval(0.2)
-/** Tags for "Open File/URL" menu item when "Always open file in new windows" is off. Vice versa. */
-fileprivate let NormalMenuItemTag = 0
 /** Tags for "Open File/URL in New Window" when "Always open URL" when "Open file in new windows" is off. Vice versa. */
 fileprivate let AlternativeMenuItemTag = 1
 
@@ -45,7 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var commandLineStatus = CommandLineStatus()
 
-  private var isTerminating = false
+  private(set) var isTerminating = false
 
   /// Longest time to wait for asynchronous shutdown tasks to finish before giving up on waiting and proceeding with termination.
   ///
@@ -468,45 +466,47 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       // check whether showing the welcome window after 0.1s
       Timer.scheduledTimer(timeInterval: TimeInterval(0.1), target: self, selector: #selector(self.checkForShowingInitialWindow), userInfo: nil, repeats: false)
     } else {
-      var lastPlayerCore: PlayerCore? = nil
-      let getNewPlayerCore = { [self] () -> PlayerCore in
-        let pc = PlayerCore.newPlayerCore
-        commandLineStatus.applyMPVArguments(to: pc)
-        lastPlayerCore = pc
-        return pc
-      }
-      if commandLineStatus.isStdin {
-        getNewPlayerCore().openURLString("-")
-      } else {
-        let validFileURLs: [URL] = commandLineStatus.filenames.compactMap { filename in
-          if Regex.url.matches(filename) {
-            return URL(string: filename.addingPercentEncoding(withAllowedCharacters: .urlAllowed) ?? filename)
-          } else {
-            return FileManager.default.fileExists(atPath: filename) ? URL(fileURLWithPath: filename) : nil
-          }
+      Utility.whenVolumesRespond(to: commandLineStatus.filenames) { [self] in
+        var lastPlayerCore: PlayerCore? = nil
+        let getNewPlayerCore = { [self] () -> PlayerCore in
+          let pc = PlayerCore.newPlayerCore
+          commandLineStatus.applyMPVArguments(to: pc)
+          lastPlayerCore = pc
+          return pc
         }
-        if commandLineStatus.openSeparateWindows {
-          validFileURLs.forEach { url in
-            getNewPlayerCore().openURL(url)
-          }
+        if commandLineStatus.isStdin {
+          getNewPlayerCore().openURLString("-")
         } else {
-          getNewPlayerCore().openURLs(validFileURLs)
-        }
-      }
-
-      if let pc = lastPlayerCore {
-        if commandLineStatus.enterMusicMode {
-          if commandLineStatus.enterPIP {
-            // PiP is not supported in music mode. Combining these options is not permitted and is
-            // rejected by iina-cli. The IINA executable must have been invoked directly with
-            // arguments.
-            Logger.log("Cannot specify both --music-mode and --pip", level: .error)
-            // Command line usage error.
-            exit(EX_USAGE)
+          let validFileURLs: [URL] = commandLineStatus.filenames.compactMap { filename in
+            if Regex.url.matches(filename) {
+              return URL(string: filename.addingPercentEncoding(withAllowedCharacters: .urlAllowed) ?? filename)
+            } else {
+              return FileManager.default.fileExists(atPath: filename) ? URL(fileURLWithPath: filename) : nil
+            }
           }
-          pc.switchToMiniPlayer()
-        } else if commandLineStatus.enterPIP {
-          pc.mainWindow.enterPIP()
+          if commandLineStatus.openSeparateWindows {
+            validFileURLs.forEach { url in
+              getNewPlayerCore().openURLs([url])
+            }
+          } else {
+            getNewPlayerCore().openURLs(validFileURLs)
+          }
+        }
+
+        if let pc = lastPlayerCore {
+          if commandLineStatus.enterMusicMode {
+            if commandLineStatus.enterPIP {
+              // PiP is not supported in music mode. Combining these options is not permitted and is
+              // rejected by iina-cli. The IINA executable must have been invoked directly with
+              // arguments.
+              Logger.log("Cannot specify both --music-mode and --pip", level: .error)
+              // Command line usage error.
+              exit(EX_USAGE)
+            }
+            pc.switchToMiniPlayer()
+          } else if commandLineStatus.enterPIP {
+            pc.mainWindow.enterPIP()
+          }
         }
       }
     }
@@ -860,18 +860,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       shouldIgnoreOpenFile = false
       return
     }
-    let urls = pendingFilesForOpenFile.map { URL(fileURLWithPath: $0) }
+    let paths = pendingFilesForOpenFile
     pendingFilesForOpenFile.removeAll()
+    Utility.whenVolumesRespond(to: paths) {
+      let urls = paths.map { URL(fileURLWithPath: $0) }
 
-    // if installing a plugin package
-    if let pluginPackageURL = urls.first(where: { $0.pathExtension == "iinaplgz" }) {
-      SettingsWindow.default.installPlugin(localPackageURL: pluginPackageURL)
-      return
-    }
+      // if installing a plugin package
+      if let pluginPackageURL = urls.first(where: { $0.pathExtension == "iinaplgz" }) {
+        SettingsWindow.default.installPlugin(localPackageURL: pluginPackageURL)
+        return
+      }
 
-    // open pending files
-    if PlayerCore.openURLs(urls) == 0 {
-      Utility.showAlert("nothing_to_open")
+      // open pending files
+      if PlayerCore.openURLs(urls) == 0 {
+        Utility.showAlert("nothing_to_open")
+      }
     }
   }
 
@@ -1029,14 +1032,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = true
     if panel.runModal() == .OK {
-      if Preference.bool(for: .recordRecentFiles) {
-        for url in panel.urls {
-          noteNewRecentDocumentURL(url)
-        }
-      }
       let isAlternative = (sender as? NSMenuItem)?.tag == AlternativeMenuItemTag
-      if PlayerCore.openURLs(panel.urls, invertOpenInNewWindow: isAlternative) == 0 {
-        Utility.showAlert("nothing_to_open")
+      let urls = panel.urls
+      Utility.whenVolumesRespond(to: urls) { [self] in
+        if Preference.bool(for: .recordRecentFiles) {
+          urls.forEach(noteNewRecentDocumentURL)
+        }
+        if PlayerCore.openURLs(urls, invertOpenInNewWindow: isAlternative) == 0 {
+          Utility.showAlert("nothing_to_open")
+        }
       }
     }
   }

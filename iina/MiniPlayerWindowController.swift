@@ -204,9 +204,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       .size(height: 48)
 
     let prevBtn = NSButton(image: .nextl, target: self, action: #selector(prevBtnAction))
-    prevBtn.setAccessibilityLabel(UIHelper.shared.localized("mini_player.prev"))
+    prevBtn.setIconLabel(UIHelper.shared.localized("mini_player.prev"))
     let nextBtn = NSButton(image: .nextr, target: self, action: #selector(nextBtnAction))
-    nextBtn.setAccessibilityLabel(UIHelper.shared.localized("mini_player.next"))
+    nextBtn.setIconLabel(UIHelper.shared.localized("mini_player.next"))
 
     self.togglePlaylistButton = NSButton(image: .sf("list.bullet.rectangle")!, target: self, action: #selector(togglePlaylist))
     self.toggleAlbumArtButton = NSButton(image: .sf("photo")!, target: self, action: #selector(toggleVideoView))
@@ -456,6 +456,7 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
         isPlaylistVisible = true
       }
     }
+    playlistVisibilityChanged()
     videoView.videoLayer.inLiveResize = false
   }
 
@@ -678,6 +679,10 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       newFrame.size.height += DefaultPlaylistHeight
       window.setFrame(newFrame, display: true, animate: true)
     }
+    playlistVisibilityChanged()
+  }
+
+  private func playlistVisibilityChanged() {
     Preference.set(isPlaylistVisible, for: .musicModeShowPlaylist)
     syncButtonStatus()
   }
@@ -712,10 +717,6 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
 
   @IBAction func prevBtnAction(_ sender: NSButton) {
     player.navigateInPlaylist(nextMedia: false)
-  }
-
-  @IBAction func volumeBtnAction(_ sender: NSButton) {
-    showVolumePopover()
   }
 
   override func handleIINACommand(_ cmd: IINACommand) {

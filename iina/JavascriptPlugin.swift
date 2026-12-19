@@ -99,8 +99,6 @@ class JavascriptPlugin: NSObject {
     return "https://github.com/\(githubRepo)"
   }
 
-  var supportAutoUpdate: Bool { githubRepo == nil || githubVersion == nil }
-
   lazy var preferences: [String: Any] = {
     NSDictionary(contentsOfFile: preferencesFileURL.path) as? [String: Any] ?? [:]
   }()

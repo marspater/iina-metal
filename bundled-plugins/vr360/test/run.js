@@ -443,7 +443,7 @@ var iinaStub = new Proxy({}, {
     return host;
   },
 });
-var ctx = { iina: iinaStub, require: function (f) { return require(path.join(PLUGIN, "src", f)); }, setTimeout: function () {}, clearTimeout: function () {} };
+var ctx = { iina: iinaStub, require: function (f) { return require(path.join(PLUGIN, "src", f)); }, setTimeout: function () {}, clearTimeout: function () {}, setInterval: function () {}, clearInterval: function () {} };
 global.iina = iinaStub; // the plugin's modules read the global
 vm.createContext(ctx);
 vm.runInContext(indexSource, ctx);
@@ -453,6 +453,7 @@ try { handlers["iina.file-loaded"](); } catch (e) { /* the stub host cannot play
 check("file-loaded reopens a closed window", ctx.windowClosed, false);
 
 // Disabling the plugin while a VR file plays must leave mpv as it was found.
+var prefState = {};
 var mpvState = { "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes" };
 var fakes = {
   mpv: {
@@ -467,7 +468,7 @@ var fakes = {
     },
   },
   event: { on: function (n, cb) { handlers[n] = cb; } },
-  preferences: { get: function () { return null; } },
+  preferences: { get: function (key) { return key in prefState ? prefState[key] : null; } },
   core: { status: { videoWidth: 3840, videoHeight: 1920, url: "/v/Clip_180x180_3dh_LR.mp4" }, window: {} },
   utils: { resolvePath: function (p) { return p.replace("@data", "/data"); } },
 };
@@ -478,6 +479,8 @@ ctx = {
   require: function (f) { return require(path.join(PLUGIN, "src", f)); },
   setTimeout: function () { return 1; },
   clearTimeout: function () {},
+  setInterval: function () {},
+  clearInterval: function () {},
 };
 ["session.js", "diag.js"].forEach(function (f) { delete require.cache[path.join(PLUGIN, "src", f)]; });
 vm.createContext(ctx);
@@ -486,6 +489,20 @@ handlers["iina.file-loaded"]();
 check("a VR file attaches the shader", mpvState, {
   "glsl-shaders": ["/user/own.glsl", "/data/mpv360.glsl"], "keepaspect-window": "no",
 });
+// A side-by-side 360° picture has no shader value: stepping onto it turned VR360 off for good.
+var session = require(path.join(PLUGIN, "src", "session.js"));
+var steps = {};
+for (var press = 0; press < 12; press++) {
+  ctx.cycleProjection();
+  steps[session.state.overrides.projection] = true;
+}
+check("stepping through projections never turns VR360 off", session.state.enabled, true);
+check("and skips the one that cannot be shown", steps.e, undefined);
+check("and reaches the ones that can", Object.keys(steps).length > 3, true);
+prefState.sampling = "linear";
+prefState.eye = "right";
+ctx.syncPreferences();
+check("settings changed during playback apply", [session.state.sampling, session.state.overrides.eye], ["linear", "right"]);
 handlers["iina.plugin-will-unload"]();
 check("unloading the plugin leaves mpv as it was", mpvState, {
   "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes",

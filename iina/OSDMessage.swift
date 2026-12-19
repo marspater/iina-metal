@@ -535,7 +535,7 @@ enum OSDMessage {
         part2: " / " + total, fontSize: smallFontSize, isSecondary: true
       )
     case .volume, .speed, .aspect, .crop, .rotate, .deinterlace,
-        .audioDelay, .subPos, .subDelay, .secondSubPos, .secondSubDelay,
+        .audioDelay, .subPos, .subDelay, .subScale, .secondSubScale, .secondSubPos, .secondSubDelay,
         .brightness, .contrast, .saturation, .gamma, .hue,
         .track, .chapter,
         .hwdec, .abLoop, .abLoopUpdate:

@@ -107,7 +107,7 @@ class Titlebar: NSView {
     onTopButton.size(height: 16)
     onTopButton.imageScaling = .scaleProportionallyDown
     onTopButton.setAccessibilityRole(.checkBox)
-    onTopButton.setAccessibilityLabel(UIHelper.shared.localized("titlebar.float_on_top"))
+    onTopButton.setIconLabel(UIHelper.shared.localized("titlebar.float_on_top"))
     onTopButton.translatesAutoresizingMaskIntoConstraints = false
     onTopButton.bezelStyle = .smallSquare
     onTopButton.isBordered = false
@@ -115,7 +115,7 @@ class Titlebar: NSView {
 
     removeBlackBarButton.size(height: 16)
     removeBlackBarButton.imageScaling = .scaleProportionallyDown
-    removeBlackBarButton.setAccessibilityLabel(
+    removeBlackBarButton.setIconLabel(
       NSLocalizedString("sidebar.fit_window_to_video", comment: "fit_window_to_video"))
     removeBlackBarButton.translatesAutoresizingMaskIntoConstraints = false
     removeBlackBarButton.bezelStyle = .smallSquare
@@ -280,13 +280,17 @@ class Titlebar: NSView {
     titleTextField.stringValue = if info.isNetworkResource {
       mainWindow.player.getMediaTitle()
     } else if let url = info.currentURL {
-      FileManager.default.displayName(atPath: url.path)
+      info.isRemoteFile ? url.lastPathComponent : FileManager.default.displayName(atPath: url.path)
     } else {
       ""
     }
 
     let filename = window.representedFilename
-    docIcon.image = filename.isEmpty ? nil : NSWorkspace.shared.icon(forFile: filename)
+    docIcon.image = if info.isRemoteFile, let url = info.currentURL {
+      Utility.icon(for: url)
+    } else {
+      filename.isEmpty ? nil : NSWorkspace.shared.icon(forFile: filename)
+    }
   }
 
   override func rightMouseDown(with event: NSEvent) {
@@ -312,15 +316,19 @@ class Titlebar: NSView {
   override func rightMouseUp(with event: NSEvent) {}
 
   private func showPathMenu() {
-    guard let filename = mainWindow.window?.representedFilename else { return }
+    // A remote file is not the window's represented file, see `MainWindowController.updateTitle`.
+    let info = mainWindow.player.info
+    guard let filename = info.isRemoteFile ? info.currentURL?.path : mainWindow.window?.representedFilename else { return }
 
     let menu = NSMenu()
     menu.autoenablesItems = false
 
-    let url = URL(fileURLWithPath: filename)
+    // Nothing here may read a remote file: its volume may not respond.
+    let isRemote = info.isRemoteFile
+    let url = Utility.fileURL(filename)
     let point = NSPoint(x: -30, y: 0)  // make sure the first menu item is at the title's position
 
-    var current = url.standardizedFileURL
+    var current = isRemote ? url : url.standardizedFileURL
     var components: [URL] = []
 
     while true {
@@ -332,8 +340,13 @@ class Titlebar: NSView {
 
     for (index, pathURL) in components.enumerated() {
       let item = NSMenuItem()
-      item.title = FileManager.default.displayName(atPath: pathURL.path)
-      item.image = NSWorkspace.shared.icon(forFile: pathURL.path)
+      if isRemote {
+        item.title = pathURL.lastPathComponent
+        item.image = index == 0 ? Utility.icon(for: pathURL) : NSWorkspace.shared.icon(for: .folder)
+      } else {
+        item.title = FileManager.default.displayName(atPath: pathURL.path)
+        item.image = NSWorkspace.shared.icon(forFile: pathURL.path)
+      }
       item.image?.size = NSSize(width: 16, height: 16)
       if #available(macOS 27.0, *) {
         item.preferredImageVisibility = .visible
@@ -352,7 +365,7 @@ class Titlebar: NSView {
 
   @objc private func revealInFinder(_ sender: NSMenuItem) {
     guard let url = sender.representedObject as? URL else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([url])
+    Utility.revealInFinder([url])
   }
 
   private func updateShadow() {
@@ -367,16 +380,6 @@ class Titlebar: NSView {
     }
   }
 
-  /// Inner edge (toward the video center) of the sidebar on the given side, in titlebar coords.
-  /// Returns `0` for a hidden left sidebar and `w` for a hidden right sidebar so the lead/trail
-  /// fade bands collapse to the bar edges.
-  private func sidebarInnerEdge(for side: SidebarController.Side, in w: CGFloat) -> CGFloat {
-    let panel = mainWindow.sidebars.sideBar(for: side)
-    guard !panel.view.isHidden else {
-      return side == .leading ? 0 : w
-    }
-    return side == .leading ? max(0, panel.view.frame.maxX) : min(w, panel.view.frame.minX)
-  }
 }
 
 

@@ -786,14 +786,6 @@ extension NSVisualEffectView {
 }
 
 
-extension NSBox {
-  static func horizontalLine() -> NSBox {
-    let box = NSBox(frame: NSRect(origin: .zero, size: NSSize(width: 100, height: 1)))
-    box.boxType = .separator
-    return box
-  }
-}
-
 
 extension NSPasteboard.PasteboardType {
   static let nsURL = NSPasteboard.PasteboardType("NSURL")
@@ -1118,3 +1110,11 @@ extension DispatchQueue {
   }
 }
 #endif
+
+extension NSButton {
+  /// Names a button that shows only an icon, for VoiceOver and for the tooltip.
+  func setIconLabel(_ label: String) {
+    setAccessibilityLabel(label)
+    toolTip = label
+  }
+}

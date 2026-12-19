@@ -8,10 +8,10 @@
 
 import Cocoa
 
-fileprivate let topPadding: ALConstraint = .top(15)
-fileprivate let bottomPadding: ALConstraint = .bottom(15)
-fileprivate let leadingPadding: ALConstraint = .leading(20)
-fileprivate let trailingPadding: ALConstraint = .trailing(20)
+fileprivate let topPadding: ALConstraint = .top(.sheetMargin)
+fileprivate let bottomPadding: ALConstraint = .bottom(.sheetMargin)
+fileprivate let leadingPadding: ALConstraint = .leading(.sheetMargin)
+fileprivate let trailingPadding: ALConstraint = .trailing(.sheetMargin)
 fileprivate let saperatorPadding: ALConstraint = .top(15)
 fileprivate let gridColumnSpacing: CGFloat = 15
 
@@ -24,6 +24,11 @@ fileprivate func formLink(_ value: String) -> NSAttributedString? {
   guard let url = URL(string: value), let scheme = url.scheme,
         scheme == "http" || scheme == "https" else { return nil }
   return NSAttributedString(string: value, attributes: [.link: url])
+}
+
+/// Empty for zero, which is what mpv's absent values read as.
+fileprivate func formatted(_ value: Double, unit: String = "") -> String {
+  value > 0 ? value.groupedStringUpTo6Decimals + unit : ""
 }
 
 fileprivate var player: PlayerCore { PlayerCore.lastActive }
@@ -84,6 +89,7 @@ class InspectorWindowController: NSWindowController, NSWindowDelegate {
   @objc private func toolbarSegmentChanged(_ sender: NSSegmentedControl) {
     guard let tabController else { return }
     tabController.selectedTabViewItemIndex = sender.selectedSegment
+    hideStaleValues()
     selectedTabVC?.updateInfo(dynamic: false)
   }
 
@@ -94,13 +100,15 @@ class InspectorWindowController: NSWindowController, NSWindowDelegate {
   override func showWindow(_ sender: Any?) {
     Logger.log("Showing Inspector window", level: .verbose, subsystem: subsystem)
 
+    hideStaleValues()
     selectedTabVC?.updateInfo(dynamic: false)
 
     removeTimerAndListeners()
     updateTimer = Timer.scheduledTimer(timeInterval: TimeInterval(1), target: self, selector: #selector(dynamicUpdate), userInfo: nil, repeats: true)
 
-    observers.append(NotificationCenter.default.addObserver(forName: .iinaFileLoaded, object: nil, queue: .main, using: fileLoaded))
-    observers.append(NotificationCenter.default.addObserver(forName: .iinaMainWindowChanged, object: nil, queue: .main, using: fileLoaded))
+    for name in [Notification.Name.iinaFileLoaded, .iinaMainWindowChanged, .iinaVIDChanged, .iinaAIDChanged, .iinaTracklistChanged] {
+      observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: refresh))
+    }
 
     super.showWindow(sender)
 
@@ -123,12 +131,20 @@ class InspectorWindowController: NSWindowController, NSWindowDelegate {
     observers = []
   }
 
-  private func fileLoaded(_ notification: Notification) {
+  private func refresh(_ notification: Notification) {
+    hideStaleValues()
     selectedTabVC?.updateInfo(dynamic: false)
   }
 
   @objc private func dynamicUpdate() {
+    hideStaleValues()
     selectedTabVC?.updateInfo(dynamic: true)
+  }
+
+  /// The tabs stop updating once the video is closed, so what they show belongs to a file that is gone. The
+  /// status tab stays, because its watch list can be edited without one.
+  private func hideStaleValues() {
+    tabController?.view.isHidden = !info.state.active && !(selectedTabVC is StatusVC)
   }
 }
 
@@ -244,7 +260,7 @@ class TrackPropertyField: CommonField {
         drawsBackground = true
         wantsLayer = true
         backgroundColor = NSColor.darkGray
-        layer?.cornerRadius = 3
+        layer?.cornerRadius = .tagCornerRadius
       } else {
         drawsBackground = false
         wantsLayer = false
@@ -341,18 +357,19 @@ class GeneralVC: NSViewController, InspectorTabUpdating {
           // in mpv 0.38, video-codec-name is an alias of current-tracks/video/codec, etc
           MPVProperty.currentTracksVideoCodec: videoFormat,
           MPVProperty.currentTracksVideoCodecDesc: videoCodec,
-          MPVProperty.containerFps: videoFPS,
           MPVProperty.currentVo: videoDriver,
           MPVProperty.currentTracksAudioCodecDesc: audioCodec,
           MPVProperty.audioParamsFormat: audioFormat,
           MPVProperty.audioParamsChannels: audioChannels,
-          MPVProperty.audioParamsSamplerate: audioSampleRate,
         ]
 
         for (k, v) in strProperties {
           let value = controller.getString(k)
           v.stringValue = value ?? ""
         }
+
+        videoFPS.stringValue = formatted(controller.getDouble(MPVProperty.containerFps))
+        audioSampleRate.stringValue = formatted(Double(controller.getInt(MPVProperty.audioParamsSamplerate)), unit: " Hz")
 
         let vwidth = controller.getInt(MPVProperty.width)
         let vheight = controller.getInt(MPVProperty.height)
@@ -383,10 +400,10 @@ class GeneralVC: NSViewController, InspectorTabUpdating {
         : ""
 
       if player.mainWindow.loaded && info.state.loaded {
-        if let colorspace = player.mainWindow.videoView.videoLayer.colorspace {
+        let layer = player.mainWindow.videoView.videoLayer
+        if let colorspace = layer.colorspace {
           let screenColorSpace = player.mainWindow.window?.screen?.colorSpace
-          let sdrColorSpace = screenColorSpace?.cgColorSpace ?? VideoView.SRGB
-          let isHdr = colorspace != sdrColorSpace
+          let isHdr = layer.wantsExtendedDynamicRangeContent
           // Prefer the name of the CGColorSpace of the layer. If the CGColorSpace does not have a
           // name then if the layer is set to the color space of the screen then fall back to the
           // localized name on the NSColorSpace, if present. Otherwise report it as unspecified.
@@ -496,10 +513,11 @@ class TracksVC: NSViewController, InspectorTabUpdating {
     guard info.state.active else { return }
 
     DispatchQueue.main.async { [self] in
+      let selected = trackPopup.selectedItem?.representedObject as? MPVTrack
       trackPopup.removeAllItems()
       var needSeparator = false
       for track in info.videoTracks {
-        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.video", comment: "Video") + track.readableTitle,
+        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.video", comment: "Video") + ": " + track.readableTitle,
                                  action: nil, tag: nil, obj: track, stateOn: false)
         needSeparator = true
       }
@@ -507,7 +525,7 @@ class TracksVC: NSViewController, InspectorTabUpdating {
         trackPopup.menu?.addItem(NSMenuItem.separator())
       }
       for track in info.audioTracks {
-        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.audio", comment: "Audio") + track.readableTitle,
+        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.audio", comment: "Audio") + ": " + track.readableTitle,
                                  action: nil, tag: nil, obj: track, stateOn: false)
         needSeparator = true
       }
@@ -515,10 +533,14 @@ class TracksVC: NSViewController, InspectorTabUpdating {
         trackPopup.menu?.addItem(NSMenuItem.separator())
       }
       for track in info.subTracks {
-        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.sub", comment: "Subtitle") + track.readableTitle,
+        trackPopup.menu?.addItem(withTitle: NSLocalizedString("track.sub", comment: "Subtitle") + ": " + track.readableTitle,
                                  action: nil, tag: nil, obj: track, stateOn: false)
       }
-      trackPopup.selectItem(at: 0)
+      let sameTrack = trackPopup.itemArray.firstIndex {
+        guard let track = $0.representedObject as? MPVTrack else { return false }
+        return track.type == selected?.type && track.id == selected?.id
+      }
+      trackPopup.selectItem(at: sameTrack ?? 0)
       updateTrack()
     }
   }
@@ -539,9 +561,9 @@ class TracksVC: NSViewController, InspectorTabUpdating {
       (track.externalFilename, trackFilePath),
       (track.codec, trackCodec),
       (track.decoderDesc, trackDecoder),
-      (track.demuxFps?.description, trackFPS),
+      (track.demuxFps.map { formatted($0) }, trackFPS),
       (track.demuxChannels, trackChannels),
-      (track.demuxSamplerate?.description, trackSampleRate),
+      (track.demuxSamplerate.map { formatted(Double($0), unit: " Hz") }, trackSampleRate),
     ]
 
     for (str, field) in strProperties {
@@ -595,7 +617,7 @@ class FileVC: NSViewController, InspectorTabUpdating {
     view.addSubview(pathVerticalStack)
 
     pathVerticalStack.spacing(.top(4), to: filePathLabel)
-    pathVerticalStack.padding(leadingPadding, .trailing(15))
+    pathVerticalStack.padding(leadingPadding, trailingPadding)
     filePathContainer.widthAnchor.constraint(equalTo: pathVerticalStack.widthAnchor).isActive = true
     urlTextField.widthAnchor.constraint(equalTo: pathVerticalStack.widthAnchor).isActive = true
 
@@ -937,7 +959,13 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
   }
 
   func updateInfo(dynamic: Bool) {
-    guard info.state.active else { return }
+    guard info.state.active else {
+      for field in [avSyncDiff, totalAVSync, droppedFrames, mistimedFrames, displayFPS, estimatedOutputFPS, estimatedDisplayFPS] {
+        field.stringValue = ""
+      }
+      watchTableView.reloadData(forRowIndexes: IndexSet(0..<watchTableView.numberOfRows), columnIndexes: IndexSet(0..<watchTableView.numberOfColumns))
+      return
+    }
     let controller = player.mpv!
 
     DispatchQueue.main.async { [self] in

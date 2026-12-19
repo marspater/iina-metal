@@ -66,7 +66,7 @@ graphics path was still moving.
 **What it costs.** You update by hand. If you want this for other people, this is the first thing you
 would have to put back.
 
-## 5. The glass surface is upstream's; the tint is mine
+## 5. The glass surface is upstream's; the tint and the measurements are mine
 
 The Liquid Glass layout — `NSGlassEffectView` behind the OSC, OSD and sidebar, chosen per surface in
 Settings — is upstream IINA's (`iina/TranslucentView.swift`), not something this fork added. My change
@@ -78,9 +78,13 @@ keeping the macOS 26 layout instead of clipping its control rows.
 **Why.** An untinted blur over a bright or saturated frame leaves labels unreadable, which is worse than
 no glass at all.
 
-**What it costs.** Nothing structural: the surfaces, the preferences and the layout are upstream's, so
-this part merges forward cleanly. The tint strength is a taste call and it is one constant per
-appearance.
+Corner radii, sheet margins, sidebar spacing and switch sizes are also mine: one value per role, named in
+`iina/LayoutValue.swift`, where upstream repeats numbers that had drifted apart between panels.
+
+**What it costs.** The surfaces and the preferences are upstream's and merge forward cleanly. The tint
+strength is a taste call and it is one constant per appearance. The measurements conflict whenever
+upstream edits one of those lines; each is a one-word conflict, and `test/ui-state.test.js` names any
+number that comes back.
 
 ## 6. Two bundled plugins
 

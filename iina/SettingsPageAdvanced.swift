@@ -229,10 +229,12 @@ fileprivate class MPVOptionsEditor: SettingsAccessory.Base, NSTableViewDelegate,
     addBtn.image = .sf("plus")
     addBtn.target = self
     addBtn.action = #selector(addOptionAction)
+    addBtn.setIconLabel(UIHelper.shared.localized("settings.add_mpv_option"))
     delBtn.image = .sf("minus")
     delBtn.isEnabled = false
     delBtn.target = self
     delBtn.action = #selector(removeOptionAction)
+    delBtn.setIconLabel(UIHelper.shared.localized("settings.remove_mpv_option"))
 
     guard let op = Preference.value(for: .userOptions) as? [[String]] else {
       Utility.showAlert("extra_option.cannot_read", sheetWindow: view.window)

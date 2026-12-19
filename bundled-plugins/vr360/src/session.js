@@ -51,7 +51,8 @@ var lastParams = null;
 // ---------------------------------------------------------------------------
 
 /** Detection result with the user's menu overrides layered on top. */
-function source() {
+function source(overrides) {
+  overrides = overrides || state.overrides;
   if (!state.detected) return null;
   var s = {
     layout: state.detected.layout,
@@ -61,13 +62,13 @@ function source() {
     inVFov: state.detected.inVFov,
   };
 
-  var layout = presets.byId(presets.LAYOUTS, state.overrides.layout);
+  var layout = presets.byId(presets.LAYOUTS, overrides.layout);
   if (layout && layout.layout) {
     s.layout = layout.layout;
     s.swapEyes = layout.swapEyes;
   }
 
-  var projection = presets.byId(presets.PROJECTIONS, state.overrides.projection);
+  var projection = presets.byId(presets.PROJECTIONS, overrides.projection);
   if (projection && projection.projection) {
     s.projection = projection.projection;
     s.inHFov = projection.hFov;
@@ -75,6 +76,13 @@ function source() {
   }
 
   return s;
+}
+
+/** Whether the shader could show this video with one override changed. */
+function canShow(key, value) {
+  var overrides = Object.assign({}, state.overrides);
+  overrides[key] = value;
+  return presets.plan(source(overrides), overrides.eye).supported;
 }
 
 function describe() {
@@ -331,6 +339,7 @@ function teardown() {
 module.exports = {
   state: state,
   source: source,
+  canShow: canShow,
   describe: describe,
   onChange: onChange,
   onError: onError,

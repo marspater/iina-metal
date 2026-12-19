@@ -63,7 +63,7 @@ class SubChooseViewController: NSViewController {
     scrollView.horizontalScrollElasticity = .none
     scrollView.verticalScrollElasticity = .none
     scrollView.wantsLayer = true
-    scrollView.layer?.cornerRadius = 6
+    scrollView.layer?.cornerRadius = .controlCornerRadius
     scrollView.setContentCompressionResistancePriority(.init(1), for: .vertical)
     view.addSubview(scrollView)
     scrollView.padding(.horizontal).spacing(.top(8), to: promptLabel)

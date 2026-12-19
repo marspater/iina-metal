@@ -78,7 +78,6 @@ class SettingsWindow: CommonWindow {
 
   private let searchBox: NSSearchField
   private lazy var completionPopover: NSPopover = createSearchPopover()
-  private var currentCompletionResults: [SettingsSearch.Entry] = []
 
   private var pendingHighlightItem: (id: Int, parentId: Int?)?
 
@@ -571,7 +570,7 @@ extension SettingsWindow {
           sectionLabel.textColor = .textBackgroundColor
           sectionLabel.translatesAutoresizingMaskIntoConstraints = false
           sectionLabel.wantsLayer = true
-          sectionLabel.layer?.cornerRadius = 3
+          sectionLabel.layer?.cornerRadius = .tagCornerRadius
           sectionLabel.drawsBackground = true
           sectionLabel.backgroundColor = .secondaryLabelColor
           addSubview(sectionLabel)
@@ -605,7 +604,7 @@ extension SettingsWindow {
           sectionLabel.textColor = .textBackgroundColor
           sectionLabel.translatesAutoresizingMaskIntoConstraints = false
           sectionLabel.wantsLayer = true
-          sectionLabel.layer?.cornerRadius = 3
+          sectionLabel.layer?.cornerRadius = .tagCornerRadius
           sectionLabel.drawsBackground = true
           sectionLabel.backgroundColor = .secondaryLabelColor
           addSubview(sectionLabel)

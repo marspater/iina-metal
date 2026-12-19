@@ -64,7 +64,7 @@ struct SettingsItem {
       view.addSubview(customView)
       customView.padding(.all)
       view.wantsLayer = true
-      view.layer?.cornerRadius = 6
+      view.layer?.cornerRadius = .controlCornerRadius
       view.layer?.masksToBounds = true
       return view
     }
@@ -823,7 +823,6 @@ struct SettingsItem {
     private var trailingLabel: SettingsLocalization.Key?
     private var customBinding = false
     private var customBindingBlock: ((NSTextField) -> Void)?
-    private var isLongText = false
     private var range: ClosedRange<Double>?
     private var allowsFloats = false
 
@@ -1233,7 +1232,7 @@ class SettingsAccessory {
         itemStackView.alignment = .leading
         itemStackView.setHuggingPriority(.init(100), for: .horizontal)
         box.contentView = itemStackView
-        box.cornerRadius = 6
+        box.cornerRadius = .controlCornerRadius
         // A choice is one radio button named after its title, with its description as help: the box
         // is an element now, so the two labels inside it are no longer read on their own.
         box.setAccessibilityElement(true)
@@ -1343,10 +1342,12 @@ class SettingsAccessory {
 
 
   class FileChooserView {
+    private let key: Preference.Key
     var textField: NSTextField
     var chooseButton: NSButton
 
     init(_ key: Preference.Key) {
+      self.key = key
       textField = NSTextField(labelWithString: "")
       textField.bind(.value, to: UserDefaults.standard, withKeyPath: key.rawValue)
       chooseButton = NSButton(
@@ -1360,8 +1361,8 @@ class SettingsAccessory {
     }
 
     @objc func chooseFolder(_ sender: AnyObject) {
-      Utility.quickOpenPanel(title: UIHelper.shared.localized("panel.choose_path"), chooseDir: true, sheetWindow: chooseButton.window) { url in
-        Preference.set(url.path, for: .screenshotFolder)
+      Utility.quickOpenPanel(title: UIHelper.shared.localized("panel.choose_path"), chooseDir: true, sheetWindow: chooseButton.window) { [key] url in
+        Preference.set(url.path, for: key)
         UserDefaults.standard.synchronize()
       }
     }

@@ -139,6 +139,8 @@ extension PlayerCore {
 
     if types.contains(.nsFilenames) {
       guard var paths = pb.propertyList(forType: .nsFilenames) as? [String] else { return [] }
+      // Looking at a remote file could block. The drop checks it.
+      if paths.contains(where: Utility.isOnRemoteVolume) { return .copy }
       paths = Utility.resolvePaths(paths)
       
       // check 3d lut files
@@ -171,6 +173,44 @@ extension PlayerCore {
     return []
   }
 
+  private func openDropped(_ paths: [String], useGlobalOpenRouting: Bool) -> Bool {
+    let paths = Utility.resolvePaths(paths)
+    // check 3d lut files
+    if paths.count == 1 && Utility.lut3dExt.contains(paths[0].lowercasedPathExtension) {
+      let result = addVideoFilter(MPVFilter(lavfiName: "lut3d", label: "iina_quickl3d", paramDict: [
+        "file": paths[0],
+        "interp": "nearest"
+        ]))
+      if result {
+        sendOSD(.addFilter("3D LUT"))
+      }
+      return result
+    }
+
+    let urls = paths.map{ URL(fileURLWithPath: $0) }
+    // try open files
+    guard let loadedFileCount = useGlobalOpenRouting ? PlayerCore.openURLs(urls) : openURLs(urls) else { return true }
+    if loadedFileCount == 0 {
+      // if no playable files, try add subtitle files
+      var loadedSubtitle = false
+      for url in urls {
+        if !url.hasDirectoryPath && Utility.supportedFileExt[.sub]!.contains(url.pathExtension.lowercased()) {
+          loadExternalSubFile(url)
+          loadedSubtitle = true
+        }
+      }
+      return loadedSubtitle
+    } else if loadedFileCount == 1 {
+      // loaded one file
+      info.shouldAutoLoadFiles = true
+      return true
+    } else {
+      // add multiple files to playlist
+      sendOSD(.addToPlaylist(loadedFileCount))
+      return true
+    }
+  }
+
   /**
    Get called for all drag-and-drop enabled window/views in their `performDragOperation(_:)`.
 
@@ -184,42 +224,14 @@ extension PlayerCore {
     guard let types = pb.types else { return false }
 
     if types.contains(.nsFilenames) {
-      guard var paths = pb.propertyList(forType: .nsFilenames) as? [String] else { return false }
-      paths = Utility.resolvePaths(paths)
-      // check 3d lut files
-      if paths.count == 1 && Utility.lut3dExt.contains(paths[0].lowercasedPathExtension) {
-        let result = addVideoFilter(MPVFilter(lavfiName: "lut3d", label: "iina_quickl3d", paramDict: [
-          "file": paths[0],
-          "interp": "nearest"
-          ]))
-        if result {
-          sendOSD(.addFilter("3D LUT"))
-        }
-        return result
+      guard let paths = pb.propertyList(forType: .nsFilenames) as? [String] else { return false }
+      guard paths.contains(where: Utility.isOnRemoteVolume) else {
+        return openDropped(paths, useGlobalOpenRouting: useGlobalOpenRouting)
       }
-
-      let urls = paths.map{ URL(fileURLWithPath: $0) }
-      // try open files
-      guard let loadedFileCount = useGlobalOpenRouting ? PlayerCore.openURLs(urls) : openURLs(urls) else { return true }
-      if loadedFileCount == 0 {
-        // if no playable files, try add subtitle files
-        var loadedSubtitle = false
-        for url in urls {
-          if !url.hasDirectoryPath && Utility.supportedFileExt[.sub]!.contains(url.pathExtension.lowercased()) {
-            loadExternalSubFile(url)
-            loadedSubtitle = true
-          }
-        }
-        return loadedSubtitle
-      } else if loadedFileCount == 1 {
-        // loaded one file
-        info.shouldAutoLoadFiles = true
-        return true
-      } else {
-        // add multiple files to playlist
-        sendOSD(.addToPlaylist(loadedFileCount))
-        return true
+      Utility.whenVolumesRespond(to: paths) { [self] in
+        _ = openDropped(paths, useGlobalOpenRouting: useGlobalOpenRouting)
       }
+      return true
     } else if types.contains(.nsURL) {
       guard let url = pb.propertyList(forType: .nsURL) as? [String] else { return false }
       openURLString(url[0])

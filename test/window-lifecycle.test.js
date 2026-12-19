@@ -43,7 +43,7 @@ ok("background tasks are counted, not flagged",
   /backgroundTaskCount \+= 1/.test(core) && /backgroundTaskCount -= 1/.test(core) && !/backgroundTaskInUse = (true|false)/.test(core));
 ok("cross-thread PlaybackInfo properties are atomic",
   ["currentURL", "videoDuration", "currentSubsInfo", "currentVideosInfo"].every((n) => new RegExp("@Atomic var " + n + "\\b").test(info)));
-ok("thumbnail cache read is checked against the current file", /guard info\.mpvMd5 == cacheName, info\.state\.active/.test(core));
+ok("thumbnail cache read is checked against the current file", /guard info\.currentURL == url, info\.mpvMd5 == cacheName, info\.state\.active/.test(core));
 ok("late thumbnails are compared with the current file on the main thread",
   /func didGenerate\([^{]*\{\s*DispatchQueue\.main\.async \{ \[self\] in\s*guard let url = info\.currentURL, url\.path == filename/.test(core));
 ok("no attribute is written to a file on a remote volume",
@@ -58,5 +58,35 @@ const subtitleSearch = src.functionBody(src.read("iina/AutoFileMatcher.swift") |
 ok("subtitles are not looked for on a remote volume, next to the video or in a search folder",
   /isOnRemoteVolume\(currentFolder\.path\) \? \[\] :/.test(subtitleSearch) &&
   /isOnRemoteVolume\(pathURL[^\n]*\{ continue \}[\s\S]*contentsOfDirectory/.test(subtitleSearch));
+
+// Nearly every call that takes a path blocks while a volume does not respond, so each way to open a file asks the
+// volume first, in the background.
+const before = (file, func, call) => {
+  const body = src.functionBody(src.read(file) || "", "func " + func) || "";
+  const guard = body.indexOf("whenVolumesRespond(");
+  return guard >= 0 && guard < body.indexOf(call);
+};
+ok("every way to open a file waits for its volume in the background", [
+  ["iina/PlayerCore.swift", "openURLsWhenReady(", "openURLs("],
+  ["iina/PlayerCore.swift", "openURLString(", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "applicationDidFinishLaunching(", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "handleOpenFile()", "URL(fileURLWithPath"],
+  ["iina/AppDelegate.swift", "openFile(_ sender", "noteNewRecentDocumentURL"],
+  ["iina/HistoryWindowController.swift", "playInNewWindowAction(", "openURLs("],
+  ["iina/SidebarPlaylistPane.swift", "contextMenuPlayInNewWindow(", "openURLs("],
+  ["iina/SidebarPlaylistPane.swift", "pasteFromPasteboard(", "getPlayableFiles("],
+  ["iina/SidebarPlaylistPane.swift", "addFileAction(", "getPlayableFiles("],
+  ["iina/Utility.swift", "revealInFinder(", "activateFileViewerSelecting("],
+].every((entry) => before(...entry)) &&
+  [["iina/PlayerCore.swift", "openURL(_ url"], ["iina/HistoryWindowController.swift", "playAction("]].every(([file, func]) => {
+    const body = src.functionBody(src.read(file) || "", "func " + func) || "";
+    return body.includes("openURLsWhenReady(") && !body.includes("openURLs(");
+  }));
+ok("a network address is not checked as a local path",
+  /whenVolumesRespond\(to: urls\.filter\(\\\.isFileURL\)/.test(src.read("iina/Utility.swift") || "") &&
+  /whenVolumesRespond\(to: urls,/.test(src.functionBody(src.read("iina/PlayerCore.swift") || "", "func openURLsWhenReady(") || ""));
+ok("the title of a remote file does not make AppKit read it",
+  /isRemoteFile \{[\s\S]*?representedURL = nil/.test(src.functionBody(src.read("iina/MainWindowController.swift") || "", "override func updateTitle()") || "") &&
+  /isRemoteFile \? url\.lastPathComponent/.test(src.functionBody(src.read("iina/Titlebar.swift") || "", "func updateTitle()") || ""));
 
 finish("WINDOW LIFECYCLE CHECKS");

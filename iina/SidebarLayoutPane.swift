@@ -7,12 +7,6 @@
 //
 
 
-fileprivate extension LayoutValue {
-  static let sidebarSettingsSpacing = LayoutValue(10, 6)
-  static let liquidGlassSettingsSpacing = LayoutValue(6, 5)
-}
-
-
 fileprivate let ui = UIHelper.shared
 
 
@@ -22,7 +16,6 @@ class SidebarLayoutPane: SidebarScrollView {
 
   private var videoSettingsStack: NSStackView!
   private var themeSettingStack: NSStackView!
-  private var lockAspectSwitch: NSSwitch!
   private var lockWindowAspectStack: NSStackView!
   private var dockedUIStack: NSStackView!
   private var oscLayoutSelector: OSCLayoutSelector!
@@ -38,7 +31,7 @@ class SidebarLayoutPane: SidebarScrollView {
     themeSettingStack = ui.vStack(
       spacing: .sidebarItemSpacing,
       ui.hStack(
-        ui.image("circle.lefthalf.filled", "circle.lefthalf.fill", size: 20, config: .sidebarIconConfig),
+        ui.image("circle.lefthalf.filled", "circle.lefthalf.fill", size: 16, config: .sidebarIconConfig),
         ui.label("settings.themeMaterial.desc"),
         ui.flexibleSpace(),
         ThemeSwitch(.themeMaterial),
@@ -48,32 +41,32 @@ class SidebarLayoutPane: SidebarScrollView {
     themeSettingStack.addArrangedSubview(ui.vStack(
       spacing: .sidebarItemSpacing,
       ui.hStack(
-        ui.image("capsule.on.rectangle.liquid.glass", "liquid.glass", size: 20, config: .sidebarIconConfig),
+        ui.image("capsule.on.rectangle.liquid.glass", "liquid.glass", size: 16, config: .sidebarIconConfig),
         ui.label("sidebar.liquid_glass"),
         ui.flexibleSpace(),
       ),
       ui.vStack(
-        spacing: .liquidGlassSettingsSpacing,
+        spacing: .sidebarItemSpacing,
         ui.hStack(
           ui.space(),
           ui.image("osd", size: 16, config: .sidebarIconConfig),
           ui.label("settings.$OnScreenDisplay", isSmall: true),
           ui.flexibleSpace(),
-          ui.toggleButton(bindTo: .useLiquidGlassOSD, size: .mini)
+          ui.toggleButton(bindTo: .useLiquidGlassOSD, size: .small)
         ),
         ui.hStack(
           ui.space(),
           ui.image("osc.floating", size: 16, config: .sidebarIconConfig),
           ui.label("settings.$OnScreenController", isSmall: true),
           ui.flexibleSpace(),
-          ui.toggleButton(bindTo: .useLiquidGlassOSC, size: .mini)
+          ui.toggleButton(bindTo: .useLiquidGlassOSC, size: .small)
         ),
         ui.hStack(
           ui.space(),
           ui.image("sidebar.squares.trailing", size: 16, config: .sidebarIconConfig),
           ui.label("sidebar.sidebar", isSmall: true),
           ui.flexibleSpace(),
-          ui.toggleButton(bindTo: .useLiquidGlassSidebar, size: .mini)
+          ui.toggleButton(bindTo: .useLiquidGlassSidebar, size: .small)
         ),
       )
     ))
@@ -83,7 +76,7 @@ class SidebarLayoutPane: SidebarScrollView {
     })
 
     stack.addArrangedSubview(Container(ui.hStack(
-      ui.image("rectangle.grid.3x2.fill", size: 20, config: .sidebarIconConfig),
+      ui.image("rectangle.grid.3x2.fill", size: 16, config: .sidebarIconConfig),
       ui.label("sidebar.compact_interface"),
       ui.flexibleSpace(),
       ui.toggleButton(bindTo: .compactUI, size: .small)
@@ -95,14 +88,14 @@ class SidebarLayoutPane: SidebarScrollView {
 
     videoSettingsStack.addArrangedSubview(ui.hStack(
       ui.image("custom.arrow.up.left.and.down.right.and.arrow.up.right.and.down.left.rectangle",
-               size: 20, config: .sidebarIconConfig),
+               size: 16, config: .sidebarIconConfig),
       ui.label("sidebar.edge_to_edge_video"),
       ui.flexibleSpace(),
       ui.toggleButton(bindTo: .edgeToEdgeVideo, size: .small)
     ))
 
     self.lockWindowAspectStack = ui.hStack(
-      ui.image("custom.lock.rectangle", size: 20, config: .sidebarIconConfig),
+      ui.image("custom.lock.rectangle", size: 16, config: .sidebarIconConfig),
       ui.label("sidebar.lock_window_aspect"),
       ui.flexibleSpace(),
       ui.toggleButton(bindTo: .unlockWindowAspectRatio, size: .small, inverted: true)
@@ -110,7 +103,7 @@ class SidebarLayoutPane: SidebarScrollView {
     videoSettingsStack.addArrangedSubview(lockWindowAspectStack)
 
     self.dockedUIStack = ui.hStack(
-      ui.image("dock.arrow.down.rectangle", size: 20, config: .sidebarIconConfig),
+      ui.image("dock.arrow.down.rectangle", size: 16, config: .sidebarIconConfig),
       ui.label("sidebar.docked"),
       ui.flexibleSpace(),
       ui.toggleButton(bindTo: .dockedControlBarAndTitlebar, size: .small)
@@ -144,7 +137,7 @@ class SidebarLayoutPane: SidebarScrollView {
 
     documentView!.addSubview(stack)
     stack.padding(.horizontal(.sidebarMargin), from: self)
-    stack.padding(.vertical(4))
+    stack.padding(.top(4), .bottom(.sidebarMargin))
   }
   
   @MainActor required init?(coder: NSCoder) {
@@ -184,8 +177,8 @@ class SidebarLayoutPane: SidebarScrollView {
     container.addSubview(label)
     container.addSubview(stack)
     label.padding(.top, .leading, .trailing(greaterThan: 0))
-    stack.padding(.bottom(8), .horizontal(greaterThan: 0)).center(.x)
-      .spacing(.top(.sidebarStackViewSpacing), to: label)
+    stack.padding(.bottom, .horizontal(greaterThan: 0)).center(.x)
+      .spacing(.top(.sidebarItemSpacing), to: label)
 
     return container
   }
@@ -221,7 +214,7 @@ class SidebarLayoutPane: SidebarScrollView {
       ("puzzlepiece.extension.fill", "sidebar.plugins", Preference.Key.sidebarPluginsDisplayAtLeading),
     ]
     let stack = Container(ui.vStack(
-      spacing: .sidebarSettingsSpacing,
+      spacing: .sidebarItemSpacing,
       config.map { img, text, key in
         ui.hStack(
           ui.image(img, config: .sidebarIconConfig),
@@ -237,8 +230,8 @@ class SidebarLayoutPane: SidebarScrollView {
     container.addSubview(label)
     container.addSubview(stack)
     label.padding(.top, .leading, .trailing(greaterThan: 0))
-    stack.padding(.bottom(8), .horizontal)
-      .spacing(.top(.sidebarStackViewSpacing), to: label)
+    stack.padding(.bottom, .horizontal)
+      .spacing(.top(.sidebarItemSpacing), to: label)
 
     return container
   }
@@ -271,7 +264,7 @@ fileprivate class SideBarButton: NSView {
     wantsLayer = true
     let background = CAGradientLayer()
     background.borderWidth = 1
-    background.cornerRadius = 8
+    background.cornerRadius = .controlCornerRadius
     background.colors = [
       NSColor.gray.withAlphaComponent(0.1).cgColor,
       NSColor.gray.withAlphaComponent(0.15).cgColor
@@ -323,7 +316,7 @@ class OSCLayoutSelector: NSBox {
       super.init(frame: .zero)
       translatesAutoresizingMaskIntoConstraints = false
       boxType = .custom
-      cornerRadius = 8
+      cornerRadius = .controlCornerRadius
 
       // The tile is a choice, drawn as a filled box with a border when it is the current one, and it
       // was mouse-only: declare it as one radio button of the group, named after the position it

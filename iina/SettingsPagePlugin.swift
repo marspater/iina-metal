@@ -122,10 +122,6 @@ fileprivate class PluginUpdateView: SettingsContainer {
   lazy var itemID = SettingsContainerUUID.next()
   let view: NSView
 
-  func getContainer() -> NSView {
-    return view
-  }
-
   enum Status {
     case refreshing
     case error
@@ -178,7 +174,10 @@ fileprivate class PluginUpdateView: SettingsContainer {
     page.listView.checkForAllPluginUpdates()
   }
 
+  private(set) var status = Status.refreshing
+
   func update(_ status: Status) {
+    self.status = status
     switch status {
     case .error:
       checkUpdateLabel.stringValue = ui.localized("$ErrorCheckingUpdates")
@@ -270,10 +269,9 @@ fileprivate class PluginListView: SettingsAccessory.Base {
         }
         PluginListView.pluginHasUpdate = dict
 
-        let numOfUpdates = UInt(dict.values.filter{ $0 }.count)
-        Logger.log("Finished checking for plugin updates, \(numOfUpdates) updates found")
+        Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
 
-        updateView.update(.foundUpdate(numOfUpdates))
+        updateView.update(.foundUpdate(UInt(dict.values.filter { $0 }.count)))
         self.tableView.reloadData()
       } catch let error {
         Logger.log("Error checking for plugin updates: \(error)", level: .error)
@@ -329,6 +327,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         updateBtn.target = self
         updateBtn.action = #selector(updateBtnAction)
+        updateBtn.setIconLabel(UIHelper.shared.localized("settings.update_plugin"))
 
         devLabel = NSTextField(labelWithString: "DEV")
         devLabel.isHidden = !plugin.isExternal
@@ -337,7 +336,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         devLabel.drawsBackground = true
         devLabel.backgroundColor = .systemIndigo
         devLabel.wantsLayer = true
-        devLabel.layer?.cornerRadius = 3
+        devLabel.layer?.cornerRadius = .tagCornerRadius
 
         let nameStackView = NSStackView()
         nameStackView.translatesAutoresizingMaskIntoConstraints = false
@@ -354,6 +353,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         actionsBtn.isBordered = false
         actionsBtn.target = self
         actionsBtn.action = #selector(actionsBtnAction)
+        actionsBtn.setIconLabel(UIHelper.shared.localized("menu.more_plugin"))
         actionsBtn.size(width: 16, height: 16)
 
         [enabledSwitch, nameLabel, progressIndicator, versionLabel, updateBtn, devLabel, actionsBtn].forEach {
@@ -379,6 +379,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         aboutBtn.translatesAutoresizingMaskIntoConstraints = false
         aboutBtn.target = self
         aboutBtn.action = #selector(aboutBtnAction)
+        aboutBtn.setIconLabel(UIHelper.shared.localized("settings.more_info"))
 
         self.addSubview(stackView)
         self.addSubview(aboutBtn)
@@ -433,6 +434,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         }
         // labels and buttons will be reset on reload
         reloadRow()
+        listView.showUpdateCount()
       }
     }
 
@@ -489,25 +491,34 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
       let originalRow = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == id })
       else { return false }
 
+    let destRow = originalRow < row ? row - 1 : row
     let p = JavascriptPlugin.plugins.remove(at: originalRow)
-    JavascriptPlugin.plugins.insert(p, at: originalRow < row ? row - 1 : row)
+    JavascriptPlugin.plugins.insert(p, at: destRow)
     JavascriptPlugin.savePluginOrder()
 
     tableView.beginUpdates()
-    tableView.moveRow(at: originalRow, to: row)
+    tableView.moveRow(at: originalRow, to: destRow)
     tableView.endUpdates()
     return true
   }
 }
 
 extension PluginListView {
+  /// Counts again after a plugin was updated or removed. Without a finished check there is nothing to count.
+  fileprivate func showUpdateCount() {
+    guard case .foundUpdate = page.updateView.status else { return }
+    page.updateView.update(.foundUpdate(UInt(PluginListView.pluginHasUpdate.values.filter { $0 }.count)))
+  }
+
   @objc func uninstallAction(_ sender: NSMenuItem) {
     guard let currentPlugin = sender.representedObject as? JavascriptPlugin else { return }
     Utility.quickAskPanel("plugin_uninstall", titleArgs: [currentPlugin.name], sheetWindow: view.window!) { response in
       if response == .alertFirstButtonReturn {
         currentPlugin.enabled = false
         currentPlugin.remove()
+        PluginListView.pluginHasUpdate[currentPlugin.identifier] = nil
         self.tableView.reloadData()
+        self.showUpdateCount()
       }
     }
   }
@@ -600,19 +611,19 @@ fileprivate class PluginDetailsWindow: NSWindow {
     }
 
     contentView.addSubview(iconView)
-    iconView.padding(.leading(16), .top(20))
+    iconView.padding(.leading(.sheetMargin), .top(.sheetMargin + 4))
     contentView.addSubview(nameLabel)
-    nameLabel.padding(.top(16)).spacing(.leading(8), to: iconView)
+    nameLabel.padding(.top(.sheetMargin)).spacing(.leading(8), to: iconView)
     contentView.addSubview(versionLabel)
     versionLabel.spacing(.top(4), to: nameLabel).spacing(.leading(8), to: iconView)
     contentView.addSubview(segControl)
-    segControl.padding(.top(16), .trailing(16))
+    segControl.padding(.top(.sheetMargin), .trailing(.sheetMargin))
     contentView.addSubview(okButton)
-    okButton.padding(.bottom(16), .trailing(16))
+    okButton.padding(.bottom(.sheetMargin), .trailing(.sheetMargin))
 
     createWebView()
     contentView.addSubview(webView)
-    webView.padding(.horizontal(16))
+    webView.padding(.horizontal(.sheetMargin))
       .spacing(.top(12), to: segControl)
       .spacing(.bottom(16), to: okButton)
 

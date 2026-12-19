@@ -395,13 +395,13 @@ test("an append mpv refuses is retried on the next update and never reported as 
 
   const reports = host.sidebarMessages
     .filter(([name]) => name === "update")
-    .map(([, message]) => Array.from(message.activeNames));
-  assert.deepEqual(reports[0], ["CfL Chroma"], "only the shader mpv took is reported active");
+    .map(([, message]) => message.chain + (message.partial ? " (partial)" : ""));
+  assert.equal(reports[0], "CfL Chroma (partial)", "only the shader mpv took is reported active");
   assert.deepEqual(shaderNames(host.properties["glsl-shaders"]), [
     "ravu-zoom-ar-r3.hook",
     "CfL_Prediction.glsl",
   ]);
-  assert.deepEqual(reports[reports.length - 1], ["RAVU-Zoom-AR r3", "CfL Chroma"]);
+  assert.equal(reports[reports.length - 1], "RAVU-Zoom + CfL Chroma");
 });
 
 test("a chain mpv keeps refusing is retried a few times and then left alone", () => {
@@ -484,10 +484,10 @@ test("an option a later plan introduces is still handed back on unload", () => {
 test("a silently refused append is retried and never reported as active", () => {
   const host = createHost({ failAppends: 1, silent: true });
   host.start();
-  const reports = host.sidebarMessages.filter(([n]) => n === "update").map(([, m]) => Array.from(m.activeNames));
-  assert.deepEqual(reports[0], ["CfL Chroma"]);
+  const reports = host.sidebarMessages.filter(([n]) => n === "update").map(([, m]) => m.chain);
+  assert.equal(reports[0], "CfL Chroma");
   assert.equal(host.properties["glsl-shaders"].length, 2);
-  assert.deepEqual(reports[reports.length - 1], ["RAVU-Zoom-AR r3", "CfL Chroma"]);
+  assert.equal(reports[reports.length - 1], "RAVU-Zoom + CfL Chroma");
 });
 
 test("a silently refused removal keeps the shader owned", () => {
@@ -617,6 +617,55 @@ test("switching to a manual mode applies that mode's chain", () => {
   host.events["sidebar:setMode"]({ mode: "off" });
   host.flush();
   assert.deepEqual(host.properties["glsl-shaders"], []);
+});
+
+test("a resize that keeps the chain still updates the scale in the sidebar", () => {
+  const host = createHost();
+  host.setVideo({
+    width: 720, height: 406, "video-out-params/w": 720, "video-out-params/h": 406, "osd-width": 1656, "osd-height": 934,
+  });
+  host.start();
+  const chain = host.properties["glsl-shaders"].slice();
+  host.setVideo({ "osd-width": 3420, "osd-height": 2148 });
+  host.emit("iina.window-resized");
+  assert.deepEqual(host.properties["glsl-shaders"], chain);
+  const [, shown] = host.sidebarMessages[host.sidebarMessages.length - 1];
+  assert.equal(shown.video.viewportWidth, 3420);
+  assert.equal(shown.meta.scale, 4.75);
+});
+
+const shownIn = (host) => host.sidebarMessages[host.sidebarMessages.length - 1][1];
+
+test("a shader its own size condition skips is named as idle", () => {
+  const host = createHost();
+  host.setVideo({
+    width: 720, height: 406, "video-out-params/w": 720, "video-out-params/h": 406, "osd-width": 864, "osd-height": 488,
+  });
+  host.start();
+  assert.match(shownIn(host).chain, /^NNEDI3-64 \(idle below 1\.42×\) \+ CfL Chroma/);
+  host.setVideo({ "osd-width": 1656, "osd-height": 934 });
+  host.emit("iina.window-resized");
+  assert.equal(shownIn(host).chain, "NNEDI3-64 + CfL Chroma");
+});
+
+test("comparing with no chain of ours leaves nothing switched on", () => {
+  const host = createHost();
+  host.start();
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.events["sidebar:toggleCompare"]();
+  assert.equal(shownIn(host).tier, "off");
+  host.events["sidebar:setMode"]({ mode: "live-action" });
+  assert.equal(shownIn(host).tier, "live-hd");
+});
+
+test("a new file clears the last one's details until its video is known", () => {
+  const host = createHost();
+  host.start();
+  assert.ok(shownIn(host).video);
+  host.setVideo({ "video-params/w": 0 });
+  host.emit("iina.file-started");
+  assert.equal(shownIn(host).video, null);
+  assert.equal(shownIn(host).chain, "");
 });
 
 console.log(`\nALL ${passed} PLUGIN TESTS PASSED!`);

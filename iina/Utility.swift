@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import Synchronization
 import UniformTypeIdentifiers
 
 typealias PK = Preference.Key
@@ -318,59 +319,6 @@ class Utility {
   }
 
   /**
-   Pop up a username and password panel.
-   - parameters:
-     - key: A localization key. "alert.`key`.title" will be used as alert title, and "alert.`key`.message" will be the informative text.
-     - titleComment: (Optional) Comment for title key.
-     - messageComment: (Optional) Comment for message key.
-   - Returns: Whether user dismissed the panel by clicking OK.
-   */
-  static func quickUsernamePasswordPanel(_ key: String, titleComment: String? = nil, messageComment: String? = nil, sheetWindow: NSWindow? = nil, callback: @escaping (String, String) -> Void) {
-    let quickLabel: (String, Int) -> NSTextField = { title, yPos in
-      let label = NSTextField(frame: NSRect(x: 0, y: yPos, width: 240, height: 14))
-      label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-      label.stringValue = title
-      label.drawsBackground = false
-      label.isBezeled = false
-      label.isSelectable = false
-      label.isEditable = false
-      return label
-    }
-    let panel = NSAlert()
-    let titleKey = "alert." + key + ".title"
-    let messageKey = "alert." + key + ".message"
-    panel.messageText = UIHelper.string(titleKey, comment: titleComment ?? titleKey)
-    panel.informativeText = UIHelper.string(messageKey, comment: messageComment ?? messageKey)
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 82))
-    view.addSubview(quickLabel(UIHelper.string("general.username", comment: "Username") + ":", 68))
-    let input = NSTextField(frame: NSRect(x: 0, y: 42, width: 240, height: 24))
-    input.lineBreakMode = .byClipping
-    input.usesSingleLineMode = true
-    input.cell?.isScrollable = true
-    view.addSubview(input)
-    view.addSubview(quickLabel(UIHelper.string("general.password", comment: "Password") + ":", 26))
-    let pwField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-    view.addSubview(pwField)
-    input.nextKeyView = pwField
-    panel.accessoryView = view
-    panel.addButton(withTitle: UIHelper.string("general.ok", comment: "OK"))
-    panel.addButton(withTitle: UIHelper.string("general.cancel", comment: "Cancel"))
-    panel.window.initialFirstResponder = input
-    if let sheetWindow {
-      panel.beginSheetModal(for: sheetWindow) { response in
-        if response == .alertFirstButtonReturn {
-          callback(input.stringValue, pwField.stringValue)
-        }
-      }
-    } else {
-      let response = panel.runModal()
-      if response == .alertFirstButtonReturn {
-        callback(input.stringValue, pwField.stringValue)
-      }
-    }
-  }
-
-  /**
    Pop up a font picker panel.
    - parameters:
      - sheetWindow: The window to attach as a sheet
@@ -498,11 +446,6 @@ class Utility {
 
   // MARK: - Util functions
 
-  static func setBoldTitle(for button: NSButton, _ active: Bool) {
-    button.attributedTitle = NSAttributedString(string: button.title,
-                                                attributes: FontAttributes(font: active ? .systemBold : .system, size: .system, align: .center).value)
-  }
-
   static func toDisplaySubScale(fromRealSubScale realScale: Double) -> Double {
     return realScale >= 1 ? realScale : -1 / realScale
   }
@@ -567,29 +510,88 @@ class Utility {
   ///
   /// This reads the kernel's mount table and never touches the file, so it returns at once even if the volume
   /// has stopped responding. Asking the file itself would block for as long as the volume does.
-  static func isOnRemoteVolume(_ path: String) -> Bool {
-    if path.contains("/Library/CloudStorage/") { return true }
+  static func isOnRemoteVolume(_ path: String) -> Bool { remoteVolume(of: path) != nil }
+
+  /// The folder where the remote volume that holds the path is mounted, or `nil` if the path is on a local one.
+  private static func remoteVolume(of path: String) -> String? {
+    if let cloud = path.range(of: "/Library/CloudStorage/") {
+      return String(path[..<cloud.upperBound] + path[cloud.upperBound...].prefix(while: { $0 != "/" }))
+    }
     var mounts: UnsafeMutablePointer<statfs>?
     let count = getmntinfo_r_np(&mounts, MNT_NOWAIT)
-    guard count > 0, let mounts else { return false }
+    guard count > 0, let mounts else { return nil }
     defer { free(mounts) }
     var longest = 0
-    var isRemote = false
+    var remote: String?
     for index in 0..<Int(count) {
       var mount = mounts[index]
       let folder = withUnsafeBytes(of: &mount.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
       guard folder.utf8.count >= longest, folder == "/" || path == folder || path.hasPrefix(folder + "/") else { continue }
       let type = withUnsafeBytes(of: &mount.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
       longest = folder.utf8.count
-      isRemote = mount.f_flags & UInt32(MNT_LOCAL) == 0 || type.contains("fuse")
+      remote = mount.f_flags & UInt32(MNT_LOCAL) == 0 || type.contains("fuse") ? folder : nil
     }
-    return isRemote
+    return remote
   }
 
   /// Whether the file can be offered to the user. A file on a remote volume is assumed to be there, because
   /// checking could block the main thread.
   static func isProbablyAvailable(_ url: URL) -> Bool {
     !url.isFileURL || isOnRemoteVolume(url.path) || FileManager.default.fileExists(atPath: url.path)
+  }
+
+  /// Runs `body` on main once the remote volumes that hold the files have answered, or shows an alert instead.
+  ///
+  /// On a volume that has stopped responding nearly every call that takes a path blocks for as long as the volume
+  /// does, AppKit's included and even `URL(fileURLWithPath:)`. So this must come before any of them. Without a remote
+  /// file `body` runs at once.
+  static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) {
+    let remote = paths.compactMap { path in remoteVolume(of: path).map { (path: path, volume: $0) } }
+    guard !remote.isEmpty else { return body() }
+    let answers = DispatchGroup()
+    let unanswered = Mutex(remote.map(\.path))
+    for (path, volume) in remote {
+      let queue = volumeQueues.withLock { queues in
+        let queue = queues[volume] ?? DispatchQueue(label: "IINAVolume \(volume)", qos: .userInitiated)
+        queues[volume] = queue
+        return queue
+      }
+      queue.async(group: answers) {
+        access(path, F_OK)
+        unanswered.withLock { $0.removeAll { $0 == path } }
+      }
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let responds = answers.wait(timeout: .now() + 10) == .success
+      let late = unanswered.withLock { $0.first } ?? remote[0].path
+      DispatchQueue.main.async {
+        // The players are shut down while the app quits, and using one then can crash.
+        guard !AppDelegate.shared.isTerminating else { return }
+        if responds {
+          body()
+        } else {
+          showAlert("volume_not_responding", arguments: [(late as NSString).lastPathComponent])
+        }
+      }
+    }
+  }
+
+  /// Does not mistake the path of a network address for a local one.
+  static func whenVolumesRespond(to urls: [URL], then body: @escaping () -> Void) {
+    whenVolumesRespond(to: urls.filter(\.isFileURL).map(\.path), then: body)
+  }
+
+  /// One queue for each remote volume. A volume that has stopped responding blocks its queue's thread until it comes
+  /// back, and further attempts wait behind it instead of blocking a thread each.
+  private static let volumeQueues = Mutex<[String: DispatchQueue]>([:])
+
+  static func revealInFinder(_ urls: [URL]) {
+    whenVolumesRespond(to: urls) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+  }
+
+  /// A file URL made without asking a remote volume whether the path is a folder, which could block.
+  static func fileURL(_ path: String) -> URL {
+    isOnRemoteVolume(path) ? URL(fileURLWithPath: path, isDirectory: false) : URL(fileURLWithPath: path)
   }
 
   /// Make sure the block is executed on the main thread. Be careful since it uses `sync`. Keep the block minimal.
@@ -613,80 +615,6 @@ class Utility {
   }
 
   // MARK: - Util classes
-
-  class FontAttributes {
-    struct AttributeType {
-      enum Align {
-        case left
-        case center
-        case right
-      }
-      enum Size {
-        case system
-        case small
-        case mini
-        case pt(Float)
-      }
-      enum Font {
-        case system
-        case systemBold
-        case name(String)
-      }
-    }
-
-    var align: AttributeType.Align
-    var size: AttributeType.Size
-    var font: AttributeType.Font
-
-    init(font: AttributeType.Font, size: AttributeType.Size, align: AttributeType.Align) {
-      self.font = font
-      self.size = size
-      self.align = align
-    }
-
-    var value : [NSAttributedString.Key : Any]? {
-      get {
-        let f: NSFont?
-        let s: CGFloat
-        let a = NSMutableParagraphStyle()
-        switch self.size {
-        case .system:
-          s = NSFont.systemFontSize
-        case .small:
-          s = NSFont.systemFontSize(for: .small)
-        case .mini:
-          s = NSFont.systemFontSize(for: .mini)
-        case .pt(let point):
-          s = CGFloat(point)
-        }
-        switch self.font {
-        case .system:
-          f = NSFont.systemFont(ofSize: s)
-        case .systemBold:
-          f = NSFont.boldSystemFont(ofSize: s)
-        case .name(let n):
-          f = NSFont(name: n, size: s)
-        }
-        switch self.align {
-        case .left:
-          a.alignment = .left
-        case .center:
-          a.alignment = .center
-        case .right:
-          a.alignment = .right
-        }
-        if let f {
-          NSFont.systemFont(ofSize: NSFont.systemFontSize)
-          return [
-            .font: f,
-            .paragraphStyle: a
-          ]
-        } else {
-          return nil
-        }
-      }
-    }
-  }
 
 
   // http://stackoverflow.com/questions/31701326/
@@ -716,9 +644,6 @@ class Utility {
 }
 
 // http://stackoverflow.com/questions/33294620/
-func rawPointerOf<T : AnyObject>(obj : T) -> UnsafeRawPointer {
-  return UnsafeRawPointer(Unmanaged.passUnretained(obj).toOpaque())
-}
 
 func mutableRawPointerOf<T : AnyObject>(obj : T) -> UnsafeMutableRawPointer {
   return UnsafeMutableRawPointer(Unmanaged.passUnretained(obj).toOpaque())
@@ -727,14 +652,6 @@ func mutableRawPointerOf<T : AnyObject>(obj : T) -> UnsafeMutableRawPointer {
 
 func bridge<T : AnyObject>(ptr : UnsafeRawPointer) -> T {
   return Unmanaged<T>.fromOpaque(ptr).takeUnretainedValue()
-}
-
-func bridgeRetained<T : AnyObject>(obj : T) -> UnsafeRawPointer {
-  return UnsafeRawPointer(Unmanaged.passRetained(obj).toOpaque())
-}
-
-func bridgeTransfer<T : AnyObject>(ptr : UnsafeRawPointer) -> T {
-  return Unmanaged<T>.fromOpaque(ptr).takeRetainedValue()
 }
 
 enum LoopMode {

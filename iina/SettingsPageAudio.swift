@@ -183,6 +183,20 @@ fileprivate class AudioOutputDeviceView: SettingsContainer {
   func makeView() -> NSView {
     audioDevicePopUp.translatesAutoresizingMaskIntoConstraints = false
     audioDevicePopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    audioDevicePopUp.target = self
+    audioDevicePopUp.action = #selector(audioDeviceAction)
+
+    view.addSubview(audioDevicePopUp)
+    audioDevicePopUp.padding(.top(topConstraintOffset), .bottom(8), .leading(SettingsSubList.indent), .trailing(8))
+
+    refreshDevices()
+    // Devices come and go while the app runs, and the driver can change.
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshDevices),
+                                           name: NSPopUpButton.willPopUpNotification, object: audioDevicePopUp)
+    return view
+  }
+
+  @objc private func refreshDevices() {
     audioDevicePopUp.removeAllItems()
 
     let audioDevices = PlayerCore.active.getAudioDevices()
@@ -232,14 +246,6 @@ fileprivate class AudioOutputDeviceView: SettingsContainer {
       audioDevicePopUp.lastItem!.representedObject = device
       audioDevicePopUp.select(audioDevicePopUp.lastItem!)
     }
-
-    audioDevicePopUp.target = self
-    audioDevicePopUp.action = #selector(audioDeviceAction)
-
-    view.addSubview(audioDevicePopUp)
-    audioDevicePopUp.padding(.top(topConstraintOffset), .bottom(8), .leading(SettingsSubList.indent), .trailing(8))
-
-    return view
   }
 
   @objc func audioDeviceAction(_ sender: Any) {

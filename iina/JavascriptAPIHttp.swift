@@ -10,8 +10,6 @@ import Foundation
 import JavaScriptCore
 import Just
 
-fileprivate typealias JustRequestFunc = (URLComponentsConvertible, [String : Any], [String : Any]) -> HTTPResult
-
 @objc protocol JavascriptAPIHttpExportable: JSExport {
   func get(_ url: String, _ options: [String: Any]?) -> JSValue?
   func post(_ url: String, _ options: [String: Any]?) -> JSValue?

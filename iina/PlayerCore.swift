@@ -452,6 +452,7 @@ class PlayerCore: NSObject {
   @discardableResult
   func openURLs(_ urls: [URL], shouldAutoLoad autoLoad: Bool = true) -> Int? {
     guard !urls.isEmpty else { return 0 }
+    openRequest += 1
     let urls = Utility.resolveURLs(urls)
 
     // Handle folder URL (to support mpv shuffle, etc), BD folders and m3u / m3u8 files first.
@@ -497,8 +498,28 @@ class PlayerCore: NSObject {
     return count
   }
 
+  /// Counts what this player was asked to open, so a file that had to wait for its volume does not replace
+  /// something the user opened after it.
+  private var openRequest = 0
+
+  private func ifStillWanted(_ body: @escaping () -> Void) -> () -> Void {
+    openRequest += 1
+    let request = openRequest
+    return { [self] in
+      guard request == openRequest else { return log("Not opening a file that another one has replaced") }
+      body()
+    }
+  }
+
   func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
-    openURLs([url], shouldAutoLoad: shouldAutoLoad)
+    openURLsWhenReady([url], shouldAutoLoad: shouldAutoLoad)
+  }
+
+  /// Opens the files once the volumes that hold them have answered.
+  func openURLsWhenReady(_ urls: [URL], shouldAutoLoad: Bool = true) {
+    Utility.whenVolumesRespond(to: urls, then: ifStillWanted { [self] in
+      openURLs(urls, shouldAutoLoad: shouldAutoLoad)
+    })
   }
 
   func openURLString(_ str: String) {
@@ -507,7 +528,9 @@ class PlayerCore: NSObject {
       return
     }
     if str.first == "/" {
-      openURL(URL(fileURLWithPath: str))
+      Utility.whenVolumesRespond(to: [str], then: ifStillWanted { [self] in
+        openURLs([URL(fileURLWithPath: str)])
+      })
     } else {
       // The URL initializer percent encodes characters itself on every macOS version this app runs
       // on, so the string must not be encoded again before it is handed over.
@@ -945,6 +968,7 @@ class PlayerCore: NSObject {
   ///     running when the mpv core is shutdown it may call into mpv triggering a crash.
   func stop() {
     guard info.state != .shutDown else { return }
+    openRequest += 1  // a file still waiting for its volume was meant for what is being closed
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.
@@ -1966,10 +1990,6 @@ class PlayerCore: NSObject {
     mpv.setDouble("options/" + MPVOption.Subtitles.subFontSize, size)
   }
 
-  func setSubTextBold(_ bold: Bool) {
-    mpv.setFlag("options/" + MPVOption.Subtitles.subBold, bold)
-  }
-
   func setSubTextBorderColor(_ colorString: String) {
     mpv.setString("options/" + MPVOption.Subtitles.subOutlineColor, colorString)
   }
@@ -1989,7 +2009,6 @@ class PlayerCore: NSObject {
 
   func setSubFont(_ font: String) {
     mpv.setString(MPVOption.Subtitles.subFont, font)
-    postNotification(.iinaSubFontChanged)
   }
 
   func savePlaybackPosition() {
@@ -2076,7 +2095,7 @@ class PlayerCore: NSObject {
 
     info.currentURL = path.contains("://") ?
       URL(string: path.addingPercentEncoding(withAllowedCharacters: .urlAllowed) ?? path) :
-      URL(fileURLWithPath: path)
+      Utility.fileURL(path)
     if let url = info.currentURL {
       info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     }
@@ -2937,7 +2956,8 @@ class PlayerCore: NSObject {
         ThumbnailCache.read(forName: cacheName) : nil
       DispatchQueue.main.async { [self] in
         // The file may have changed while the cache was being read.
-        guard info.mpvMd5 == cacheName, info.state.active else { return }
+        // Its URL is compared too, because mpv can be set to ignore the folder in the name.
+        guard info.currentURL == url, info.mpvMd5 == cacheName, info.state.active else { return }
         if let cached {
           log("Found thumbnail cache")
           thumbnailsCompleted(cached)

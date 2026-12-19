@@ -109,7 +109,7 @@ extension SidebarChaptersPane: NSTableViewDelegate, NSTableViewDataSource {
         return cell
       }()
 
-      view.update(chapter: chapter, nextChapterTime: nextChapterTime, row: row)
+      view.update(chapter: chapter, nextChapterTime: nextChapterTime)
       return view
     }
     return nil
@@ -143,10 +143,9 @@ class ChapterTableCellView: NSTableCellView {
     fatalError("init(coder:) has not been implemented")
   }
   
-  func update(chapter: MPVChapter, nextChapterTime: VideoTime, row: Int) {
-    let title = chapter.title.isEmpty ? "Chapter \(row)" : chapter.title
-    titleTextField.stringValue = title
-    titleTextField.toolTip = title
+  func update(chapter: MPVChapter, nextChapterTime: VideoTime) {
+    titleTextField.stringValue = chapter.title
+    titleTextField.toolTip = chapter.title
     durationTextField.stringValue = "\(chapter.time.stringRepresentation) → \(nextChapterTime.stringRepresentation)"
   }
 }

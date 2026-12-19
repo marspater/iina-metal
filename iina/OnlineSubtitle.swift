@@ -60,22 +60,6 @@ class OnlineSubtitle: NSObject {
     self.index = index
   }
 
-  /// Check if the given error indicates IINA was unable to connect to the subtitle server.
-  /// - Parameter error: the error object to inspect
-  /// - Returns: `true` if the error represents a connection failure; otherwise `false`.
-  static func isConnectFailure(_ error: Error?) -> Bool {
-    guard let nsError = (error as NSError?) else { return false }
-    return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCannotConnectToHost
-  }
-
-  /// Check if the given error indicates IINA timed out while trying to connect to the subtitle server.
-  /// - Parameter error: the error object to inspect
-  /// - Returns: `true` if the error represents a timed out failure; otherwise `false`.
-  static func isTimedOutFailure(_ error: Error?) -> Bool {
-    guard let nsError = (error as NSError?) else { return false }
-    return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorTimedOut
-  }
-
   func download() -> Promise<[URL]> { return .value([]) }
   func getDescription() -> (name: String, left: String, right: String) { return("", "", "") }
 

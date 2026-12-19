@@ -33,7 +33,7 @@ class ScreenshotOSDView: NSViewController {
     imageView.wantsLayer = true
     imageView.layer?.borderColor = NSColor.gridColor.withAlphaComponent(0.6).cgColor
     imageView.layer?.borderWidth = 1
-    imageView.layer?.cornerRadius = 4
+    imageView.layer?.cornerRadius = .itemCornerRadius
     imageView.layer?.masksToBounds = true
     view.addSubview(imageView)
     imageView.padding(.top(8), .horizontal).size(width: size!.width, height: size!.height)
@@ -66,7 +66,7 @@ class ScreenshotOSDView: NSViewController {
 
   @objc func revealBtnAction(_ sender: Any) {
     guard let fileURL else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+    Utility.revealInFinder([fileURL])
     PlayerCore.active.hideOSD()
   }
 

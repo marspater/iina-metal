@@ -82,18 +82,23 @@ class SettingsPageUtilities: SettingsPage {
     return NSButton(title: "", image: .sf(symbolName + ["arrow.right"])!, target: self, action: action)
   }
 
+  private var cacheStatRequest = 0
+
   private func updateThumbnailCacheStat() {
+    cacheStatRequest += 1
+    let request = cacheStatRequest
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let size = CacheManager.shared.getCacheSize()
       DispatchQueue.main.async {
-        self?.thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: size, countStyle: .binary))B"
+        // The size from before the cache was cleared may arrive last.
+        guard let self, request == self.cacheStatRequest else { return }
+        self.thumbCacheSizeLabel.stringValue = "\(FloatingPointByteCountFormatter.string(fromByteCount: size, countStyle: .binary))B"
       }
     }
   }
 
-  override init () {
-    super.init()
-    self.updateThumbnailCacheStat()
+  override func pageLoaded() {
+    updateThumbnailCacheStat()
   }
 
   @objc func setIINAAsDefaultAction(_ sender: Any) {
@@ -202,10 +207,10 @@ fileprivate class SetAsDefaultSheetWindow: NSWindow {
     contentView?.addSubview(okButton)
     contentView?.addSubview(cancelButton)
 
-    stackView.padding(.leading(24), .trailing(24), .top(24))
+    stackView.padding(.leading(.sheetMargin), .trailing(.sheetMargin), .top(.sheetMargin))
       .spacing(.bottom(16), to: okButton)
     cancelButton.center(.y, with: okButton)
-    okButton.padding(.bottom(24), .trailing(24))
+    okButton.padding(.bottom(.sheetMargin), .trailing(.sheetMargin))
       .spacing(.leading(8), to: cancelButton)
   }
 
@@ -304,6 +309,6 @@ fileprivate class BrowserExtensionView: SettingsAccessory.Base {
   }
 
   @objc func extSafariBtnAction() {
-    SFSafariApplication.showPreferencesForExtension(withIdentifier: "com.colliderli.iina.OpenInIINA")
+    SFSafariApplication.showPreferencesForExtension(withIdentifier: Bundle.main.bundleIdentifier! + ".OpenInIINA")
   }
 }

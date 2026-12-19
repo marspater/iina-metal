@@ -67,6 +67,8 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
   func failedToLoadURL() {
     guard isWindowLoaded && window?.isVisible == true else { return }
     urlField.stringValue = loadingURL ?? ""
+    // The field now holds the whole address, scheme included.
+    urlStackView.setVisibilityPriority(.notVisible, for: httpPrefixTextField)
     errorMessageLabel.stringValue = failedToOpenURLMessage
     errorMessageLabel.isHidden = false
     overlayView.isHidden = true
@@ -80,6 +82,7 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
     passwordField.stringValue = ""
     errorMessageLabel.stringValue = invalidURLMessage
     errorMessageLabel.isHidden = true
+    openButton.isEnabled = true
     rememberPasswordCheckBox.state = .off
     urlStackView.setVisibilityPriority(.notVisible, for: httpPrefixTextField)
     window?.makeFirstResponder(urlField)

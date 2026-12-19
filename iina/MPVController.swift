@@ -195,6 +195,12 @@ class MPVController: NSObject {
     MPVOption.Subtitles.subPos: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.subScale: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.subVisibility: MPV_FORMAT_FLAG,
+    MPVOption.Subtitles.subFont: MPV_FORMAT_NONE,
+    MPVOption.Subtitles.subFontSize: MPV_FORMAT_NONE,
+    MPVOption.Subtitles.subColor: MPV_FORMAT_NONE,
+    MPVOption.Subtitles.subOutlineSize: MPV_FORMAT_NONE,
+    MPVOption.Subtitles.subOutlineColor: MPV_FORMAT_NONE,
+    MPVOption.Subtitles.subBackColor: MPV_FORMAT_NONE,
     MPVOption.Equalizer.contrast: MPV_FORMAT_INT64,
     MPVOption.Equalizer.brightness: MPV_FORMAT_INT64,
     MPVOption.Equalizer.gamma: MPV_FORMAT_INT64,
@@ -1513,6 +1519,10 @@ class MPVController: NSObject {
         player.sendOSD(.audioDelay(data))
         player.postNotification(.iinaAudioDelayChanged)
       }
+
+    case MPVOption.Subtitles.subFont, MPVOption.Subtitles.subFontSize, MPVOption.Subtitles.subColor,
+         MPVOption.Subtitles.subOutlineSize, MPVOption.Subtitles.subOutlineColor, MPVOption.Subtitles.subBackColor:
+      DispatchQueue.main.async { self.player.postNotification(.iinaSubFontChanged) }
 
     case MPVOption.Subtitles.subVisibility:
       if let visible = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee {

@@ -8,7 +8,7 @@ window, and it skips the rest by name rather than reporting a green result for w
 
 | Job | Runs on | What it proves |
 | --- | --- | --- |
-| `static gate` | `macos-15` | `scripts/verify.sh --source-only`: the OpenGL, CGL, CVDisplayLink and CoreDisplay bans in `iina/`, the absence of those frameworks in `project.pbxproj`, the two bundled plugin directories, the node suites (`node test/run.js`, 14 listed today), and the script rows of the gate (13 rows in `--source-only` today; the count moves whenever a row is added, so read it from the script output) |
+| `static gate` | `ubuntu-latest` | `scripts/verify.sh --source-only`: the OpenGL, CGL, CVDisplayLink and CoreDisplay bans in `iina/`, the absence of those frameworks in `project.pbxproj`, the two bundled plugin directories, the node suites (`node test/run.js`, 14 listed today), and the script rows of the gate (13 rows in `--source-only` today; the count moves whenever a row is added, so read it from the script output) |
 | `run on macOS 26 (needs the dependency drop)` | `macos-26` | the app built by the previous job, unpacked on a macOS 26 arm64 runner (Xcode 26.x images, macOS SDK up to 26.5): every bundled Mach-O has `minos` 26.0 or lower (`vtool -show-build`), every `Contents/Frameworks` dylib loads with `dlopen`, `iina-cli --help` runs, and the app process stays up 8 seconds. It does not prove rendering |
 | `build and bundle gate (needs the dependency drop)` | `xcode-27` | the `xcodebuild` Debug build of `IINA Metal.app`, the deprecation ceiling read from that build log, and the gate's bundle rows: linkage, `Contents/Frameworks` dependencies, the Vulkan ICD manifest and its `library_path`, the plugin packages, `codesign --verify --deep --strict` |
 

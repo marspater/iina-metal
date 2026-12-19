@@ -46,6 +46,7 @@ Resolve with one rule per file class, and write it down as you go:
 |---|---|
 | Fork-owned files: `iina/ViewLayer.swift`, `docs/`, `test/`, `scripts/`, `Configs/Fork.xcconfig`, `bundled-plugins/` | the fork, wholesale |
 | Upstream legacy code the fork does not own: xibs, `*.strings`, OSC and sidebar layout, plugin API | upstream, untouched — see the rule below |
+| Corner radii, sheet margins, sidebar spacing and switch sizes | the fork's shared values in `iina/LayoutValue.swift`; take upstream's line, then put the name back. `test/ui-state.test.js` lists what was missed |
 | Shared files: `iina/VideoView.swift`, `iina/MPVController.swift`, `iina/AppDelegate.swift`, `iina/MainWindowController.swift` | the fork's behaviour, upstream's surrounding refactor |
 
 After each conflicted commit, before continuing:

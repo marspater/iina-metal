@@ -29,9 +29,14 @@ class SettingsPageNetwork: SettingsPage {
     // refresh ytdl section
     guard let view = labeledViews["ytdl"] else { return }
 
-    if JavascriptPlugin.hasYTDL {
-      setControlsEnabled(in: view, enabled: false, skipping: nil)
+    let enabled = !JavascriptPlugin.hasYTDL
+    setControlsEnabled(in: view, enabled: enabled, skipping: nil)
+    guard enabled else { return }
+    // That enabled the yt-dlp switch's own detail rows too, so the switch sets them again from its state.
+    func switches(in view: NSView) -> [NSSwitch] {
+      [view as? NSSwitch].compactMap { $0 } + view.subviews.flatMap(switches)
     }
+    switches(in: view).forEach { ($0.target as? SettingsItem.Switch)?.switchChanged(nil) }
   }
 
   override func content() -> [SettingsSection] {

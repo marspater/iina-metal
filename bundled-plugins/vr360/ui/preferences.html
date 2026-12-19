@@ -2,16 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>VR360 Preferences</title>
+    <title>VR360 Settings</title>
     <style>
       body {
         font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-        padding: 4px 2px 24px;
+        color-scheme: light dark;
       }
       h3 {
         font-size: 13px;
         font-weight: 700;
-        margin: 22px 0 8px;
+        margin: 18px 0 8px;
       }
       h3:first-of-type {
         margin-top: 4px;
@@ -20,29 +20,24 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        margin: 7px 0;
+        margin: 8px 0;
       }
       .row label.name {
-        flex: 0 0 168px;
+        flex: 0 0 175px;
       }
       .hint {
-        opacity: 0.6;
-        margin: 2px 0 0 0;
+        opacity: 0.65;
+        margin: 2px 0 10px 0;
         font-size: 11px;
       }
       .hint.indent {
-        margin-left: 176px;
+        margin-left: 183px;
       }
       input[type="number"] {
         width: 68px;
       }
       select {
-        min-width: 190px;
-      }
-      hr {
-        border: 0;
-        border-top: 1px solid rgba(128, 128, 128, 0.28);
-        margin: 20px 0 0;
+        min-width: 245px;
       }
       kbd {
         display: inline-block;
@@ -58,6 +53,9 @@
       table.keys td {
         padding: 3px 16px 3px 0;
         vertical-align: top;
+      }
+      table.keys td:first-child {
+        white-space: nowrap;
       }
     </style>
   </head>
@@ -83,7 +81,6 @@
       enough, provided the frame's shape agrees. More catches, more false positives.
     </p>
 
-    <hr />
     <h3>View</h3>
 
     <div class="row">
@@ -122,7 +119,6 @@
       <label for="showHud">Show the direction read-out while panning</label>
     </div>
 
-    <hr />
     <h3>Controls</h3>
 
     <div class="row">
@@ -185,7 +181,6 @@
       shows whichever it ended up with.
     </p>
 
-    <hr />
     <h3>Safe areas</h3>
     <p class="hint">
       Height in points, measured from the top and bottom of the window, where dragging is ignored
@@ -245,14 +240,20 @@
           if (!el) return;
           var type = FIELDS[key];
 
-          preferences.get(key, function (value) {
+          function show(value) {
             if (value === undefined || value === null || value === "") {
               value = DEFAULTS[key];
             }
             if (value === undefined) return;
             if (type === "bool") el.checked = value === true || value === "true" || value === 1 || value === "1";
             else el.value = value;
-          });
+          }
+          function refresh() {
+            preferences.get(key, show);
+          }
+          refresh();
+          // The sidebar, the menu and the shortcuts change these too while this page is open.
+          window.addEventListener("focus", refresh);
 
           el.addEventListener("change", function () {
             var value;

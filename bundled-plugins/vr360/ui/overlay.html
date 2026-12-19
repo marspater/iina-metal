@@ -40,15 +40,18 @@
 
       #hud {
         position: absolute;
-        top: 18px;
-        left: 18px;
+        /* Where the player puts its own messages: below the title bar, beside the sidebar. Those are
+           on the left; when both do not fit side by side, this goes below them. */
+        --room: calc(100vw - var(--iina-inset-left, 0px) - var(--iina-inset-right, 0px));
+        top: calc(var(--iina-inset-top, 56px) + 8px + clamp(0px, (780px - var(--room)) * 999, 62px));
+        right: calc(var(--iina-inset-right, 0px) + 8px);
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 8px 12px;
-        border-radius: 10px;
+        padding: 8px 16px;
+        border-radius: 16px;
         color: #fff;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(0, 0, 0, 0.6);
         -webkit-backdrop-filter: blur(14px);
         backdrop-filter: blur(14px);
         box-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
@@ -89,7 +92,7 @@
         font-weight: 600;
       }
       #text .sub {
-        opacity: 0.68;
+        opacity: 0.9;
         font-size: 11px;
       }
       .num {

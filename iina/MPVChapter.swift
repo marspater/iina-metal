@@ -13,7 +13,9 @@ class MPVChapter: NSObject {
   private var privTitle: String?
   var title: String {
     get {
-      return privTitle ?? "\(Constants.String.chapter) \(index)"
+      // "(unnamed)" is what mpv puts in place of a missing title.
+      guard let privTitle, !privTitle.isEmpty, privTitle != "(unnamed)" else { return "\(Constants.String.chapter) \(index + 1)" }
+      return privTitle
     }
   }
   var time: VideoTime

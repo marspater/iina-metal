@@ -10,11 +10,8 @@ import Cocoa
 import Mustache
 import WebKit
 
-fileprivate let InteractiveModeBottomViewHeight: CGFloat = 60
-
 fileprivate let UIAnimationDuration = 0.25
 fileprivate let OSDAnimationDuration = 0.5
-fileprivate let CropAnimationDuration = 0.2
 
 // The minimum distance that the user must drag before their click or tap gesture is interpreted as a drag gesture:
 fileprivate let minimumInitialDragDistance: CGFloat = 3.0
@@ -64,10 +61,8 @@ class MainWindowController: PlayerWindowController {
 
   var videoViewContainer: NSView!
   var titleBarView: Titlebar!
-  var titleBarHeightConstraint: NSLayoutConstraint!
 
   var osc: OSCController!
-  var currentControlBar: NSView?
   var oscBottomView: OSCBottomView!
   var oscFloatingView: OSCFloatingView!
   var oscMinimalView: OSCMinimalView!
@@ -76,7 +71,6 @@ class MainWindowController: PlayerWindowController {
   var additionalInfoView: AdditionalInfoView!
   var bufferIndicatorView: BufferIndicatorView!
   var timePreviewView: TimePreviewView!
-  var titlebarOnTopButton: NSButton!
   var thumbnailPeekView: ThumbnailPeekView!
 
   // MARK: - Status
@@ -147,9 +141,6 @@ class MainWindowController: PlayerWindowController {
   /** Whether current osd needs user interaction to be dismissed */
   var isShowingPersistentOSD = false
   var osdContext: Any?
-
-  /** Activated during interactive mode to prevent video view from being compressed */
-  var aspectRatioConstraintForInteractiveMode: NSLayoutConstraint?
 
   // MARK: - Enums
 
@@ -325,6 +316,7 @@ class MainWindowController: PlayerWindowController {
       }
     case PK.controlBarToolbarButtons.rawValue:
       osc.setupOSCToolbarButtons()
+      highlightActiveToolbarButtons()
     case PK.alwaysShowOnTopIcon.rawValue:
       titleBarView.updateOnTopIcon()
     case PK.dockedControlBarAndTitlebar.rawValue:
@@ -775,12 +767,6 @@ class MainWindowController: PlayerWindowController {
     layoutSides.forEach { videoContainerConstraints[$0]?.isActive = true }
   }
 
-  private func updateVideoContainerConstraints(_ constraints: [NSLayoutConstraint.Attribute: CGFloat]) {
-    for (attr, value) in constraints {
-      videoContainerConstraints[attr]?.constant = value
-    }
-  }
-
   @objc func removeVideoViewBlackBars() {
     guard let window, Preference.unlockWindowAspectRatio, !fsState.isFullscreen else { return }
 
@@ -808,13 +794,19 @@ class MainWindowController: PlayerWindowController {
       osc.highlightToolbarButton(.fullScreen, enable)
     case .iinaSidebarStatusChanged:
       // no userInfo is provided in this notification
-      osc.highlightToolbarButton(.settings, sidebars.isShowing(.settings))
-      osc.highlightToolbarButton(.plugins, sidebars.isShowing(.plugins))
-      osc.highlightToolbarButton(.playlist, sidebars.isShowing(.playlist))
+      highlightActiveToolbarButtons()
       fadeableViews.update()
     default:
       break
     }
+  }
+
+  private func highlightActiveToolbarButtons() {
+    osc.highlightToolbarButton(.settings, sidebars.isShowing(.settings))
+    osc.highlightToolbarButton(.plugins, sidebars.isShowing(.plugins))
+    osc.highlightToolbarButton(.playlist, sidebars.isShowing(.playlist))
+    osc.highlightToolbarButton(.fullScreen, fsState.isFullscreen)
+    osc.highlightToolbarButton(.pip, pipStatus == .inPIP)
   }
 
   private func setupOnScreenController(withPosition newPosition: Preference.OSCPosition, forced: Bool = false) {
@@ -1483,6 +1475,8 @@ class MainWindowController: PlayerWindowController {
     }
 
     player.touchBarSupport.toggleTouchBarEsc(enteringFullScr: false)
+    // Before the guard: the window is reused, and its controls must leave their full screen look.
+    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: self, userInfo: ["enable": false])
 
     // Must not access mpv while it is asynchronously processing stop and quit commands.
     // See comments in windowWillExitFullScreen for details.
@@ -1506,7 +1500,6 @@ class MainWindowController: PlayerWindowController {
     updateWindowParametersForMPV()
 
     player.events.emit(.windowFullscreenChanged, data: false)
-    NotificationCenter.default.post(name: .iinaFullscreenChanged, object: self, userInfo: ["enable": false])
   }
 
   /// Called if the window failed to exit full screen mode.
@@ -1975,6 +1968,10 @@ class MainWindowController: PlayerWindowController {
     if player.info.isNetworkResource {
       window?.representedURL = nil
       window?.title = player.getMediaTitle()
+    } else if player.info.isRemoteFile {
+      // AppKit reads the represented file, on main, and the title can change while the volume does not respond.
+      window?.representedURL = nil
+      window?.title = player.info.currentURL?.lastPathComponent ?? ""
     } else {
       window?.representedURL = player.info.currentURL
       // Workaround for issue #3543, IINA crashes reporting:
@@ -2027,6 +2024,7 @@ class MainWindowController: PlayerWindowController {
   ///     must always use a left to right layout.
   func displayOSD(_ message: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil) {
     guard player.displayOSD || message.alwaysEnabled, !isShowingPersistentOSD else { return }
+    osdLastMessage = message
 
     if hideOSDTimer != nil {
       hideOSDTimer!.invalidate()
@@ -2039,6 +2037,8 @@ class MainWindowController: PlayerWindowController {
       osdAnimationState = .shown
     }
 
+    // Left over from a message that was still fading out.
+    osdView.removeAccessoryView()
     osdView.updateViews(fromMessage: message, player: player)
 
     osdView.alphaValue = 1
@@ -2594,6 +2594,7 @@ class MainWindowController: PlayerWindowController {
   override func updateVolume() {
     guard loaded else { return }
     super.updateVolume()
+    muteButton.toolTip = muteButton.accessibilityLabel()
   }
 
   // MARK: - IBActions
@@ -2727,17 +2728,14 @@ class MainWindowController: PlayerWindowController {
     if (speed == 1) {
       osc.speedLabelLeft.isHidden = true
       osc.speedLabelRight.isHidden = true
-    } else if speed < 1 {
-      osc.speedLabelLeft.isHidden = false
-      osc.speedLabelRight.isHidden = true
-      osc.speedLabelLeft.stringValue = String(format: "%.2fx", speed)
-    } else if speed > 1 {
-      osc.speedLabelLeft.isHidden = true
-      osc.speedLabelRight.isHidden = false
+    } else {
+      osc.speedLabelLeft.isHidden = speed > 1
+      osc.speedLabelRight.isHidden = speed < 1
       let fmt = NumberFormatter()
       fmt.numberStyle = .decimal
-      fmt.maximumSignificantDigits = 3
-      osc.speedLabelRight.stringValue = fmt.string(for: speed)! + "x"
+      // The label has room for four characters and the "x".
+      fmt.maximumFractionDigits = 2
+      (speed < 1 ? osc.speedLabelLeft : osc.speedLabelRight).stringValue = fmt.string(for: speed)! + "x"
     }
   }
 

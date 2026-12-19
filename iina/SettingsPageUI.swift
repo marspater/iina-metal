@@ -415,11 +415,11 @@ fileprivate class WindowInitialPositionView: SettingsContainer {
   let view: NSStackView
 
   lazy var popupButtonXPos: NSPopUpButton = ui.popupButton([
-    (.text_top, 0), (.text_bottom, 1)
+    (.text_left, 0), (.text_right, 1)
   ])
 
   lazy var popupButtonYPos: NSPopUpButton = ui.popupButton([
-    (.text_left, 0), (.text_right, 1)
+    (.text_top, 0), (.text_bottom, 1)
   ])
 
   lazy var popupButtonXUnit: NSPopUpButton = ui.popupButton([
