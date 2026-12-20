@@ -23,6 +23,8 @@ struct IsolatedHTTP: JustAdaptor {
                cookies: [String: String], redirects: Bool, timeout: Double?, urlQuery: String?, requestBody: Data?,
                asyncProgressHandler: TaskProgressHandler?,
                asyncCompletionHandler: ((HTTPResult) -> Void)?) -> HTTPResult {
+    // The parameter list is `JustAdaptor`'s requirement, so it cannot be shortened here.
+    // #lizard forgives
     let delegate = HTTPSessionDelegate()
     let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
     // lets the running task finish, then releases the delegate
