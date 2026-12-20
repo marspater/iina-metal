@@ -18,8 +18,11 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
 
   var isClickable = false
 
+  /// Set while the page has left a hit test unanswered: don't wait on it again.
+  private var pageIsStuck = false
+
   override func hitTest(_ point: NSPoint) -> NSView? {
-    guard isClickable else {
+    guard isClickable, !pageIsStuck else {
       return nil
     }
 
@@ -33,11 +36,15 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
         clickable = result
       }
       finished = true
+      self.pageIsStuck = false
     }
 
-    while !finished {
-      RunLoop.current.run(mode: .default, before: NSDate.distantFuture)
+    // A script stuck in a loop never answers; give up and let the click through to the video.
+    let deadline = Date(timeIntervalSinceNow: 0.5)
+    while !finished && deadline.timeIntervalSinceNow > 0 {
+      RunLoop.current.run(mode: .default, before: deadline)
     }
+    pageIsStuck = !finished
     if clickable {
       return super.hitTest(point)
     }

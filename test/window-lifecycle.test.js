@@ -89,4 +89,32 @@ ok("the title of a remote file does not make AppKit read it",
   /isRemoteFile \{[\s\S]*?representedURL = nil/.test(src.functionBody(src.read("iina/MainWindowController.swift") || "", "override func updateTitle()") || "") &&
   /isRemoteFile \? url\.lastPathComponent/.test(src.functionBody(src.read("iina/Titlebar.swift") || "", "func updateTitle()") || ""));
 
+const pathMenu = src.functionBody(src.read("iina/Titlebar.swift") || "", "func showPathMenu()") || "";
+ok("the path menu of a remote file with \"..\" ends",
+  /part != "\.\."/.test(pathMenu) && !/\.standardizedFileURL\b|standardizingPath/.test(pathMenu) && /parent\.path\.count < current\.path\.count/.test(pathMenu));
+
+ok("opening a file does not undo force-window=immediate",
+  !/forceWindow, "yes"/.test(core) && /forceWindow, "immediate"[^]*?command\(\.loadfile/.test(core));
+ok("the Touch Bar support does not retain its player",
+  /private unowned let player: PlayerCore/.test(src.read("iina/TouchBarSupport.swift") || ""));
+ok("a plugin's player outlives its mpv shutdown, then leaves no core or observer behind",
+  /if isManagedByPlugin \{\s*retainedForShutdown = self/.test(body(core, "func shutdown()")) &&
+  /mpv\.mpvUninitRendering\(\)[^]*?retainedForShutdown = nil/.test(body(core, "func mpvHasShutdown()")) &&
+  /deinit \{[^]*?TouchBarSettings\.shared\.removeObserver/.test(core));
+const events = src.read("iina/MPVController.swift") || "";
+ok("work for a playlist entry mpv has left is dropped",
+  (events.match(/guard !isSuperseded\(\w+\) else \{ return \}/g) || []).length === 2 &&
+  /backgroundQueueTicket\.withLock \{ \$0 \+= 1 \}\s*\/\/ Send load file command/.test(core));
+ok("the current playlist entry is read from one snapshot",
+  /getNode\("playlist"\)/.test(src.functionBody(events, "func isSuperseded(") || "") && !/playlist-current-pos/.test(src.functionBody(events, "func isSuperseded(") || ""));
+ok("mpv flags are read as a C int", !/UnsafePointer<Bool>|to: Bool\.self/.test(events));
+ok("a node that fails to convert is freed",
+  ((src.read("iina/MPVNode.swift") || "").match(/catch \{\s*MPVNode\.free\(node\)\s*throw error/g) || []).length === 2);
+ok("a plugin is downloaded off the main thread",
+  ((src.read("iina/PluginManager.swift") || "").match(/Task\.detached/g) || []).length === 2);
+ok("subtitle providers are registered on the main thread",
+  /guard Thread\.isMainThread else[^]*?registerFromPlugin/.test(body(src.read("iina/JavascriptPlugin.swift") || "", "func registerSubProviders()")));
+ok("an update is dropped when the plugin was uninstalled during its download",
+  /guard JavascriptPlugin\.plugins\.contains\(where: \{ \$0 === plugin \}\) else \{\s*newPlugin\.remove\(\)[^]*?plugin\.remove\(\)/.test(src.read("iina/PluginManager.swift") || ""));
+
 finish("WINDOW LIFECYCLE CHECKS");

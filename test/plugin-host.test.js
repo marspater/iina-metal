@@ -63,11 +63,13 @@ ok("canNavigate allows the plugin's files, blank pages and listed sites, and not
 // Unload
 const core = read("PlayerCore.swift");
 const plugin = read("JavascriptPlugin.swift");
+ok("each release package downloads into a directory of its own",
+  /tempDirURL\.appendingPathComponent\(tempFolder[^]*?downloadDir\.appendingPathComponent\(plgzName\)/.test(plugin));
 const event = read("JavascriptAPIEvent.swift");
 const global = read("JavascriptAPIGlobal.swift");
 ok("unload runs once and tells the plugin before it tears down",
-  /func unload\(\) \{\s*guard !isUnloaded else \{ return \}\s*isUnloaded = true[^]*?emitWillUnload\(\)[^]*?tearDown\(\)\s*\}/.test(instance));
-ok("the unload event reaches only the plugin's own listeners", /for \(id, name\) in addedListeners where name == \.pluginWillUnload/.test(event));
+  /func unload\(\) \{\s*guard !isUnloaded else \{ return \}\s*isUnloaded = true[^]*?emit\(\.pluginWillUnload\)[^]*?tearDown\(\)\s*\}/.test(instance));
+ok("the unload event reaches only the plugin's own listeners", /for \(id, name\) in addedListeners where name == event/.test(event));
 ok("a reload unloads the old instance before it creates the new one",
   /func reloadPlugin\(_[^]*?instance\.unload\(\)[^]*?JavascriptPluginInstance\(player: self, plugin: plugin\)/.test(core) &&
   /unloadGlobalInstance\(\)\s*globalInstance = \.init/.test(plugin));
@@ -76,6 +78,13 @@ ok("clearing, removing and recreating plugins unload them",
   /func recreateAllPlugins\(\) \{\s*plugins\.forEach \{ \$0\.unloadGlobalInstance\(\) \}/.test(plugin));
 ok("players created by a plugin reload too, and drop their plugins before they shut down",
   /for player in JavascriptAPIGlobalController\.playerCores where player\.loadsAllPlugins/.test(core) && /\$0\.clearPlugins\(\)\s*\$0\.mainWindow\.close\(\)\s*\$0\.shutdown\(\)/.test(global));
+
+ok("a track file needs the file system permission to be changed",
+  /if player != nil, let trackType \{[^}]*?forWrite && !permitted\(to: \.accessFileSystem\)[^]*?trackPath\(path/.test(api));
+ok("a new instance gets the past events on its own listeners",
+  /created\?\.replayPastEvents\(\)/.test(core) &&
+  /func replayPastEvents\(\)[^]*?emit\(\.windowLoaded\)[^]*?emit\(\.mpvInitialized\)[^]*?emit\(\.fileStarted\)[^]*?guard player\.info\.state\.loaded, player\.info\.currentURL == url[^]*?emit\(\.fileLoaded/.test(instance) &&
+  !/events\.emit\(\.(windowLoaded|mpvInitialized|fileLoaded|fileStarted)/.test(read("AppDelegate.swift")));
 
 // After an unload
 ok("a permission check fails closed without a plugin", /pluginInstance\?\.plugin\?\.permissions\.contains\(permission\) \?\? false/.test(api));

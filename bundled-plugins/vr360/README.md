@@ -24,12 +24,8 @@ as an unsupported layout instead of being approximated.
 
 ## Install
 
-In IINA, open **Settings → Plugins → Install from GitHub** and enter the repository path, or
-pack the folder and install the `.iinaplgz`:
-
-```
-iina-plugin pack .
-```
+It ships inside IINA Metal and installs on first launch; see
+[`docs/PLUGINS.md`](../../docs/PLUGINS.md).
 
 ## Development
 

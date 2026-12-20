@@ -309,7 +309,11 @@ class JavascriptPlugin: NSObject {
     {
       do {
         let plgzName = plgzItem["name"] as! String
-        let destURL = Utility.tempDirURL.appendingPathComponent(plgzName)
+        // An install and an update may run at once: a directory of their own keeps the packages apart.
+        let downloadDir = Utility.tempDirURL.appendingPathComponent(tempFolder, isDirectory: true)
+        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+        let destURL = downloadDir.appendingPathComponent(plgzName)
         let downloadResponse = Just.get(dlURL)
         try downloadResponse.content?.write(to: destURL)
         return try create(fromPackageURL: destURL)
@@ -493,6 +497,14 @@ class JavascriptPlugin: NSObject {
   }
 
   func registerSubProviders() {
+    // A downloaded plugin is loaded off the main thread, and the provider list is not thread safe.
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { [self] in
+        // It may have been disabled or uninstalled in the meantime.
+        if UserDefaults.standard.bool(forKey: "PluginEnabled." + identifier) { registerSubProviders() }
+      }
+      return
+    }
     guard let subProviders else { return }
     for provider in subProviders {
       guard let spID = provider["id"], let spName = provider["name"] else {

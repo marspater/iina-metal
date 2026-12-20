@@ -55,9 +55,9 @@ class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
   }
 
   /// Calls only this plugin's listeners: `player.events` is shared by all plugins of the player.
-  func emitWillUnload() {
-    for (id, name) in addedListeners where name == .pluginWillUnload {
-      player?.events.listeners[name]?[id]?.call(withArguments: [])
+  func emit(_ event: EventController.Name, data: [Any] = []) {
+    for (id, name) in addedListeners where name == event {
+      player?.events.listeners[name]?[id]?.call(withArguments: data)
     }
   }
 

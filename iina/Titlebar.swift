@@ -328,13 +328,20 @@ class Titlebar: NSView {
     let url = Utility.fileURL(filename)
     let point = NSPoint(x: -30, y: 0)  // make sure the first menu item is at the title's position
 
-    var current = isRemote ? url : url.standardizedFileURL
+    // A ".." left in the path would never reach the root. Resolve it on the string alone, as
+    // `standardizedFileURL` may consult the filesystem.
+    var parts: [String] = []
+    for part in url.pathComponents where part != "." {
+      if part != ".." { parts.append(part) } else if parts.count > 1 { parts.removeLast() }
+    }
+    var current = URL(fileURLWithPath: NSString.path(withComponents: parts), isDirectory: false)
     var components: [URL] = []
 
     while true {
       components.append(current)
       let parent = current.deletingLastPathComponent()
-      if parent.path == "/" { break }  // reached root
+      // Stop at the root, or if the path did not get shorter.
+      guard parent.path != "/", parent.path.count < current.path.count else { break }
       current = parent
     }
 

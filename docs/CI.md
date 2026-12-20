@@ -37,8 +37,8 @@ not secrets: neither value is a credential.
 
 ## What CI does not cover
 
-- **The rows that need a window.** Everything in [gate-results.md](gate-results.md) that measures a
-  playing player over mpv's IPC socket, including frame drops, swapchain behaviour, HDR and the
+- **The rows that need a window.** Everything in [gate-results.md](gate-results.md) and
+  `scripts/hdr-check.sh` that needs a playing player, including frame drops, swapchain behaviour, HDR and the
   layer state. They need a driver, a display and a person, and the evidence rule applies to them:
   a green CI says nothing about them.
 - **Rendering on macOS 26.** Hosted runners are virtual machines whose GPU may not offer Metal 4,

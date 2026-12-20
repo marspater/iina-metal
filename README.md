@@ -12,9 +12,7 @@ This is my fork of [IINA](https://github.com/iina/iina), the macOS video player.
 OpenGL video output with a Metal-only one: mpv renders through Vulkan on
 [KosmicKrisp](https://docs.mesa3d.org/drivers/kosmickrisp.html), Mesa's Metal Vulkan driver, and
 draws into a `CAMetalLayer` that the app owns. There is no OpenGL left in the app — `grep -rInE
-'OpenGL|CGL|CVDisplayLink|CoreDisplay_' iina/` finds nothing — and no private display API. The only
-OpenGL left in the tree is text, not code: comments in two vendored upscaler shaders, the mpv
-headers under `deps/include`, and the test and results documents.
+'OpenGL|CGL|CVDisplayLink|CoreDisplay_' iina/` finds nothing — and no private display API.
 
 Everything else is IINA, with all of the player, the interface, the plugin system and the settings
 that come with it. This fork exists to find out whether the modern macOS graphics path is a better
@@ -52,11 +50,13 @@ and the driver's own choice of surface format and colour space. I keep that writ
 
 For the details: [`docs/HDR.md`](docs/HDR.md) is the colour and HDR path,
 [`docs/BUILD.md`](docs/BUILD.md) takes a clean checkout to a running app, [`docs/PLUGINS.md`](docs/PLUGINS.md)
-covers the two bundled plugins, [`docs/WINDOWS.md`](docs/WINDOWS.md) is full screen, PiP, the mini
+covers the bundled plugins, [`docs/WINDOWS.md`](docs/WINDOWS.md) is full screen, PiP, the mini
 player and displays, [`docs/FORK.md`](docs/FORK.md) is where this departs from upstream and what that
 costs you, [`docs/UPSTREAM-SYNC.md`](docs/UPSTREAM-SYNC.md) is how to take upstream's changes without
 losing the fork's own, and [`docs/FAQ.md`](docs/FAQ.md) answers the questions the code raises — why a `vo=` in
 `mpv.conf` is ignored, where the logs are, why screenshots come from mpv, and so on.
+[`docs/CI.md`](docs/CI.md) is what CI proves, [`docs/RELEASE.md`](docs/RELEASE.md) builds and installs a
+Release copy, and [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) lists the open bugs.
 
 ## Requirements
 
@@ -125,8 +125,8 @@ needs the drop before anything builds.
    `com.apple.quarantine` on it first or Gatekeeper will refuse it.
 
    You can also open `iina.xcodeproj` in Xcode and run the `iina` scheme. The build phases pack the
-   plugins (`iina.xcodeproj/project.pbxproj`), copy them into `Contents/Resources/plugins`
-  , and bundle `deps/vulkan` into `Contents/Resources/vulkan` while copying every
+   plugins (`iina.xcodeproj/project.pbxproj`), copy them into `Contents/Resources/plugins`, and
+   bundle `deps/vulkan` into `Contents/Resources/vulkan` while copying every
    `deps/lib/*.dylib` into `Contents/Frameworks` and ad-hoc signing each one. Nothing
    has to be dragged into the project by hand. A build with no `deps/vulkan`, or with a drop that
    carries no manifest, stops in that phase instead of producing an app that cannot draw — see the
@@ -234,8 +234,8 @@ message on an ordinary sRGB display.
 A third line means something else again — `Live headroom is 1.0; dropping to the SDR target`
 (`headroomAllowsHDR` in `iina/VideoView.swift`). That one is about the live value: the panel can do extended range, but
 it is giving this window none right now, which happens at the top brightness steps and while the
-window is covered. HDR comes back at a live headroom above 1.05 on the next file load, preference
-change, window move or when the window becomes visible again. See [`docs/HDR.md`](docs/HDR.md) for the
+window is covered. HDR is tried again on the next file load, preference change, window move or when
+the window becomes visible again. See [`docs/HDR.md`](docs/HDR.md) for the
 thresholds and what was measured.
 
 ## What this fork does not do
@@ -244,8 +244,7 @@ thresholds and what was measured.
 - **It does not ship a self-updater.** Updates are a build you make yourself.
 - **It does not offer a mailbox present mode.** KosmicKrisp supports FIFO and IMMEDIATE only, and
   the swapchain is three images whatever `swapchain-depth` says.
-- **It does not use zero-copy hardware decoding** (see above), and it does not do hardware decoding
-  of 10-bit HEVC.
+- **It does not use zero-copy hardware decoding** (see above).
 - **It does not reach the display through OpenGL**, so anything that expected the old `VideoView`
   rendering path — third-party shader tooling that pokes the GL context, for example — has nothing
   to talk to.
@@ -261,8 +260,8 @@ thresholds and what was measured.
   Windowed playback has been clean in my runs.
 - A window that is partly covered is throttled by macOS itself, so frame drops there are not a
   player fault.
-- A resize while paused keeps the last frame stretched; the picture is re-drawn at the new size on
-  the next frame.
+- While you drag a window edge the last frame is stretched; it is redrawn at the new size when the
+  drag ends.
 - The driver sets the layer `opaque` to false for hardware drivers as a workaround for a present
   issue, which can keep video on the compositor path. I have not measured whether that costs
   anything at full screen.
@@ -271,6 +270,8 @@ thresholds and what was measured.
 
 IINA is licensed under the GNU General Public License v3. See [LICENSE](LICENSE). This fork is under
 the same licence, and the Mesa driver, the Vulkan loader, mpv, libplacebo and everything else in
-`deps/lib` keep their own licences, which are compatible with it. Upstream IINA's documentation,
-translations and issue tracker are theirs, not mine: read the upstream
-[contributing guide](CONTRIBUTING.md) before sending upstream anything, and send it to them.
+`deps/lib` keep their own licences, which are compatible with it. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for changes to this fork. Upstream IINA's documentation, translations and issue tracker are theirs, not
+mine: read the upstream
+[contributing guide](https://github.com/iina/iina/blob/develop/CONTRIBUTING.md) before sending them
+anything.

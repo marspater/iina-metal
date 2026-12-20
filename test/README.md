@@ -28,6 +28,9 @@ A failing check prints the file and line it came from and a `note` line saying w
 | `driver-selection.test.js` | The three `selectVulkanDriver()` outcomes in order: `IINA_VK_DRIVER_FILES` wins, the bundled manifest is the fallback, and neither sets nothing; only one place sets the variable, and the manifest is checked for existence first |
 | `app-contracts.test.js` | Only `ViewLayer` writes the layer's colour space or EDR flag; nothing writes the EDR metadata; the OpenGL-era options and preferences are gone; no source reaches for OpenGL, CGL, CVDisplayLink or a Core Display symbol |
 | `observers.test.js` | Every block-based notification registration either stores the token it gets and removes it in the same file, or is on the allow-list with the invariant that keeps it safe; the `PlayerCore.observe` and `PlayerWindowController.addObserver` wrappers store and remove theirs, so their call sites can be read as safe |
+| `window-lifecycle.test.js` | The guards around Picture in Picture, music mode, the full-screen animation hold and the background task count |
+| `ui-state.test.js` | Sidebar, glass and appearance-change state, and the shared layout values |
+| `plugin-host.test.js` | The JavaScript host's rules: path containment, the file system permission for writes, and what each API does on failure and unload |
 | `screenshot-format.test.js` | The format asked of `screenshot-raw` is in mpv's own command table (parsed from a source tree when one is on disk, else the pinned list); the bitmap built from the reply matches its bytes and keeps a named colour space |
 | `hdr-targets.test.js` | The C2 target table per source description (SDR bt.709, PQ bt.2020, HLG bt.2020, Dolby Vision 5 / 8.1 / 8.4, PQ display-p3), derived from the source's own predicate and transfer map; `target-prim` always follows the swapchain; no Dolby Vision field in the decision |
 | `shader-lists.test.js` | The app never writes `glsl-shaders`; both plugins only append and remove single entries; a shader path containing a comma survives the string form of the list; every shader a plan can append is vendored |
@@ -54,15 +57,5 @@ The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test
   over it for the HDR table alone.
 - `deps/vulkan` is gitignored: a checkout without the deps drop skips the drop-level checks.
 
-## For `scripts/verify.sh`
-
-`scripts/verify.sh` is on `metal` as a stub: a `#!/bin/bash` line and nothing else, so the acceptance
-matrix in ORCHESTRATION.md §9 is not run by anything yet. When that stub is filled in, this is the
-call for the repo tests:
-
-```
-node test/run.js --json      # one line, exit 0 green / 1 red / 2 did not finish
-```
-
-It needs no lock and no build, so it can run before, during or after a `build` slot, and it is the
-only check in the suite of checks that a script can read without parsing prose.
+`scripts/verify.sh` runs these suites as one of its rows, with `IINA_APP` set when a Debug build is
+in `.build`.

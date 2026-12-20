@@ -5,23 +5,21 @@ afterwards that the resolution did not quietly delete one of the fork's own fixe
 
 ## The shape of `metal`
 
-`origin` is this fork. A fresh clone has no `upstream` remote; add it once:
+`origin` is this fork. A fresh clone has no `upstream` remote; add it once, without upstream's tags
+(they would mix with the tags in this repository):
 
 ```console
-git remote add upstream https://github.com/iina/iina.git && git fetch upstream
+git remote add --no-tags upstream https://github.com/iina/iina.git && git fetch upstream
 ```
 
-At the time of writing the merge base with `upstream/develop` is `c218acb1`, and `metal` carries 61
-commits on top of it (`git rev-list --count c218acb1..metal`; the number only grows).
+If the remote already exists, run `git config remote.upstream.tagOpt --no-tags` first.
 
-Every lane landing is a **squash commit**, not a merge commit: the work of a branch arrives as one
-new commit on `metal` with a new sha, and the branch's own history is not in the tree. That has two
-consequences you have to plan around:
+The merge base with `upstream/develop` was `c218acb1` when this was written
+(`git rev-list --count c218acb1..metal` counts the fork's commits on top of it).
 
-- There is no merge commit to re-resolve. A rebase replays a linear chain, so each commit meets
-  upstream's version of the files it touches independently, and the same conflict can arrive twice.
-- The original lane shas are gone. Looking up "which branch did this" by sha does not work; the
-  integration log's table (branch → sha into `metal`) and `git log --oneline metal` are what you have.
+`metal` holds both squash commits and pull request merge commits. A rebase drops the merge commits
+and replays the rest as a linear chain, so each commit meets upstream's version of the files it
+touches independently, and the same conflict can arrive twice.
 
 ## Doing the rebase
 
@@ -30,7 +28,7 @@ scratch branch and hand the result over.
 
 ```console
 # 1. stop landings, then
-git fetch --all --prune
+git fetch --all --prune          # upstream's tags stay out because of --no-tags above
 git tag metal-pre-$(date +%Y%m%d) metal
 
 # 2. work on a copy, never on metal
@@ -110,9 +108,8 @@ this order:
    of these should still return the same count it did before: `maclayer`, `gpu-context`, `"wid"` (the
    quoted option name; bare `wid` matches `width`), `VK_DRIVER_FILES`, `IINA_VK_DRIVER_FILES`,
    `layer-state:`, `target-colorspace-hint`, `headroomAllowsHDR`, `displayPeakLuminance`,
-   `suspendedForHeadroom`. At `813a12eb` the counts are 2, 5, 2, 3, 2, 1, 6, 3, 2, 5.
-   The stability fixes add `handleGate`, `hooksInProgress` and `isOnRemoteVolume`; record their counts
-   before the rebase, because they grow with every caller.
+   `suspendedForHeadroom`, and the stability fixes' `handleGate`, `hooksInProgress` and
+   `isOnRemoteVolume`. Record the counts before the rebase, because they grow with every caller.
 2. **Removed lines.** `git diff <tag>..HEAD -- iina/` and read the `-` lines. The fork's fixes are
    additive, so a removed line that upstream did not also remove is a resolution decision someone
    made — and it should be a decision you can name.

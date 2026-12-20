@@ -126,6 +126,11 @@ class JavascriptAPI: NSObject {
       path.hasPrefix("@audio/") ? .audio :
       path.hasPrefix("@sub") ? .sub : nil
     if player != nil, let trackType {
+      // A track is one of the user's own media files: readable by anyone, but changing it needs the permission.
+      if forWrite && !permitted(to: .accessFileSystem) {
+        throwError(withMessage: "Writing to a track file requires the permission \"\(JavascriptPlugin.Permission.accessFileSystem.rawValue)\" in its Info.json.")
+        return (nil, false)
+      }
       if let path = trackPath(path, type: trackType) {
         return (path, false)
       } else {

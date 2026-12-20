@@ -149,6 +149,8 @@ class PlayerCore: NSObject {
 
   var label: String!
   var isManagedByPlugin = false
+  /// Keeps a plugin's player alive until mpv has shut down: blocks still queued refer to it unowned.
+  private var retainedForShutdown: PlayerCore?
   var userLabel: String?
   var disableUI = false
   var disableWindowAnimation = false
@@ -350,6 +352,9 @@ class PlayerCore: NSObject {
   }
 
   deinit {
+    for key: TouchBarSettings.Key in [.PresentationModeFnModes, .PresentationModeGlobal, .PresentationModePerApp] {
+      TouchBarSettings.shared.removeObserver(self, forKey: key)
+    }
     observers.forEach {
       NotificationCenter.default.removeObserver($0)
     }
@@ -397,12 +402,14 @@ class PlayerCore: NSObject {
       plugins.removeAll { $0 === instance }
       instance.unload()
     }
-    if plugin.enabled {
-      pluginMap[id] = JavascriptPluginInstance(player: self, plugin: plugin)
+    let created = plugin.enabled ? JavascriptPluginInstance(player: self, plugin: plugin) : nil
+    if let created {
+      pluginMap[id] = created
     }
 
     plugins = JavascriptPlugin.plugins.compactMap { pluginMap[$0.identifier] }
     mainWindow.sidebars.pluginView.updatePluginTabs()
+    created?.replayPastEvents()
   }
 
   // MARK: - Control
@@ -586,8 +593,12 @@ class PlayerCore: NSObject {
     }
 
     // Delay force-window until an actual file load to avoid Xcode-launched app startup hanging
-    // while mpv tries to create a VO before IINA has entered its normal media-open path.
-    mpv.setString(MPVOption.Window.forceWindow, "yes", level: .verbose)
+    // while mpv tries to create a VO before IINA has entered its normal media-open path. Loading the window
+    // above ran `initVideo`, so `immediate` is safe; `yes` would undo it and lose audio-only subtitles.
+    mpv.setString(MPVOption.Window.forceWindow, "immediate", level: .verbose)
+
+    // The previous file's background task must not add its files to the new playlist.
+    $backgroundQueueTicket.withLock { $0 += 1 }
 
     // Send load file command
     info.justOpenedFile = true
@@ -722,6 +733,9 @@ class PlayerCore: NSObject {
   ///     task is still running this method only changes the player state. When the background task ends it will notice that shutting
   ///     down was in progress and will call this method again to continue the process of shutting down..
   func shutdown() {
+    if isManagedByPlugin {
+      retainedForShutdown = self
+    }
     info.state = .shuttingDown
     guard !backgroundTaskInUse else { return }
     log("Shutting down")
@@ -762,6 +776,12 @@ class PlayerCore: NSObject {
       savePlayerState()
     }
     uninitVideo()
+    if isManagedByPlugin {
+      // `uninitVideo` leaves the core of a window that never loaded.
+      mpv.mpvUninitRendering()
+      // The window's hide timers and queued blocks still refer to this player unowned: outlast them.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.retainedForShutdown = nil }
+    }
     postNotification(.iinaPlayerShutdown)
     if isMPVInitiated {
       // Initiate application termination. AppKit requires this be done from the main thread,

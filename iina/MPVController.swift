@@ -1219,6 +1219,18 @@ class MPVController: NSObject {
 
   // MARK: - Events
 
+  /// The playlist entry of the last start-file event. Only used on the event queue.
+  private var startedEntryID: Int64 = 0
+
+  /// Whether mpv has moved on to another playlist entry since it sent an event for this one.
+  private func isSuperseded(_ entryID: Int64) -> Bool {
+    guard player.info.state.active else { return false }
+    // One snapshot: the position and the ids could otherwise straddle a playlist reorder.
+    let playlist = getNode("playlist") as? [[String: Any]]
+    guard let current = playlist?.first(where: { $0["current"] as? Bool == true })?["id"] as? Int64 else { return false }
+    return current != entryID
+  }
+
   // Read event and handle it async
   private func readEvents() {
     queue.async { [self] in
@@ -1274,8 +1286,11 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.onVideoReconfig() }
 
     case MPV_EVENT_START_FILE:
+      startedEntryID = event.pointee.data.load(as: mpv_event_start_file.self).playlist_entry_id
+      let entryID = startedEntryID
       guard let path = getString(MPVProperty.path) else { break }
       DispatchQueue.main.async { [self] in
+        guard !isSuperseded(entryID) else { return }
         player.info.state = .starting
         player.fileStarted(path: path)
         let url = player.info.currentURL
@@ -1284,7 +1299,12 @@ class MPVController: NSObject {
       }
 
     case MPV_EVENT_FILE_LOADED:
-      DispatchQueue.main.async { self.player.fileLoaded() }
+      // This event names no playlist entry: it belongs to the one that started last.
+      let loadedEntryID = startedEntryID
+      DispatchQueue.main.async { [self] in
+        guard !isSuperseded(loadedEntryID) else { return }
+        player.fileLoaded()
+      }
 
     case MPV_EVENT_SEEK:
       DispatchQueue.main.async { [self] in
@@ -1383,6 +1403,11 @@ class MPVController: NSObject {
 
   // MARK: - Property listeners
 
+  /// mpv's `MPV_FORMAT_FLAG` is a C `int`, not a `Bool`.
+  private func flagValue(_ property: mpv_event_property) -> Bool? {
+    UnsafePointer<Int32>(OpaquePointer(property.data)).map { $0.pointee != 0 }
+  }
+
   private func handlePropertyChange(_ name: String, _ property: mpv_event_property) {
 
     switch name {
@@ -1425,7 +1450,7 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.secondarySidChanged() }
 
     case MPVOption.PlaybackControl.pause:
-      guard let paused = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
+      guard let paused = flagValue(property) else {
         logPropertyValueError(MPVOption.PlaybackControl.pause, property.format)
         break
       }
@@ -1456,7 +1481,7 @@ class MPVController: NSObject {
       }
 
     case MPVOption.Video.deinterlace:
-      guard let data = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
+      guard let data = flagValue(property) else {
         logPropertyValueError(MPVOption.Video.deinterlace, property.format)
         break
       }
@@ -1488,7 +1513,7 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.info.rotation = intData }
 
     case MPVOption.Audio.mute:
-      guard let data = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
+      guard let data = flagValue(property) else {
         logPropertyValueError(MPVOption.Audio.mute, property.format)
         break
       }
@@ -1525,14 +1550,14 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.postNotification(.iinaSubFontChanged) }
 
     case MPVOption.Subtitles.subVisibility:
-      if let visible = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee {
+      if let visible = flagValue(property) {
         DispatchQueue.main.async {
           self.player.subVisibilityChanged(visible)
         }
       }
 
     case MPVOption.Subtitles.secondarySubVisibility:
-      if let visible = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee {
+      if let visible = flagValue(property) {
         DispatchQueue.main.async {
           self.player.secondSubVisibilityChanged(visible)
         }
@@ -1666,7 +1691,7 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.mediaTitleChanged() }
 
     case MPVProperty.idleActive:
-      guard let idleActive = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
+      guard let idleActive = flagValue(property) else {
         logPropertyValueError(MPVProperty.idleActive, property.format)
         break
       }
@@ -1689,7 +1714,7 @@ class MPVController: NSObject {
     let data: Any
     switch property.format {
     case MPV_FORMAT_FLAG:
-      data = property.data.bindMemory(to: Bool.self, capacity: 1).pointee
+      data = property.data.bindMemory(to: Int32.self, capacity: 1).pointee != 0
     case MPV_FORMAT_INT64:
       data = property.data.bindMemory(to: Int64.self, capacity: 1).pointee
     case MPV_FORMAT_DOUBLE:
