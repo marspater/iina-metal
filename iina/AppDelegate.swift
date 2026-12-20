@@ -1132,16 +1132,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       for plugin in JavascriptPlugin.plugins {
         player.reloadPlugin(plugin, forced: true)
       }
-      // Try to emit the events that are already emitted.
-      // Of course this is not exhaustive, so users shouldn't rely on this function
-      if player.mainWindow.loaded {
-        player.events.emit(.windowLoaded)
-      }
-      player.events.emit(.mpvInitialized)
-      if player.info.state == .playing {
-        player.events.emit(.fileLoaded)
-        player.events.emit(.fileStarted)
-      }
     }
   }
   

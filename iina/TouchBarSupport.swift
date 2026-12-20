@@ -52,7 +52,7 @@ fileprivate let touchBarItemBinding: [NSTouchBarItem.Identifier: (NSImage.Name, 
 
 class TouchBarSupport: NSObject, NSTouchBarDelegate {
 
-  private var player: PlayerCore
+  private unowned let player: PlayerCore
 
   lazy var touchBar: NSTouchBar = {
     let touchBar = NSTouchBar()

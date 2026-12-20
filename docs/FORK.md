@@ -119,7 +119,7 @@ someone else needs `com.apple.quarantine` cleared.
 | macOS 26 | supported target (deployment target 26.0), builds; its CI job is skipped until `IINA_METAL_DEPS_URL` is set; not yet run on hardware |
 | earlier than macOS 26 | not supported |
 | Zero-copy hardware decode | not available on this driver (it imports `MTLHeap`, not `MTLTexture`), so decode is copy-back |
-| 10-bit HEVC hardware decode | not available |
+| Open bugs | listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) |
 | HDR output to an XDR display | implemented but **untested**; read [`HDR.md`](HDR.md) before expecting it |
 | Full-screen entry | drops frames for about a second, cause unconfirmed |
 | Upstream merges | the video output files diverge from upstream, so every merge conflicts there |

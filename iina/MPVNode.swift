@@ -96,23 +96,26 @@ class MPVNode {
       node.format = MPV_FORMAT_NODE_ARRAY
       // actual array
       let objArray = obj as! [Any?]
-      // create node ptr
       let nodePtr = UnsafeMutablePointer<mpv_node>.allocate(capacity: objArray.count)
-      var nodeiPtr = nodePtr
-      // assign each node ptr
-      try objArray.forEach { element in
-        try nodeiPtr.pointee = create(element)
-        nodeiPtr = nodeiPtr.successor()
-      }
-      // create list
+      // The list counts only the elements that converted, so that `free` can release a partial one.
       var list = mpv_node_list()
-      list.num = Int32(objArray.count)
+      list.num = 0
       list.values = nodePtr
-      // crate list ptr
+      // create list ptr
       let listPtr = UnsafeMutablePointer<mpv_node_list>.allocate(capacity: 1)
-      listPtr.pointee = list
+      listPtr.initialize(to: list)
       // assign list ptr
       node.u.list = listPtr
+      // assign each node ptr
+      do {
+        for element in objArray {
+          (nodePtr + Int(listPtr.pointee.num)).initialize(to: try create(element))
+          listPtr.pointee.num += 1
+        }
+      } catch {
+        MPVNode.free(node)
+        throw error
+      }
 
     // Dictionary
     case is [String: Any?]:
@@ -122,25 +125,28 @@ class MPVNode {
       // create key and value ptr
       let valuePtr = UnsafeMutablePointer<mpv_node>.allocate(capacity: objDic.count)
       let keyPtr = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: objDic.count)
-      var valueiPtr = valuePtr
-      var keyiPtr = keyPtr
-      // assign each key and value ptr
-      try objDic.forEach { (k, v) in
-        try valueiPtr.pointee = create(v)
-        keyiPtr.pointee = allocString(k)
-        valueiPtr = valueiPtr.successor()
-        keyiPtr = keyiPtr.successor()
-      }
-      // create list
+      // The list counts only the pairs that converted, so that `free` can release a partial one.
       var list = mpv_node_list()
-      list.num = Int32(objDic.count)
+      list.num = 0
       list.keys = keyPtr
       list.values = valuePtr
       // create list ptr
       let listPtr = UnsafeMutablePointer<mpv_node_list>.allocate(capacity: 1)
-      listPtr.pointee = list
+      listPtr.initialize(to: list)
       // assign list ptr
       node.u.list = listPtr
+      // assign each key and value ptr
+      do {
+        for (k, v) in objDic {
+          let i = Int(listPtr.pointee.num)
+          (valuePtr + i).initialize(to: try create(v))
+          (keyPtr + i).initialize(to: allocString(k))
+          listPtr.pointee.num += 1
+        }
+      } catch {
+        MPVNode.free(node)
+        throw error
+      }
 
     default:
       throw IINAError.unsupportedMPVNodeFormat(90)

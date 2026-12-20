@@ -29,6 +29,7 @@ const suites = [
   "shader-lists.test.js",
   "plugin-install.test.js",
   "plugin-preferences.test.js",
+  "plugin-net.test.js",
   "l10n-parity.test.js",
   "i18n-fallback.test.js",
 ];

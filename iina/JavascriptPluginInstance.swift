@@ -84,9 +84,27 @@ class JavascriptPluginInstance {
     isUnloaded = true
     // A player that has shut down has no mpv left for the plugin to clean up.
     if let player, ![.shuttingDown, .shutDown].contains(player.info.state) {
-      (apis["event"] as? JavascriptAPIEvent)?.emitWillUnload()
+      (apis["event"] as? JavascriptAPIEvent)?.emit(.pluginWillUnload)
     }
     tearDown()
+  }
+
+  /// Sends a new instance the events its player has already sent, so that a plugin enabled or reloaded during
+  /// playback can set itself up. Not exhaustive.
+  func replayPastEvents() {
+    guard let player, ![.shuttingDown, .shutDown].contains(player.info.state),
+          let event = apis["event"] as? JavascriptAPIEvent else { return }
+    if player.mainWindow.loaded {
+      event.emit(.windowLoaded)
+    }
+    event.emit(.mpvInitialized)
+    if player.info.state.loaded {
+      let url = player.info.currentURL
+      event.emit(.fileStarted)
+      // The handler may have stopped playback or opened another file.
+      guard player.info.state.loaded, player.info.currentURL == url else { return }
+      event.emit(.fileLoaded, data: [url?.absoluteString ?? ""])
+    }
   }
 
   private func tearDown() {

@@ -102,6 +102,11 @@ struct TouchBarSettings {
     defaults?.addObserver(observer, forKeyPath: key.rawValue, options: options, context: context)
   }
 
+  /// Unregisters an observer added with `addObserver`, which must happen before it is freed.
+  func removeObserver(_ observer: NSObject, forKey key: Key) {
+    defaults?.removeObserver(observer, forKeyPath: key.rawValue)
+  }
+
   // MARK: - Private Functions
 
   /// Returns the value for the specified setting.

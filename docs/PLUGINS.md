@@ -2,13 +2,20 @@
 
 Two plugins ship inside this fork. Both are mine, both live in `bundled-plugins/` as source, and both
 end up as archives in `deps/plugins/` that the app installs on first launch. Upstream IINA's three
-default plugins (Online Media, OpenSubtitles, User Scripts) are here as well and behave exactly as
-they do upstream.
+default plugins (Online Media, OpenSubtitles, User Scripts) are bundled too when their archives are
+in `deps/plugins/` (`other/download_libs.sh` is what fetches them); their source is not in this repo.
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.6 | `main.js` |
-| VR360 | `io.github.marspater.vr360` | 1.0.2 | `src/index.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.9 | `main.js` |
+| VR360 | `io.github.marspater.vr360` | 1.0.3 | `src/index.js` |
+
+## File access
+
+A plugin reads its own `@tmp/` and `@data/` folders freely and needs the `file-system` permission for
+any other path. `@plugin/` (its own files) and `@sub`, `@audio/` and `@video/` (the files behind the
+playing file's tracks) can be read without it, but writing to them needs `file-system`: a track is one
+of the user's own media files (`parsePath` in `iina/JavascriptAPI.swift`).
 
 ## How they get into the app
 

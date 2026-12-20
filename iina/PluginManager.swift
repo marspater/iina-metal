@@ -59,7 +59,8 @@ class PluginManager {
       }
 
       // install update
-      guard let newPlugin = try plugin.updated() else {
+      // Downloads, so not on the main thread.
+      guard let newPlugin = try await Task.detached(operation: { try plugin.updated() }).value else {
         return (.cancelled, nil)
       }
 
@@ -73,6 +74,12 @@ class PluginManager {
         newPlugin.remove()
       }
       if permissionCleared {
+        // The user may have uninstalled it during the download. Removing the old object then could delete a copy
+        // installed again since.
+        guard JavascriptPlugin.plugins.contains(where: { $0 === plugin }) else {
+          newPlugin.remove()
+          return (.cancelled, nil)
+        }
         if let pos = plugin.remove() {
           JavascriptPlugin.plugins.insert(newPlugin, at: pos)
         }
@@ -154,13 +161,23 @@ class PluginManager {
     }
   }
 
+  /// A download no longer blocks the window, so a second one must be refused while it runs.
+  @MainActor private static var isDownloading = false
+
   @MainActor
   func install(gitHubString string: String? = nil, localPackageURL url: URL? = nil, handler: ((Result) -> Void)? = nil) async {
     do {
-      let plugin = if let string {
-        try JavascriptPlugin.create(fromGitURL: string)
+      let plugin: JavascriptPlugin
+      if let string {
+        guard !Self.isDownloading else {
+          handler?(.cancelled)
+          return
+        }
+        Self.isDownloading = true
+        defer { Self.isDownloading = false }
+        plugin = try await Task.detached { try JavascriptPlugin.create(fromGitURL: string) }.value
       } else if let url {
-        try JavascriptPlugin.create(fromPackageURL: url)
+        plugin = try JavascriptPlugin.create(fromPackageURL: url)
       } else {
         fatalError("PluginManager.install: a source must be provided.")
       }
