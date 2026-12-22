@@ -86,7 +86,7 @@ spctl -a -vv "build/DD/Build/Products/Release/IINA Metal.app"
 /usr/libexec/PlistBuddy -c "Print :CFBundleIconName"             "…/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString"   "…/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Print :CFBundleVersion"              "…/Contents/Info.plist"
-#    expect: iina_metal / 1.5.3 / 185
+#    expect: iina_metal / 1.5.4 / 186
 ```
 
 `CFBundleIconName` must name an asset that exists in the compiled catalog: `Assets.car` and
