@@ -622,6 +622,7 @@ class PlayerCore: NSObject {
     // Send load file command
     info.justOpenedFile = true
     editsAfterAppends = []
+    isClearPending = false
     info.state = .loading
     mpv.asyncCommand(.loadfile, args: [path], replyUserdata: 0, level: .verbose)
     pendingAppends = rest[...]
@@ -632,6 +633,7 @@ class PlayerCore: NSObject {
   private var pendingAppends: ArraySlice<URL> = []
   private var appendsInFlight = 0
   private var editsAfterAppends: [() -> Void] = []
+  private var isClearPending = false
 
   /// Runs an edit that goes by the position of entries at once, or when mpv has all the files that were opened: a
   /// synchronous command can overtake the ones still adding them.
@@ -1038,6 +1040,7 @@ class PlayerCore: NSObject {
     openRequest += 1  // a file still waiting for its volume was meant for what is being closed
     pendingAppends = []
     editsAfterAppends = []
+    isClearPending = false
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.
@@ -1636,22 +1639,20 @@ class PlayerCore: NSObject {
   }
 
   func addToPlaylist(paths: [String], at index: Int = -1) {
-    afterPendingAppends { [self] in insertIntoPlaylist(paths: paths, at: index) }
-  }
-
-  private func insertIntoPlaylist(paths: [String], at index: Int) {
-    getPlaylist()
-    info.isShuffled = false
-    for path in paths {
-      mpv.playlistAppend(path)
-    }
-    let previousCount = info.$playlist.withLock { $0.count }
-    if index <= previousCount && index >= 0 {
-      for i in 0..<paths.count {
-        playlistMove(previousCount + i, to: index + i)
+    let add = { [self] in
+      for (offset, path) in paths.enumerated() {
+        if index >= 0 {
+          mpv.playlistInsert(path, index: index + offset)
+        } else {
+          mpv.playlistAppend(path)
+        }
       }
+      info.isShuffled = false
+      postNotification(.iinaPlaylistChanged)
     }
-    postNotification(.iinaPlaylistChanged)
+    // Files still being added go to the end, so a position holds without waiting for them, and so do the positions the
+    // caller uses next. Only a playlist about to be replaced or cleared would take the new entries with it.
+    if index >= 0, info.state != .loading, !isClearPending { add() } else { afterPendingAppends(add) }
   }
 
   func playlistRemove(_ index: Int) {
@@ -1675,7 +1676,9 @@ class PlayerCore: NSObject {
     // What was asked for before must not come back after it.
     pendingAppends = []
     editsAfterAppends = []
+    isClearPending = true
     afterPendingAppends { [self] in
+      isClearPending = false
       mpv.command(.playlistClear)
       info.isShuffled = false
       postNotification(.iinaPlaylistChanged)

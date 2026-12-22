@@ -32,12 +32,6 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
     return true
   }
 
-  /// `add` can have to wait for files still being added; what the plugin does after it must not go first.
-  private func inOrder(_ edit: @escaping (PlayerCore) -> Void) {
-    let player = player!
-    player.afterPendingAppends { edit(player) }
-  }
-
   func list() -> [[String: Any]] {
     guard isPlaying() else { return [] }
 
@@ -89,7 +83,7 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
         log("playlist.remove: Invalid index.", level: .error)
         return false
       }
-      inOrder { $0.playlistRemove(IndexSet(indices)) }
+      player!.playlistRemove(IndexSet(indices))
       return true
     } else if index.isNumber {
       let index = Int(index.toInt32())
@@ -97,7 +91,7 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
         log("playlist.remove: Invalid index.", level: .error)
         return false
       }
-      inOrder { $0.playlistRemove(index) }
+      player!.playlistRemove(index)
       return true
     }
     log("playlist.remove: The argument should be a number or an array of numbers.", level: .error)
@@ -112,7 +106,7 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
       log("playlist.move: Invalid index.", level: .error)
       return false
     }
-    inOrder { $0.playlistMove(index, to: to) }
+    player!.playlistMove(index, to: to)
     return true
   }
 
@@ -124,19 +118,19 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
       log("playlist.play: Invalid index.", level: .error)
       return
     }
-    inOrder { $0.playFileInPlaylist(index) }
+    player!.playFileInPlaylist(index)
   }
 
   func playNext() {
     guard isPlaying() else { return }
 
-    inOrder { $0.navigateInPlaylist(nextMedia: true) }
+    player!.navigateInPlaylist(nextMedia: true)
   }
 
   func playPrevious() {
     guard isPlaying() else { return }
 
-    inOrder { $0.navigateInPlaylist(nextMedia: false) }
+    player!.navigateInPlaylist(nextMedia: false)
   }
 
   func registerMenuItemBuilder(_ builder: JSValue) {

@@ -171,11 +171,11 @@ ok("a sender learns that its message is gone, however that happens",
   /else \{\s*onDismiss\?\(\)\s*return/.test(body(win, "func displayOSD(")) && /replacedOnDismiss\?\(\)/.test(body(win, "func displayOSD(")) &&
   /osdOnDismiss = nil\s*onDismiss\?\(\)/.test(body(win, "func hideOSD()")) && /if isShowingPersistentOSD \{ hideOSD\(\) \}\s*player\.stop\(\)/.test(willClose));
 ok("edits by position wait for the files still being added, and end with them",
-  /afterPendingAppends/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
+  /playlistInsert\(path, index: index \+ offset\)[^]*if index >= 0, info\.state != \.loading, !isClearPending \{ add\(\) \} else \{ afterPendingAppends\(add\) \}/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
   /guard appendsInFlight == 0, pendingAppends\.isEmpty else \{ return \}[^]*edits\.forEach/.test(body(core, "func playlistAppendFinished()")) &&
-  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*afterPendingAppends \{[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
+  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*isClearPending = true\s*afterPendingAppends \{[^]*isClearPending = false[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
   /guard !silent[^]*?return\s*\}[^]*afterPendingAppends/.test(body(core, "func appendToPlaylist(")) &&
-  [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]/.test(text)));
+  [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]\s*isClearPending = false/.test(text)));
 ok("the media keys go to a player that still plays when the last active one is closed",
   /case \.idle:[^]*?updateInfo\(withTitle: PlayerCore\.replaceLastActive\(player\)\)/.test(info) &&
   /isVisible != true/.test(body(core, "static func replaceLastActive(")));
