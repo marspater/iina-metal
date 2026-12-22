@@ -90,6 +90,7 @@ class MainWindowController: PlayerWindowController {
 
   lazy var liveText = LiveTextController(mainWindow: self)
   lazy var interactiveMode = InteractiveModeController(mainWindow: self)
+  lazy var videoZoom = VideoZoomController(mainWindow: self)
   var pipStatus = PIPStatus.notInPIP
   var isVideoLoaded: Bool = false
 
@@ -1036,6 +1037,11 @@ class MainWindowController: PlayerWindowController {
     guard !event.inAnyOf(sidebars.mouseActionDisabledViews + [titleBarView])
                || seekOverride || volumeOverride else { return }
 
+    if pinchAction == .zoom, videoZoom.isZoomed, event.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride {
+      videoZoom.scroll(event)
+      return
+    }
+
     super.scrollWheel(with: event)
 
     seekOverride = false
@@ -1104,6 +1110,8 @@ class MainWindowController: PlayerWindowController {
     switch pinchAction {
     case .none:
       return
+    case .zoom:
+      videoZoom.pinch(recognizer)
     case .fullscreen:
       // enter/exit fullscreen
       if recognizer.state == .began {
@@ -1759,6 +1767,7 @@ class MainWindowController: PlayerWindowController {
     if !window.inLiveResize {
       liveText.requestAnalysis()
     }
+    videoZoom.viewResized()
 
     // update control bar position
     if oscPosition == .floating {

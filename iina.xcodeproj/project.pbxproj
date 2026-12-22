@@ -12,6 +12,7 @@
 		3465CC8F2FC72181008DBFB6 /* BufferIndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3465CC8E2FC7217C008DBFB6 /* BufferIndicatorView.swift */; };
 		348F33CA30650FDA0091E0C1 /* iina_nightly.icon in Resources */ = {isa = PBXBuildFile; fileRef = 348F33C930650FDA0091E0C1 /* iina_nightly.icon */; };
 		348F71962DE2A819006C587D /* MPVCommandWrappers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348F71952DE2A814006C587D /* MPVCommandWrappers.swift */; };
+		34C4D19E2FC58482006B829F /* VideoZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34C4D19D2FC58482006B829F /* VideoZoom.swift */; };
 		34C4D19C2FC58482006B829F /* LiveTextSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34C4D19B2FC58482006B829F /* LiveTextSupport.swift */; };
 		34F294C02C0B68B300F14962 /* Contribution.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 34F294BF2C0B68B300F14962 /* Contribution.rtf */; };
 		34FD798E291C76A600963EDE /* LogWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FD798D291C76A600963EDE /* LogWindowController.swift */; };
@@ -47,7 +48,7 @@
 		5190391530A66E44006E03E8 /* libvorbisenc.2.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 5190390630A66E44006E03E8 /* libvorbisenc.2.dylib */; };
 		5190391630A66E44006E03E8 /* libavdevice.63.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038DA30A66E44006E03E8 /* libavdevice.63.dylib */; };
 		5190391730A66E44006E03E8 /* libsoxr.0.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038FA30A66E44006E03E8 /* libsoxr.0.dylib */; };
-		5190391930A66E44006E03E8 /* libplacebo.418.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.418.dylib */; };
+		5190391930A66E44006E03E8 /* libplacebo.420.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.420.dylib */; };
 		5190391A30A66E44006E03E8 /* libfribidi.0.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038E830A66E44006E03E8 /* libfribidi.0.dylib */; };
 		5190391B30A66E44006E03E8 /* libssl.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 519038FD30A66E44006E03E8 /* libssl.4.dylib */; };
 		5190391C30A66E44006E03E8 /* libzstd.1.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 5190390A30A66E44006E03E8 /* libzstd.1.dylib */; };
@@ -111,7 +112,7 @@
 		5190395E30A66E71006E03E8 /* libmpv.2.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F430A66E44006E03E8 /* libmpv.2.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190395F30A66E71006E03E8 /* libmujs.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F530A66E44006E03E8 /* libmujs.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396030A66E71006E03E8 /* libogg.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F630A66E44006E03E8 /* libogg.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		5190396130A66E71006E03E8 /* libplacebo.418.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.418.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		5190396130A66E71006E03E8 /* libplacebo.420.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F730A66E44006E03E8 /* libplacebo.420.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396230A66E71006E03E8 /* librubberband.3.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F830A66E44006E03E8 /* librubberband.3.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396330A66E71006E03E8 /* libsharpyuv.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5190396430A66E71006E03E8 /* libsoxr.0.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 519038FA30A66E44006E03E8 /* libsoxr.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -440,7 +441,7 @@
 				5190395E30A66E71006E03E8 /* libmpv.2.dylib in Copy Dylibs */,
 				5190395F30A66E71006E03E8 /* libmujs.dylib in Copy Dylibs */,
 				5190396030A66E71006E03E8 /* libogg.0.dylib in Copy Dylibs */,
-				5190396130A66E71006E03E8 /* libplacebo.418.dylib in Copy Dylibs */,
+				5190396130A66E71006E03E8 /* libplacebo.420.dylib in Copy Dylibs */,
 				5190396230A66E71006E03E8 /* librubberband.3.dylib in Copy Dylibs */,
 				5190396330A66E71006E03E8 /* libsharpyuv.0.dylib in Copy Dylibs */,
 				5190396430A66E71006E03E8 /* libsoxr.0.dylib in Copy Dylibs */,
@@ -668,6 +669,7 @@
 		34ACAD7F2C16917100F871A0 /* hr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hr; path = hr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		34ACAD802C16917100F871A0 /* hr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hr; path = hr.lproj/FilterPresets.strings; sourceTree = "<group>"; };
 		34ACAD812C16917100F871A0 /* hr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hr; path = hr.lproj/KeyBinding.strings; sourceTree = "<group>"; };
+		34C4D19D2FC58482006B829F /* VideoZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoZoom.swift; sourceTree = "<group>"; };
 		34C4D19B2FC58482006B829F /* LiveTextSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTextSupport.swift; sourceTree = "<group>"; };
 		34F294492C0A1BDE00F14962 /* id */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = id; path = id.lproj/MainMenu.strings; sourceTree = "<group>"; };
 		34F2944A2C0A1BDE00F14962 /* id */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = id; path = id.lproj/MainWindowController.strings; sourceTree = "<group>"; };
@@ -749,7 +751,7 @@
 		519038F430A66E44006E03E8 /* libmpv.2.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libmpv.2.dylib; path = deps/lib/libmpv.2.dylib; sourceTree = "<group>"; };
 		519038F530A66E44006E03E8 /* libmujs.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libmujs.dylib; path = deps/lib/libmujs.dylib; sourceTree = "<group>"; };
 		519038F630A66E44006E03E8 /* libogg.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libogg.0.dylib; path = deps/lib/libogg.0.dylib; sourceTree = "<group>"; };
-		519038F730A66E44006E03E8 /* libplacebo.418.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libplacebo.418.dylib; path = deps/lib/libplacebo.418.dylib; sourceTree = "<group>"; };
+		519038F730A66E44006E03E8 /* libplacebo.420.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libplacebo.420.dylib; path = deps/lib/libplacebo.420.dylib; sourceTree = "<group>"; };
 		519038F830A66E44006E03E8 /* librubberband.3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = librubberband.3.dylib; path = deps/lib/librubberband.3.dylib; sourceTree = "<group>"; };
 		519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsharpyuv.0.dylib; path = deps/lib/libsharpyuv.0.dylib; sourceTree = "<group>"; };
 		519038FA30A66E44006E03E8 /* libsoxr.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsoxr.0.dylib; path = deps/lib/libsoxr.0.dylib; sourceTree = "<group>"; };
@@ -1218,7 +1220,7 @@
 				5190391530A66E44006E03E8 /* libvorbisenc.2.dylib in Frameworks */,
 				5190391630A66E44006E03E8 /* libavdevice.63.dylib in Frameworks */,
 				5190391730A66E44006E03E8 /* libsoxr.0.dylib in Frameworks */,
-				5190391930A66E44006E03E8 /* libplacebo.418.dylib in Frameworks */,
+				5190391930A66E44006E03E8 /* libplacebo.420.dylib in Frameworks */,
 				5190391A30A66E44006E03E8 /* libfribidi.0.dylib in Frameworks */,
 				5190391B30A66E44006E03E8 /* libssl.4.dylib in Frameworks */,
 				5190391C30A66E44006E03E8 /* libzstd.1.dylib in Frameworks */,
@@ -1395,7 +1397,7 @@
 				519038F430A66E44006E03E8 /* libmpv.2.dylib */,
 				519038F530A66E44006E03E8 /* libmujs.dylib */,
 				519038F630A66E44006E03E8 /* libogg.0.dylib */,
-				519038F730A66E44006E03E8 /* libplacebo.418.dylib */,
+				519038F730A66E44006E03E8 /* libplacebo.420.dylib */,
 				519038F830A66E44006E03E8 /* librubberband.3.dylib */,
 				519038F930A66E44006E03E8 /* libsharpyuv.0.dylib */,
 				519038FA30A66E44006E03E8 /* libsoxr.0.dylib */,
@@ -1868,6 +1870,7 @@
 				E3A239A72FC6D44D00CE6ACC /* TranslucentView.swift */,
 				E3B93C862FE9F77000803513 /* InteractiveMode.swift */,
 				34C4D19B2FC58482006B829F /* LiveTextSupport.swift */,
+				34C4D19D2FC58482006B829F /* VideoZoom.swift */,
 			);
 			name = MainWindow;
 			sourceTree = "<group>";
@@ -2318,6 +2321,7 @@
 				E3383689202651CF00ABC812 /* PrefOSCToolbarDraggingItemViewController.swift in Sources */,
 				519872FF26879B9B00F84BCC /* AccessibilityPreferences.swift in Sources */,
 				34C4D19C2FC58482006B829F /* LiveTextSupport.swift in Sources */,
+				34C4D19E2FC58482006B829F /* VideoZoom.swift in Sources */,
 				511BF43E2E1305C800E9721E /* MiniPlaySlider.swift in Sources */,
 				E34BC2AC2C27DAE900A94680 /* SettingsHelper.swift in Sources */,
 				51BDDFB3301E97EE00E249CE /* CommonWindow.swift in Sources */,
@@ -3399,7 +3403,7 @@
 			repositoryURL = "https://github.com/mxcl/PromiseKit";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 6.22.1;
+				minimumVersion = 8.2.0;
 			};
 		};
 		B4E446F525CB54EF0069F06E /* XCRemoteSwiftPackageReference "GRMustache" */ = {
@@ -3407,7 +3411,7 @@
 			repositoryURL = "https://github.com/groue/GRMustache.swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 4.2.0;
+				minimumVersion = 7.0.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

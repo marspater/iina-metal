@@ -38,6 +38,7 @@ class LiveTextController: NSObject {
     mainWindow.pipStatus == .notInPIP
       && !mainWindow.interactiveMode.isActive
       && !mainWindow.player.isInMiniPlayer
+      && !mainWindow.videoZoom.isZoomed
   }
   private var wasUIHiddenByLiveText: Bool = false
 

@@ -186,6 +186,7 @@ class MPVController: NSObject {
     MPVOption.Video.deinterlace: MPV_FORMAT_FLAG,
     MPVOption.Video.hwdec: MPV_FORMAT_STRING,
     MPVOption.Video.videoRotate: MPV_FORMAT_INT64,
+    MPVOption.Video.videoZoom: MPV_FORMAT_DOUBLE,
     MPVOption.Audio.mute: MPV_FORMAT_FLAG,
     MPVOption.Audio.volume: MPV_FORMAT_DOUBLE,
     MPVOption.Audio.audioDelay: MPV_FORMAT_DOUBLE,
@@ -1569,6 +1570,13 @@ class MPVController: NSObject {
         }
         player.postNotification(.iinaHwdecChanged)
       }
+
+    case MPVOption.Video.videoZoom:
+      guard let zoom = UnsafePointer<Double>(OpaquePointer(property.data))?.pointee else {
+        logPropertyValueError(MPVOption.Video.videoZoom, property.format)
+        break
+      }
+      DispatchQueue.main.async { self.player.mainWindow.videoZoom.zoomChanged(to: zoom) }
 
     case MPVOption.Video.videoRotate:
       guard let data = UnsafePointer<Int64>(OpaquePointer(property.data))?.pointee else {

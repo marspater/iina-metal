@@ -30,6 +30,7 @@ A failing check prints the file and line it came from and a `note` line saying w
 | `observers.test.js` | Every block-based notification registration either stores the token it gets and removes it in the same file, or is on the allow-list with the invariant that keeps it safe; the `PlayerCore.observe` and `PlayerWindowController.addObserver` wrappers store and remove theirs, so their call sites can be read as safe |
 | `window-lifecycle.test.js` | The guards around Picture in Picture, music mode, the full-screen animation hold and the background task count |
 | `ui-state.test.js` | Sidebar, glass and appearance-change state, and the shared layout values |
+| `video-zoom.test.js` | Pinch to zoom: the point under the fingers stays there, the video follows two fingers and its edges stop at the edges of the view; the zoom ends with the file and is not saved with its position |
 | `plugin-host.test.js` | The JavaScript host's rules: path containment, the file system permission for writes, and what each API does on failure and unload |
 | `screenshot-format.test.js` | The format asked of `screenshot-raw` is in mpv's own command table (parsed from a source tree when one is on disk, else the pinned list); the bitmap built from the reply matches its bytes and keeps a named colour space |
 | `hdr-targets.test.js` | The C2 target table per source description (SDR bt.709, PQ bt.2020, HLG bt.2020, Dolby Vision 5 / 8.1 / 8.4, PQ display-p3), derived from the source's own predicate and transfer map; `target-prim` always follows the swapchain; no Dolby Vision field in the decision |
@@ -48,7 +49,7 @@ The plugins' own suites stay where they are: `node bundled-plugins/upscaler/test
   the second resolved against the directory the suite is run from. Without it those checks skip. A
   bundle-dependent check names what it could not find and skips, so a machine with no build in the
   tree is never red for the wrong reason; it is red only when a bundle is there and disagrees with
-  the contract. `i18n-fallback.test.js` needs `swiftc` for the same reason and skips without it.
+  the contract. `i18n-fallback.test.js` needs `swiftc` for the same reason and skips without it, and so does `video-zoom.test.js`.
 - `MPV_SOURCE=/path/to/mpv` — read the `screenshot-raw` format list from mpv's command table instead
   of the pinned one.
 - `IINA_SOURCE_REF=<ref>` and `HDR_SOURCE_REF=<ref>` — read the app sources from a branch or a remote

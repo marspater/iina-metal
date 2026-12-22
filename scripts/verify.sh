@@ -306,7 +306,14 @@ else
     fi
 
     bundled_mpv="$app/Contents/Frameworks/libmpv.2.dylib"
-    bundled_placebo="$(ls "$app/Contents/Frameworks/"libplacebo.*.dylib 2>/dev/null | head -1)"
+    # The one libmpv links, not just any: an old one can be left beside it.
+    linked_placebo="$(otool -L "$bundled_mpv" 2>/dev/null | sed -n 's|^[[:space:]]*@rpath/\(libplacebo\.[0-9]*\.dylib\) .*|\1|p' | head -1)"
+    bundled_placebo="$app/Contents/Frameworks/$linked_placebo"
+    [[ -n "$linked_placebo" && -f "$bundled_placebo" ]] || bundled_placebo=""
+    placebo_count="$(ls "$app/Contents/Frameworks/"libplacebo.*.dylib 2>/dev/null | wc -l | tr -d ' ')"
+    if [[ "$placebo_count" != "1" ]]; then
+      fail "the bundle carries one libplacebo" "it has $placebo_count: $(cd "$app/Contents/Frameworks" && ls libplacebo.*.dylib 2>/dev/null | tr '\n' ' ')"
+    fi
     if [[ -f "$bundled_mpv" && -n "$bundled_placebo" ]]; then
       if ! missing_pl="$(unresolved_pl "$bundled_mpv" "$bundled_placebo" 2>&1)"; then
         fail "every _pl_ symbol the bundled libmpv imports is exported by $(basename "$bundled_placebo")" "$missing_pl"

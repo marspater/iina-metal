@@ -39,9 +39,11 @@ drop/MANIFEST.txt                                           versions, patch hash
 ```
 
 The dependency repo pins its versions in `versions.env`; the ones that matter for what you will see
-are FFmpeg 9.0.2, dav1d 1.5.4 and Mesa 26.3.2. Building it is a long job — hours, not minutes —
+are FFmpeg 9.1, dav1d 1.5.5 and Mesa 26.3.3. Building it is a long job — hours, not minutes —
 and it wants `meson`, `ninja`, `cmake`, `pkg-config`, `automake` and `nasm` on `PATH`. If you
-already have a drop, skip to step 3.
+already have a drop built from that `versions.env` (its `MANIFEST.txt` lists the versions; the project
+names `libplacebo.420.dylib`), skip to step 3. Mesa also needs `llvm` and `spirv-llvm-translator` from Homebrew. Some of the
+libraries cannot be built in a path with a space in it, so copy the repo to one without first.
 
 ```console
 cd <deps-repo>

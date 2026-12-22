@@ -800,6 +800,7 @@
 "settings.pinchAction.items.0" = "Adjust window size";
 "settings.pinchAction.items.1" = "Enter/Exit full screen";
 "settings.pinchAction.items.2" = "None";
+"settings.pinchAction.items.3" = "Zoom video";
 "settings.pinchAction.label" = "Pinch to";
 "settings.playbackSpeedScrollAmount.label" = "Sensitivity for speed";
 "settings.relativeSeekAmount.label" = "Sensitivity for normal seek";

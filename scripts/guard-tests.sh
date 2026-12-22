@@ -53,7 +53,7 @@ decode_phase() {
 decode_phase A5E71A002F1E4C0000A1B2C3 bundle-deps || exit 1
 decode_phase E3E720A12CD7073D003470BF copy-plugins || exit 1
 
-# SRCROOT, BUILT_PRODUCTS_DIR, TARGET_BUILD_DIR and the two folder names are everything the phases
+# SRCROOT, BUILT_PRODUCTS_DIR, TARGET_BUILD_DIR and the three folder names are everything the phases
 # read, so a throwaway tree stands in for an Xcode build.
 run_phase() {
   local phase="$1" srcroot="$2" products="$3"
@@ -61,6 +61,7 @@ run_phase() {
     BUILT_PRODUCTS_DIR="$products" \
     TARGET_BUILD_DIR="$products" \
     FRAMEWORKS_FOLDER_PATH="IINA Metal.app/Contents/Frameworks" \
+    EXECUTABLE_FOLDER_PATH="IINA Metal.app/Contents/MacOS" \
     UNLOCALIZED_RESOURCES_FOLDER_PATH="IINA Metal.app/Contents/Resources" \
     /bin/bash "$scratch/$phase.sh"
 }

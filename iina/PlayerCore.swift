@@ -847,6 +847,7 @@ class PlayerCore: NSObject {
     if mainWindow.fsState.isFullscreen, Preference.bool(for: .useLegacyFullScreen) {
       mainWindow.toggleWindowFullScreen()
     }
+    mainWindow.videoZoom.reset()
     // The video view is about to move; release it if a full screen animation is holding it.
     mainWindow.releaseVideoAfterFullScreenAnimation()
     // hide main window
@@ -2133,6 +2134,7 @@ class PlayerCore: NSObject {
     Task { @MainActor in
       mainWindow.liveText.clearAnalysis()
     }
+    mainWindow.videoZoom.reset()
 
     MemoryUsage.shared.logUsage("after file started")
     info.justStartedFile = true

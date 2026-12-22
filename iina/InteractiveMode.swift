@@ -86,6 +86,7 @@ class InteractiveModeController: NSObject {
 
     mainWindow.hideUI(force: true)
     mainWindow.liveText.clearAnalysis()
+    mainWindow.videoZoom.reset()
 
     // horizontal padding 20, top padding 20
     let aspect = NSSize(width: player.videoSizeForDisplay.0, height: player.videoSizeForDisplay.1)
