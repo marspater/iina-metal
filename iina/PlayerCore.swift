@@ -2061,8 +2061,6 @@ class PlayerCore: NSObject {
 
     // The player must be active to be able to save the watch later configuration.
     if info.state.active {
-      // mpv saves the zoom with the position.
-      mainWindow.videoZoom.reset()
       log("Write watch later config")
       mpv.command(.writeWatchLaterConfig, level: .verbose)
     }

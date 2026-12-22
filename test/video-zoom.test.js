@@ -69,10 +69,12 @@ if (!placement) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "video-zoom-"));
   fs.writeFileSync(path.join(dir, "main.swift"), program);
   const built = spawnSync("swiftc", ["-o", path.join(dir, "run"), path.join(dir, "main.swift")], { encoding: "utf8" });
-  if (built.error) {
+  if (built.error && built.error.code === "ENOENT") {
     skip("the arithmetic", "no swiftc");
   } else {
-    const said = built.status === 0 ? spawnSync(path.join(dir, "run"), { encoding: "utf8" }).stdout : built.stderr;
+    const said = built.status === 0
+      ? spawnSync(path.join(dir, "run"), { encoding: "utf8" }).stdout
+      : String(built.error || built.stderr);
     const holds = (name) => said.includes(name + " true");
     ok("the point under the fingers stays there while zooming", holds("anchor"), said);
     ok("the video follows two fingers", holds("follows"), said);
@@ -91,9 +93,18 @@ ok("the numbers stored for the older pinch settings keep their meaning",
 ok("two fingers move the video only while it is zoomed in, and not over a slider",
   /if pinchAction == \.zoom, videoZoom\.isZoomed, event\.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride \{\s*videoZoom\.scroll\(event\)\s*return/
     .test(body(window, "override func scrollWheel(")));
-const save = body(core, "func savePlaybackPosition()");
-ok("the zoom is undone before mpv saves the playback position",
-  save.indexOf("videoZoom.reset()") > 0 && save.indexOf("videoZoom.reset()") < save.indexOf("writeWatchLaterConfig"));
+const pinch = body(source, "func pinch(");
+ok("mpv does not save the zoom of a pinch with the playback position, whichever way it quits",
+  /\[MPVOption\.Video\.videoZoom, MPVOption\.Video\.videoPanX, MPVOption\.Video\.videoPanY\][^]*?\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "remove", option\]/.test(pinch));
+ok("the zoom is undone behind the pinches mpv has not come to yet, never past them",
+  /placement = VideoPlacement\(\)\s*apply\(\)/.test(body(source, "func reset()")) &&
+  !/mpv\.set(Double|String|Flag|Int)\(/.test(source) && (body(source, "private func apply()").match(/setStringAsync/g) || []).length === 3);
+ok("a pinch that goes on after the zoom was undone changes nothing",
+  /isPinching = false/.test(body(source, "func reset()")) && /guard isPinching, let/.test(pinch));
+ok("the app knows of a zoom from the keys",
+  /MPVOption\.Video\.videoZoom: MPV_FORMAT_DOUBLE/.test(src.read("iina/MPVController.swift") || "") &&
+  /videoZoom\.zoomChanged\(to: zoom\)/.test(src.read("iina/MPVController.swift") || "") &&
+  /isZoomed\.toggle\(\)/.test(body(source, "func zoomChanged(")) && /readPlacement\(\)/.test(body(source, "func scroll(")));
 check("the zoom ends with the file, in music mode and in the crop tool",
   [body(core, "func fileStarted("), body(core, "func switchToMiniPlayer("),
     body(src.read("iina/InteractiveMode.swift") || "", "func enter(mode")].map((text) => text.includes("videoZoom.reset()")),

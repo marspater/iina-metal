@@ -42,8 +42,12 @@ class VideoZoomController {
   private unowned let mainWindow: MainWindowController
   private var placement = VideoPlacement()
   private var lastMagnification: CGFloat = 0
+  private var isPinching = false
+  /// Whether the zoom comes from a pinch, so that it is taken back when the file ends.
+  private var isOwn = false
 
-  var isZoomed: Bool { placement.scale > 1 }
+  /// As mpv reports it: key bindings and plugins change the zoom too.
+  private(set) var isZoomed = false
 
   init(mainWindow: MainWindowController) {
     self.mainWindow = mainWindow
@@ -55,14 +59,18 @@ class VideoZoomController {
     switch recognizer.state {
     case .began, .changed:
       if recognizer.state == .began {
-        // Key bindings and plugins can have changed it.
-        placement = VideoPlacement(scale: exp2(mpv.getDouble(MPVOption.Video.videoZoom)),
-                                   pan: CGPoint(x: mpv.getDouble(MPVOption.Video.videoPanX),
-                                                y: mpv.getDouble(MPVOption.Video.videoPanY)))
+        readPlacement()
         lastMagnification = 0
-        mainWindow.liveText.clearAnalysis()
+        isPinching = true
+        if !isOwn {
+          isOwn = true
+          // mpv saves these with the playback position, also when it quits by itself.
+          for option in [MPVOption.Video.videoZoom, MPVOption.Video.videoPanX, MPVOption.Video.videoPanY] {
+            mpv.command(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "remove", option], level: .verbose)
+          }
+        }
       }
-      guard let (video, view) = sizes() else { return }
+      guard isPinching, let (video, view) = sizes() else { return }
       let videoView = mainWindow.videoView
       let location = recognizer.location(in: videoView)
       let anchor = CGPoint(x: location.x - videoView.bounds.midX, y: videoView.bounds.midY - location.y)
@@ -72,11 +80,11 @@ class VideoZoomController {
       apply()
     case .ended, .cancelled, .failed:
       // Too little to see, yet it would leave two fingers moving the video instead of seeking.
-      if placement.scale < 1.02 {
+      if isPinching, placement.scale < 1.02 {
         placement = VideoPlacement()
         apply()
-        mainWindow.liveText.requestAnalysis()
       }
+      isPinching = false
     default:
       break
     }
@@ -84,27 +92,46 @@ class VideoZoomController {
 
   func scroll(_ event: NSEvent) {
     guard let (video, view) = sizes() else { return }
+    // Not for every event: mpv may not have come to the last one yet.
+    if event.phase.contains(.began) || event.phase.isEmpty && event.momentumPhase.isEmpty { readPlacement() }
     placement.move(by: CGPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY), video: video, view: view)
     apply()
   }
 
   func viewResized() {
-    guard isZoomed, let (video, view) = sizes() else { return }
+    guard isZoomed, isOwn, let (video, view) = sizes() else { return }
+    readPlacement()
     let old = placement
     placement.keepInView(video: video, view: view)
     if placement != old { apply() }
   }
 
   func reset() {
-    guard isZoomed else { return }
+    isPinching = false
+    guard isOwn else { return }
+    isOwn = false
     placement = VideoPlacement()
-    // mpv may be about to save the options with the playback position, so this waits for it.
-    let mpv = mainWindow.player.mpv!
-    mpv.setDouble(MPVOption.Video.videoZoom, 0, level: .verbose)
-    mpv.setDouble(MPVOption.Video.videoPanX, 0, level: .verbose)
-    mpv.setDouble(MPVOption.Video.videoPanY, 0, level: .verbose)
+    apply()
   }
 
+  func zoomChanged(to zoom: Double) {
+    guard isZoomed != (zoom > 0) else { return }
+    isZoomed.toggle()
+    if isZoomed {
+      mainWindow.liveText.clearAnalysis()
+    } else {
+      mainWindow.liveText.requestAnalysis()
+    }
+  }
+
+  private func readPlacement() {
+    let mpv = mainWindow.player.mpv!
+    placement = VideoPlacement(scale: exp2(mpv.getDouble(MPVOption.Video.videoZoom)),
+                               pan: CGPoint(x: mpv.getDouble(MPVOption.Video.videoPanX),
+                                            y: mpv.getDouble(MPVOption.Video.videoPanY)))
+  }
+
+  /// Only ever asynchronous: a synchronous call overtakes those still waiting, which would then undo it.
   private func apply() {
     let mpv = mainWindow.player.mpv!
     mpv.setStringAsync(MPVOption.Video.videoZoom, "\(log2(placement.scale))", level: .verbose)
