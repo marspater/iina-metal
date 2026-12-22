@@ -106,6 +106,9 @@ ok("a large folder is sent in parts, and what mpv refuses is kept",
   /appendsInFlight -= 1\s*sendPendingAppends\(\)/.test(body(core, "func playlistAppendFinished()")) &&
   /UserData\.playlistAppend \{\s*DispatchQueue\.main\.async \{ self\.player\.playlistAppendFinished\(\)/.test(mpvSourceForAppends) &&
   /pendingAppends = \[\]/.test(body(core, "func stop()")));
+ok("files refused with no append in flight are tried again, but not after a stop or a shutdown",
+  /guard appendsInFlight == 0, !pendingAppends\.isEmpty, mpv\.mpv != nil else \{ return \}\s*DispatchQueue\.main\.asyncAfter[^\n]*sendPendingAppends\(\)/
+    .test(body(core, "private func sendPendingAppends()")));
 ok("the mini player's clock is refreshed once the player is in music mode",
   /isInMiniPlayer = true\s*refreshSyncUITimer\(\)/.test(mini));
 ok("a stop that arrives before mpv began to load still ends in idle",

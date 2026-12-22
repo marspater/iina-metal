@@ -628,6 +628,9 @@ class PlayerCore: NSObject {
       pendingAppends.removeFirst()
       appendsInFlight += 1
     }
+    // Refused because of other requests: no reply to an append will come to continue from.
+    guard appendsInFlight == 0, !pendingAppends.isEmpty, mpv.mpv != nil else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.sendPendingAppends() }
   }
 
   func playlistAppendFinished() {
