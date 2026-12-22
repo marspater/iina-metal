@@ -274,6 +274,7 @@ test("SDR gamma with a signal peak above 1.2 is still classified SDR", () => {
 
 // 12. Step 5 groundwork: nothing listed as failing the HDR check is applied to HDR sources
 test("no shader excluded for HDR reaches an HDR plan", () => {
+  assert.ok(planner.HDR_EXCLUDED_SHADERS.includes("CAS-scaled"), "CAS darkens light text on HDR sources");
   for (const mode of planner.VALID_MODES) {
     const plan = planner.planUpscaling({
       mode,

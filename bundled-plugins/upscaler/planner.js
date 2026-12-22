@@ -109,8 +109,9 @@ const MAX_OUTPUT_PIXELS_PER_SECOND = 600e6;
 const ASSUMED_FPS = 60;
 
 // Shaders that failed the HDR luminance check are listed here and dropped for HDR sources only.
-// Every mode is still to be checked against the 2% luminance target; until then nothing is excluded.
-const HDR_EXCLUDED_SHADERS = [];
+// CAS darkened light text on black by 12 to 20% (docs/UPSCALER-MEASUREMENTS.md). The other shaders are
+// still to be checked against the 2% luminance target.
+const HDR_EXCLUDED_SHADERS = ["CAS-scaled"];
 
 const VALID_MODES = ["live-action", "animation", "text", "downscale", "off"];
 // "nnedi3-ravu" names a chain (NNEDI3 doubling, then RAVU-Zoom to the window), not a file, so it has
