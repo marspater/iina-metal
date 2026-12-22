@@ -15,7 +15,7 @@ class ThumbnailCache {
   private typealias FileSize = UInt64
   private typealias FileTimestamp = Int64
 
-  private static let version: CacheVersion = 2
+  private static let version: CacheVersion = 3
   
   private static let sizeofMetadata = MemoryLayout<CacheVersion>.size + MemoryLayout<FileSize>.size + MemoryLayout<FileTimestamp>.size
 
@@ -79,19 +79,8 @@ class ThumbnailCache {
       CacheManager.shared.clearOldCache()
     }
 
-    let pathURL = urlFor(name)
-    guard FileManager.default.createFile(atPath: pathURL.path, contents: nil, attributes: nil) else {
-      log("Cannot create file.", level: .error)
-      return
-    }
-    guard let file = try? FileHandle(forWritingTo: pathURL) else {
-      log("Cannot write to file.", level: .error)
-      return
-    }
-
     // version
-    let versionData = Data(bytesOf: version)
-    file.write(versionData)
+    var file = Data(bytesOf: version)
 
     guard let fileAttr = try? FileManager.default.attributesOfItem(atPath: videoPath!.path) else {
       log("Cannot get video file attributes", level: .error)
@@ -104,7 +93,7 @@ class ThumbnailCache {
       return
     }
     let fileSizeData = Data(bytesOf: fileSize)
-    file.write(fileSizeData)
+    file.append(fileSizeData)
 
     // modified date
     guard let fileModifiedDate = fileAttr[.modificationDate] as? Date else {
@@ -113,7 +102,7 @@ class ThumbnailCache {
     }
     let fileTimestamp = FileTimestamp(fileModifiedDate.timeIntervalSince1970)
     let fileModificationDateData = Data(bytesOf: fileTimestamp)
-    file.write(fileModificationDateData)
+    file.append(fileModificationDateData)
 
     // data blocks
     for tb in thumbnails {
@@ -128,11 +117,17 @@ class ThumbnailCache {
       }
       let blockLength = Int64(timestampData.count + jpegData.count)
       let blockLengthData = Data(bytesOf: blockLength)
-      file.write(blockLengthData)
-      file.write(timestampData)
-      file.write(jpegData)
+      file.append(blockLengthData)
+      file.append(timestampData)
+      file.append(jpegData)
     }
 
+    // In one step, so that an interrupted write leaves no file that looks complete.
+    do {
+      try file.write(to: urlFor(name), options: .atomic)
+    } catch {
+      return log("Cannot write to file: \(error.localizedDescription)", level: .error)
+    }
     log("Finished writing thumbnail cache.")
   }
 

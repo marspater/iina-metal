@@ -440,6 +440,7 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
   }
 
   func windowDidEndLiveResize(_ notification: Notification) {
+    videoView.videoLayer.inLiveResize = false
     guard player.info.state.active, let window else { return }
     let windowHeight = normalWindowHeight()
     if isPlaylistVisible {
@@ -457,7 +458,6 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       }
     }
     playlistVisibilityChanged()
-    videoView.videoLayer.inLiveResize = false
   }
 
   // MARK: - Window delegate: Activeness status

@@ -60,6 +60,39 @@ for (const name of ["PluginOverlayView", "PluginSidebarView", "PluginStandaloneW
 ok("canNavigate allows the plugin's files, blank pages and listed sites, and nothing else",
   /func canNavigate[^]*?case "about": return true\s*case "file": return isInsideFolder\(url, root: plugin\.root\)\s*case "http", "https": return canAccess\(url: url\)\s*default: return false/.test(instance));
 
+// Values that cross between the app, the plugin and its pages
+const js = require("vm");
+const polyfill = (poly.match(/let requirePolyfill = """\n([^]*?)\n"""/) || [])[1] || "";
+{
+  const loads = [];
+  const scope = js.createContext({
+    __require__: (file, resolveOnly) => {
+      if (file === "../../out.js") return undefined;
+      const path = "/root/" + file.replace("./", "");
+      return resolveOnly ? path : (loads.push(path), { path });
+    },
+  });
+  js.runInContext(polyfill, scope);
+  ok("require loads a file once, however its path is spelled",
+    js.runInContext(`require("a.js") === require("./a.js") && require("../../out.js") === undefined`, scope) && loads.length === 1);
+}
+ok("a property set on iina.core does not throw in strict mode", /set\(obj, prop, value\) \{[^}]*return true \}/.test(read("JavascriptAPICore.swift")));
+ok("setUIVisibility(false) hides the interface", /disableUI = !visible/.test(read("JavascriptAPICore.swift")));
+ok("a file handle never calls a method that raises",
+  !/readData\(ofLength|readDataToEndOfFile|seekToEndOfFile|seek\(toFileOffset|closeFile|offsetInFile|handle\.write\((?!contentsOf)/.test(file));
+ok("messages from a page are parsed as JSON", /options: \.fragmentsAllowed/.test(hub) && !/dropFirst/.test(hub));
+ok("simple mode content is passed as a string literal",
+  ["PluginOverlayView", "PluginStandaloneWindow"].every((name) => !/_simpleModeSet\w+\(`/.test(read(name + ".swift"))));
+ok("one long exec does not hold back the others", /plugin\.identifier\)", qos: \.background, attributes: \.concurrent/.test(read("JavascriptPluginInstance.swift")));
+const controller = read("MPVController.swift");
+ok("a property is observed for plugins in its own format, once",
+  /mpv_unobserve_property\(mpv, id\)[^]*?mpv_observe_property\(mpv, id, property, MPV_FORMAT_NODE\)/.test(controller) &&
+  /case MPV_FORMAT_NODE:\s*data = /.test(controller));
+ok("the plugins' observers are removed on both ways out", (controller.match(/^    unobserveProperties\(\)/gm) || []).length === 2);
+
+ok("a preference is checked before it is encoded, NaN included",
+  /isValidJSONObject\(\[value\]\),\s*let json = try\? String\(data: JSONSerialization\.data\(withJSONObject: value, options: \.fragmentsAllowed/.test(read("SettingsPagePlugin.swift")));
+
 // Unload
 const core = read("PlayerCore.swift");
 const plugin = read("JavascriptPlugin.swift");

@@ -99,6 +99,8 @@ return -1;\
                                    forFile: file
                                  succeeded:(success < 0 ? NO : YES)];
     }
+    [self->_thumbnails removeAllObjects];
+    [self->_thumbnailPartialResult removeAllObjects];
   }];
   [_queue addOperation:op];
 }

@@ -94,13 +94,17 @@ const MODE_SCALERS = {
   liveActionHd: "ravu-zoom-ar-r3",
   liveActionLowRes: "FSRCNNX_x2_16",
   animation: ["ArtCNN_C4F16"],
-  animationLowRes: ["Anime4K_Restore_VL", "ArtCNN_C4F16"],
   text: ["CAS-scaled"],
   downscale: ["SSimDownscaler"],
 };
 
 // Measured on an M5 (docs/UPSCALER-MEASUREMENTS.md): FSRCNNX scored best everywhere, but dropped over
 // half the frames of 1080p60 in a full-screen window, so HD keeps RAVU-Zoom and low-res takes FSRCNNX.
+
+// RAVU-Zoom draws every output pixel, so its cost follows the window and the frame rate. It kept up with
+// 3420x1924 at 60 fps (395 million a second); 5K at 60 fps is 885 million.
+// shortcut: placed between those two, not measured on a 5K display; move it once somebody has.
+const MAX_OUTPUT_PIXELS_PER_SECOND = 600e6;
 
 // Shaders that failed the HDR luminance check are listed here and dropped for HDR sources only.
 // Every mode is still to be checked against the 2% luminance target; until then nothing is excluded.
@@ -203,7 +207,7 @@ function describeChain(names, meta) {
  * @param {string} [input.hdScaler]         Override for 720p-1080p live-action luma scaler
  * @param {string} [input.lowResScaler]     Override for small (short side <=576, long side <=1024) live-action luma scaler
  * @param {string[]} [input.existingShaders] Current mpv glsl-shaders list
- * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, primaries, sigPeak, isHdr }
+ * @param {object|null} input.video         { width, height, viewportWidth, viewportHeight, pixelFormat, hwPixelFormat, bitDepth, gamma, primaries, sigPeak, isHdr, fps }
  */
 function planUpscaling(input) {
   const mode = VALID_MODES.includes(input.mode) ? input.mode : "live-action";
@@ -309,8 +313,12 @@ function planUpscaling(input) {
         if (!doubles || scale / 2 > 1.03) shaders.push("ravu-zoom-ar-r3");
       } else {
         const lumaInfo = SHADER_FILES[lumaKey];
+        const fit = Math.min(ow / vw, oh / vh);
+        const outputRate = vw * vh * fit * fit * (Number(video.fps) || 0);
 
-        shaders.push(lumaKey);
+        // Only the default gives way: a scaler the user chose stays, and so does an unknown frame rate.
+        const isDefault = !isLowRes && lumaKey === MODE_SCALERS.liveActionHd;
+        if (!isDefault || outputRate <= MAX_OUTPUT_PIXELS_PER_SECOND) shaders.push(lumaKey);
 
         // If a 2x prescaler overshoots the window (e.g. 1080p -> 2160p on a 2560x1440 Retina screen),
         // append SSimDownscaler with mitchell dscale to cleanly bring it back down to exact window pixels.
@@ -345,8 +353,7 @@ function planUpscaling(input) {
       tier = "standby";
     } else {
       tier = "animation";
-      const animList = isLowRes ? MODE_SCALERS.animationLowRes : MODE_SCALERS.animation;
-      shaders.push(...animList, "CfL_Prediction");
+      shaders.push("CfL_Prediction", ...MODE_SCALERS.animation);
       if (hasDims && overshootsWindow(vw, vh, ow, oh, 2)) {
         shaders.push("SSimDownscaler");
         mpvOpts.dscale = "mitchell";
@@ -367,7 +374,7 @@ function planUpscaling(input) {
       tier = "standby";
     } else {
       tier = "text";
-      shaders.push(...MODE_SCALERS.text, "CfL_Prediction");
+      shaders.push("CfL_Prediction", ...MODE_SCALERS.text);
       mpvOpts.scale = "ewa_lanczossharp";
       mpvOpts.cscale = "ewa_lanczossharp";
     }

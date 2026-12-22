@@ -2,7 +2,7 @@
   "name": "Upscaler",
   "identifier": "io.github.marspater.upscaler",
   "description": "Photographic prescalers for live action (RAVU-AR, NNEDI3-64, FSRCNNX-16) with CfL chroma protection, ArtCNN for animation and CAS for text, all vendored offline",
-  "version": "3.0.9",
+  "version": "3.0.10",
   "author": {
     "name": "Adar Fhlisher"
   },

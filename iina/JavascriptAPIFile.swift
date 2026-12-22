@@ -185,36 +185,48 @@ class JavascriptFileHandle: NSObject, JavascriptFileHandleExportable {
     }
   }
 
+  /// The older `FileHandle` methods raise an Objective-C exception, which ends the app; these throw.
+  private func attempt<T>(_ operation: () throws -> T) -> T? {
+    do {
+      return try operation()
+    } catch {
+      let context = JSContext.current()
+      context?.exception = JSValue(newErrorFromMessage: "file.handle: \(error.localizedDescription)", in: context)
+      return nil
+    }
+  }
+
   func offset() -> UInt64 {
-    return handle.offsetInFile
+    return attempt { try handle.offset() } ?? 0
   }
 
   func seekTo(_ offset: UInt64) {
-    handle.seek(toFileOffset: offset)
+    attempt { try handle.seek(toOffset: offset) }
   }
 
   func seekToEnd() {
-    handle.seekToEndOfFile()
+    _ = attempt { try handle.seekToEnd() }
   }
 
   func read(_ length: Int) -> Any? {
     guard mode == .read else {
       return nil
     }
-    return createUInt8Array(fromData: handle.readData(ofLength: length))
+    // Nothing is left to read at the end of the file, which gives an empty array.
+    return attempt { try handle.read(upToCount: max(0, length)) ?? Data() }.flatMap { createUInt8Array(fromData: $0) }
   }
 
   func readToEnd() -> Any? {
     guard mode == .read else {
       return nil
     }
-    return createUInt8Array(fromData: handle.readDataToEndOfFile())
+    return attempt { try handle.readToEnd() ?? Data() }.flatMap { createUInt8Array(fromData: $0) }
   }
 
   func write(_ data: JSValue) {
     if data.isString {
       if let utf8Data = data.toString()!.data(using: .utf8) {
-        handle.write(utf8Data)
+        attempt { try handle.write(contentsOf: utf8Data) }
       }
       return
     }
@@ -234,10 +246,10 @@ class JavascriptFileHandle: NSObject, JavascriptFileHandleExportable {
     context.setObject(nil, forKeyedSubscript: "__iina_data_setter" as NSString)
     context.setObject(nil, forKeyedSubscript: "__iina_data_value" as NSString)
 
-    handle.write(Data(buffer))
+    attempt { try handle.write(contentsOf: Data(buffer)) }
   }
 
   func close() {
-    handle.closeFile()
+    attempt { try handle.close() }
   }
 }

@@ -175,7 +175,9 @@ check("--url reaches its shell as an argument", /"bash", "\\\(templateURL\)"\]/.
 check("a repeated query key is merged, not trapped on", /queries\.map \{[^}]*\}, uniquingKeysWith/.test(appDelegate), true);
 
 // A fixed bundled plugin reaches an existing install.
-check("the signature carries the bundled versions", /version \?\? ""/.test(install), true);
+check("the signature carries each package's size and date", /attributes\?\[\.size\][^]*?date\)/.test(install), true);
+check("a package is unpacked only once the signature differs",
+  (install.match(/info\(ofPackageAt:/g) || []).length === 1 && order(install, "defaultPluginsSignatureKey", "info(ofPackageAt:"), true);
 check("an older installed copy is replaced, compared numerically", /compare\(version, options: \.numeric\) == \.orderedAscending/.test(appDelegate), true);
 check("the old copy goes to the Trash", /trashItem\(at: installed\.root/.test(appDelegate), true);
 check("a development symlink is never replaced", /guard !installed\.isExternal,/.test(appDelegate) && !/destinationOfSymbolicLink/.test(appDelegate), true);

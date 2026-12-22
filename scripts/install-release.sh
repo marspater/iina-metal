@@ -4,7 +4,7 @@
 #   scripts/install-release.sh                       install the Release build from this checkout
 #   scripts/install-release.sh --app /path/to.app    install that bundle
 #   scripts/install-release.sh --destination <dir>   install somewhere else (a rehearsal)
-#   scripts/install-release.sh --force               install a build that is not a Release build
+#   scripts/install-release.sh --force               install a build that is not a Release build, or has no youtube-dl
 #
 # It refuses to install a bundle whose seal does not hold, and refuses to touch a copy that is
 # running. An existing installation is set aside only while the new copy goes in; once the new copy
@@ -80,6 +80,10 @@ if [[ -n "$configuration" && "$configuration" != "Release" && "$force" != "1" ]]
   refuse "$app is a $configuration build; pass --force to install it anyway"
 fi
 
+if [[ ! -x "$app/Contents/MacOS/youtube-dl" && "$force" != "1" ]]; then
+  refuse "$app carries no youtube-dl, so it cannot play from video sites; pass --force to install it anyway"
+fi
+
 # The seal is the point of the step: an ad-hoc bundle whose signature does not verify is one that
 # Gatekeeper will argue with, and installing it hides the argument until launch.
 if ! seal="$(codesign --verify --deep --strict "$app" 2>&1)"; then
@@ -109,35 +113,32 @@ if [[ -d "$target" ]]; then
     codesign -dvvv "$target" 2>&1 | sed -n '1,6p'
     exit 0
   fi
+fi
+
+# Copy under a temporary name and check it before the installed copy is touched, so whatever stops this
+# script in the long part leaves the old app in place.
+staging="$destination/.$name.installing.$$"
+trap 'rm -rf "$staging"' EXIT
+trap 'exit 1' INT TERM HUP
+rm -rf "$staging"
+ditto "$app" "$staging" || refuse "copying $app into $destination failed"
+codesign --verify --deep --strict "$staging" 2>/dev/null ||
+  refuse "the copy at $staging does not verify; nothing was installed"
+
+if [[ -d "$target" ]]; then
   # A hidden name beside the target keeps the move on one volume; it only lives until the install ends.
   backup="$destination/.$name.previous.$$"
   say "aside:  moving the installed copy to $backup while the new one goes in"
+  # Nothing may stop the script between the two moves.
+  trap '' INT TERM HUP
   mv "$target" "$backup" || refuse "could not move the installed copy aside"
 else
   say "aside:  no installed copy to move"
 fi
-
-# Copy under a temporary name and move it into place, so a failure part way through leaves the
-# destination exactly as it was rather than half an app.
-staging="$destination/.$name.installing.$$"
-rm -rf "$staging"
-if ! ditto "$app" "$staging"; then
-  rm -rf "$staging"
-  if [[ -d "${backup:-}" ]]; then
-    say "install-release: the copy failed; putting the previous install back" >&2
-    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
-  fi
-  refuse "copying $app into $destination failed"
-fi
-if ! codesign --verify --deep --strict "$staging" 2>/dev/null; then
-  rm -rf "$staging"
-  if [[ -d "${backup:-}" ]]; then
-    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
-  fi
-  refuse "the copy at $staging does not verify; nothing was installed"
-fi
 if ! mv "$staging" "$target"; then
-  rm -rf "$staging"
+  if [[ -d "${backup:-}" ]]; then
+    mv "$backup" "$target" || say "install-release: could not put $backup back; it is on disk" >&2
+  fi
   refuse "could not move the copy into place"
 fi
 

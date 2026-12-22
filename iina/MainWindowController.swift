@@ -603,6 +603,9 @@ class MainWindowController: PlayerWindowController {
       // This observer handles a situation that the user connected a new screen or removed a screen
       let screens = NSScreen.screens
 
+      // The refresh rate can change while the list of screens stays the same.
+      videoView.updateDisplayLink()
+
       // Activating extended dynamic range will cause notifications to be posted at a high rate
       // because the screen's maximumExtendedDynamicRangeColorComponentValue property keeps changing
       // as the display's brightness ramps up. This can continue to change if the display is
@@ -629,7 +632,6 @@ class MainWindowController: PlayerWindowController {
         removeBlackWindow()
         blackOutOtherMonitors()
       }
-      videoView.updateDisplayLink()
       // In normal full screen mode AppKit will automatically adjust the window frame if the window
       // is moved to a new screen such as when the window is on an external display and that display
       // is disconnected. In legacy full screen mode IINA is responsible for adjusting the window's
@@ -1133,7 +1135,7 @@ class MainWindowController: PlayerWindowController {
         }
 
         lastMagnification = recognizer.magnification
-      } else if recognizer.state == .ended {
+      } else if [.ended, .cancelled, .failed].contains(recognizer.state) {
         updateWindowParametersForMPV()
         videoView.videoLayer.inLiveResize = false
       }
@@ -1775,10 +1777,10 @@ class MainWindowController: PlayerWindowController {
 
   // resize framebuffer in videoView after resizing.
   func windowDidEndLiveResize(_ notification: Notification) {
+    videoView.videoLayer.inLiveResize = false
     // Must not access mpv while it is asynchronously processing stop and quit commands.
     // See comments in windowWillExitFullScreen for details.
     guard player.info.state.active else { return }
-    videoView.videoLayer.inLiveResize = false
     // Skip updating while in full-screen animation. They are updated when the animation ends.
     if !fsState.isAnimatingToNativeFullScreen {
       updateWindowParametersForMPV()
@@ -1786,11 +1788,8 @@ class MainWindowController: PlayerWindowController {
     liveText.requestAnalysis()
   }
 
-  func windowDidChangeBackingProperties(_ notification: Notification) {
-    if let oldScale = (notification.userInfo?[NSWindow.oldScaleFactorUserInfoKey] as? NSNumber)?.doubleValue,
-      oldScale != Double(window!.backingScaleFactor) {
-      videoView.videoLayer.contentsScale = window!.backingScaleFactor
-    }
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    player.refreshSyncUITimer()
   }
 
   override func windowDidChangeScreen(_ notification: Notification) {
@@ -2937,6 +2936,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     oscFloatingView.updatePosition()
 
     updateTimer()
+    player.refreshSyncUITimer()
 
     isWindowMiniaturizedDueToPip = false
     isWindowHidden = false

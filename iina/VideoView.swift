@@ -34,7 +34,7 @@ class VideoView: NSView {
   var currentDisplay: CGDirectDisplayID?
 
   /// Refresh rate last written to mpv, in Hz.
-  private var currentRefreshRate: Double = 0
+  private var currentRefreshRate: Double?
 
   var isIdle = true
 
@@ -50,6 +50,9 @@ class VideoView: NSView {
   private var suspendedForHeadroom = false
   /// The peak luminance last handed to the renderer.
   private var lastDisplayPeak: Int?
+  /// The target last handed to the renderer. Kept here because reading it back waits for mpv to finish with it.
+  private var targetTransfer = "auto"
+  private var targetPrimaries = "auto"
 
   lazy var subsystem = Logger.makeSubsystem("video\(player.playerNumber)", ["film"])
 
@@ -88,6 +91,14 @@ class VideoView: NSView {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  /// AppKit leaves the scale of a layer it did not create alone, so it has to follow the window here. That
+  /// covers the windows of the mini player and picture in picture too.
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    guard let scale = window?.backingScaleFactor, scale != videoLayer.contentsScale else { return }
+    videoLayer.contentsScale = scale
   }
 
   /// Uninitialize this view.
@@ -241,8 +252,9 @@ class VideoView: NSView {
       rate = Double(screen.maximumFramesPerSecond)
     }
     guard rate > 0 else {
+      guard currentRefreshRate != 0 else { return }
       log("No display refresh rate available, leaving the rate mpv paces from unset", level: .warning)
-      player.mpv.setStringToDefault(MPVOption.Video.displayFpsOverride)
+      player.mpv.setStringToDefaultAsync(MPVOption.Video.displayFpsOverride)
       currentRefreshRate = 0
       return
     }
@@ -251,10 +263,11 @@ class VideoView: NSView {
     if rateChanged {
       currentRefreshRate = rate
       log("Display refresh rate is \(rate) Hz", level: .verbose)
-      player.mpv.setDouble(MPVOption.Video.displayFpsOverride, rate)
+      player.mpv.setStringAsync(MPVOption.Video.displayFpsOverride, String(rate))
     }
 
     if displayChanged || rateChanged {
+      if displayChanged && hdrTargetEngaged() { waitForHeadroom() }
       refreshEdrMode()
     }
   }
@@ -289,7 +302,7 @@ class VideoView: NSView {
       return
     }
     logHDR("Not using ICC profile due to user preference")
-    player.mpv.setString(MPVOption.GPURendererOptions.iccProfile, "")
+    player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
   }
 }
 
@@ -391,26 +404,34 @@ extension VideoView {
     // converting them to PQ on the way to the layer changes the curve the display is calibrated for.
     // PQ files go out as PQ.
     let transfer = hdrTransfer()
-    if !hdrTargetEngaged() {
-      hdrEngagedAt = Date()
-      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
-        self?.screenParametersChanged()
-      }
-    }
+    if !hdrTargetEngaged() { waitForHeadroom() }
     logHDR("Asking mpv for a BT.2020 \(transfer.uppercased()) target")
     resetWideGamutTransfer()
-    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, true)
-    mpv.setString(MPVOption.GPURendererOptions.targetPrim, "bt.2020")
-    mpv.setString(MPVOption.GPURendererOptions.targetTrc, transfer)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.targetColorspaceHint, "yes")
+    setTarget(primaries: "bt.2020", transfer: transfer)
     return true
+  }
+
+  /// A change of these options can hold mpv's core until the next frame, so nothing here waits for it.
+  private func setTarget(primaries: String, transfer: String) {
+    targetPrimaries = primaries
+    targetTransfer = transfer
+    player.mpv.setStringAsync(MPVOption.GPURendererOptions.targetPrim, primaries)
+    player.mpv.setStringAsync(MPVOption.GPURendererOptions.targetTrc, transfer)
+  }
+
+  /// Give macOS time to grant headroom before a live reading of 1.0 counts, then decide.
+  private func waitForHeadroom() {
+    hdrEngagedAt = Date()
+    DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
+      self?.screenParametersChanged()
+    }
   }
 
   /// Whether the display has headroom for HDR right now.
   ///
   /// macOS lowers the live headroom as the panel's brightness rises and restores it when the
   /// brightness drops, so the decision has to follow the live value rather than the potential one.
-  /// Whether HDR is engaged is read from the target transfer mpv is using,
-  /// because an extension cannot add a stored property to the view.
   private func headroomAllowsHDR(on screen: NSScreen) -> Bool {
     // A display that cannot show extended range at all never gets the HDR target.
     guard screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0 else { return false }
@@ -454,8 +475,7 @@ extension VideoView {
 
   /// Whether mpv is rendering to an HDR transfer rather than the SDR one.
   private func hdrTargetEngaged() -> Bool {
-    let target = player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
-    return target == "pq" || target == "hlg"
+    targetTransfer == "pq" || targetTransfer == "hlg"
   }
 
   /// How long macOS gets to grant headroom after the HDR target is engaged, or after the window
@@ -491,11 +511,7 @@ extension VideoView {
     if isHDRVideo() && player.info.hdrEnabled && !hdrTargetEngaged() {
       applyEdrDecision(allowResumeAfterSuspend: true)
     } else if hdrTargetEngaged() {
-      // Give macOS the same time to grant headroom as after engaging, then decide.
-      hdrEngagedAt = Date()
-      DispatchQueue.main.asyncAfter(deadline: .now() + VideoView.headroomGrantDelay) { [weak self] in
-        self?.screenParametersChanged()
-      }
+      waitForHeadroom()
     }
   }
 
@@ -506,7 +522,7 @@ extension VideoView {
       headroomAllowsHDR(on: screen)
     let hasHDR = hdrTargetEngaged()
     let transferStale = wantsHDR && hasHDR &&
-      hdrTransfer() != player.mpv.getString(MPVOption.GPURendererOptions.targetTrc)
+      hdrTransfer() != targetTransfer
     if wantsHDR != hasHDR || transferStale {
       applyEdrDecision(allowResumeAfterSuspend: false)
     } else if wantsHDR && screen.maximumExtendedDynamicRangeColorComponentValue > 1.0 {
@@ -560,9 +576,9 @@ extension VideoView {
     guard let mpv = player.mpv else { return }
     guard Preference.bool(for: .enableToneMapping) else {
       // Reset options to their defaults.
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.targetPeak)
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.toneMapping)
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.toneMappingParam)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.targetPeak)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.toneMapping)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.toneMappingParam)
       return
     }
     var targetPeak = "auto"
@@ -578,9 +594,9 @@ extension VideoView {
     }
     let (algorithm, param) = toneMappingCurve()
     logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=\(algorithm) param=\(param)")
-    mpv.setString(MPVOption.GPURendererOptions.targetPeak, targetPeak)
-    mpv.setString(MPVOption.GPURendererOptions.toneMapping, algorithm)
-    mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.targetPeak, targetPeak)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.toneMapping, algorithm)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
   /// Whether this file has colours outside sRGB that the window's display can show in standard range.
@@ -596,8 +612,8 @@ extension VideoView {
 
   /// Hand the sRGB curve back to mpv after a wide gamut file, leaving a value the user set alone otherwise.
   private func resetWideGamutTransfer() {
-    guard player.mpv.getString(MPVOption.GPURendererOptions.targetPrim) == "display-p3" else { return }
-    player.mpv.setStringToDefault(MPVOption.GPURendererOptions.treatSrgbAsPower22)
+    guard targetPrimaries == "display-p3" else { return }
+    player.mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.treatSrgbAsPower22)
   }
 
   /// The tone mapping algorithm and its parameter the user chose in Settings.
@@ -620,23 +636,26 @@ extension VideoView {
   private func setToneMappingForSDR(hdrVideo: Bool) {
     guard let mpv = player.mpv else { return }
     let wideGamut = wantsWideGamutTarget()
+    // The hint changes last on the way back to the defaults and first otherwise, so that no frame goes out in
+    // the HDR curve on a layer already tagged as standard range.
     if wideGamut {
       logHDR("Asking mpv for a Display P3 target")
       // macOS decodes a Display P3 layer with the piecewise sRGB curve. Encoding it as a pure power
       // of 2.2, mpv's default, lifts the shadows.
-      mpv.setString(MPVOption.GPURendererOptions.treatSrgbAsPower22, "no")
+      mpv.setStringAsync(MPVOption.GPURendererOptions.treatSrgbAsPower22, "no")
+      mpv.setStringAsync(MPVOption.GPURendererOptions.targetColorspaceHint, "yes")
+      setTarget(primaries: "display-p3", transfer: "srgb")
     } else {
+      // Back to the defaults, so the driver negotiates the target on its own.
       resetWideGamutTransfer()
+      setTarget(primaries: "auto", transfer: "auto")
+      mpv.setStringAsync(MPVOption.GPURendererOptions.targetColorspaceHint, "no")
     }
-    // Otherwise back to the defaults, so the driver negotiates the target on its own.
-    mpv.setFlag(MPVOption.GPURendererOptions.targetColorspaceHint, wideGamut)
-    mpv.setString(MPVOption.GPURendererOptions.targetTrc, wideGamut ? "srgb" : "auto")
-    mpv.setString(MPVOption.GPURendererOptions.targetPrim, wideGamut ? "display-p3" : "auto")
     guard Preference.bool(for: .enableToneMapping) else {
       // Reset options to their defaults.
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.targetPeak)
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.toneMapping)
-      mpv.setStringToDefault(MPVOption.GPURendererOptions.toneMappingParam)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.targetPeak)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.toneMapping)
+      mpv.setStringToDefaultAsync(MPVOption.GPURendererOptions.toneMappingParam)
       return
     }
     // The user's fixed peak holds on a display that cannot show extended range too.
@@ -644,9 +663,9 @@ extension VideoView {
       ? String(Preference.integer(for: .toneMappingTargetPeakOverride)) : "auto"
     let (algorithm, param) = hdrVideo ? toneMappingCurve() : ("auto", "default")
     logHDR("Will enable tone mapping: target-peak=\(targetPeak) algorithm=\(algorithm) param=\(param)")
-    mpv.setString(MPVOption.GPURendererOptions.targetPeak, targetPeak)
-    mpv.setString(MPVOption.GPURendererOptions.toneMapping, algorithm)
-    mpv.setString(MPVOption.GPURendererOptions.toneMappingParam, param)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.targetPeak, targetPeak)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.toneMapping, algorithm)
+    mpv.setStringAsync(MPVOption.GPURendererOptions.toneMappingParam, param)
   }
 
   // MARK: - Utils

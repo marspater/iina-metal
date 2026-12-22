@@ -55,7 +55,7 @@ class ViewLayer: CAMetalLayer {
 
   /// Returns an initialized shadow copy of the given layer with custom instance variables copied from `layer`.
   ///
-  /// This initializer will be used when `MainWindowController.windowDidChangeBackingProperties` changes
+  /// This initializer will be used when `VideoView.viewDidChangeBackingProperties` changes
   /// [contentsScale](https://developer.apple.com/documentation/quartzcore/calayer/1410746-contentsscale).
   /// To trigger this start IINA playing on an external monitor with a different scale factor with a MacBook in closed clamshell mode then
   /// unplug the external monitor.

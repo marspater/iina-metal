@@ -44,7 +44,7 @@ class JavascriptPluginInstance {
   let input = PluginInputManager()
 
   lazy var queue: DispatchQueue = {
-    DispatchQueue(label: "com.colliderli.iina.plugin.\(plugin.identifier)", qos: .background)
+    DispatchQueue(label: "com.colliderli.iina.plugin.\(plugin.identifier)", qos: .background, attributes: .concurrent)
   }()
 
   let subsystem: Logger.Subsystem
@@ -160,6 +160,7 @@ class JavascriptPluginInstance {
   @discardableResult
   func evaluateFile(_ url: URL, asModule: Bool = false) -> JSValue! {
     currentFileStack.append(url)
+    defer { currentFileStack.removeLast() }
     guard let content = try? String(contentsOf: url, encoding: .utf8) else {
       Logger.log("Cannot read script \(url.path)", level: .error, subsystem: subsystem)
       return JSValue(nullIn: js)
@@ -180,9 +181,7 @@ class JavascriptPluginInstance {
       \(content)
       """
     }
-    let result = js.evaluateScript(script, withSourceURL: url)
-    currentFileStack.removeLast()
-    return result
+    return js.evaluateScript(script, withSourceURL: url)
   }
 
   private func createJSContext() -> JSContext {

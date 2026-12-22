@@ -7,8 +7,8 @@ in `deps/plugins/` (`other/download_libs.sh` is what fetches them); their source
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.9 | `main.js` |
-| VR360 | `io.github.marspater.vr360` | 1.0.3 | `src/index.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.10 | `main.js` |
+| VR360 | `io.github.marspater.vr360` | 1.0.4 | `src/index.js` |
 
 ## File access
 
@@ -59,9 +59,9 @@ the plugin and no network access. Permissions: `show-osd`, `file-system`.
 
 | Mode | Chain |
 |---|---|
-| Live Action | CfL chroma protection, then FSRCNNX-16 up to 1024×576 and RAVU-Zoom (AR r3) for anything larger |
-| Animation | ArtCNN C4F16 (Anime4K restore on low-resolution sources) with CfL |
-| Text / screen recording | CAS with CfL |
+| Live Action | CfL chroma protection, then FSRCNNX-16 up to 1024×576 and RAVU-Zoom (AR r3) for anything larger, which is left out above 600 million output pixels a second (5K at 60 fps) |
+| Animation | CfL, then ArtCNN C4F16 |
+| Text / screen recording | CfL, then CAS |
 | Downscale | SSimDownscaler with CfL |
 | Off | mpv's own scalers |
 

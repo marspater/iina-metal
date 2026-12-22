@@ -18,12 +18,15 @@ class JavascriptMessageHub {
     self.reference = reference
   }
 
+  /// The string as a JavaScript string literal.
+  static func literal(_ string: String) -> String {
+    String(data: try! JSONEncoder().encode(string), encoding: .utf8)!
+  }
+
   func postMessage(to webView: WKWebView, name: String, data: JSValue) {
     DispatchQueue.main.async {
       // _emit parses a JSON string, so build that text, then quote it and the name as JS string literals
-      func literal(_ string: String) -> String {
-        String(data: try! JSONEncoder().encode(string), encoding: .utf8)!
-      }
+      let literal = Self.literal
       var json: String?
 
       if data.isNumber {
@@ -69,22 +72,9 @@ class JavascriptMessageHub {
     let context = callback.context
     var jsValue: JSValue?
 
-    if let dataString, let data = dataString.data(using: .utf8) {
-      if dataString.hasPrefix("\"") && dataString.hasSuffix("\"") {
-        // is a string
-        jsValue = JSValue(object: String(dataString.dropFirst().dropLast()), in: context)
-      } else if Regex.numbers.matches(dataString) {
-        // is a number
-        jsValue = JSValue(object: Double(dataString), in: context)
-      } else if dataString == "true" || dataString == "false" {
-        // is a boolean
-        jsValue = JSValue(object: dataString == "true", in: context)
-      } else {
-        // json object
-        if let decoded = try? JSONSerialization.jsonObject(with: data) {
-          jsValue = JSValue(object: decoded, in: context)
-        }
-      }
+    if let data = dataString?.data(using: .utf8),
+       let decoded = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed), !(decoded is NSNull) {
+      jsValue = JSValue(object: decoded, in: context)
     }
 
     if let jsValue {
