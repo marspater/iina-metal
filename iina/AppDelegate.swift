@@ -846,6 +846,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
    Therefore we must cache all possible calls and handle them together.
    */
   func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+    // The players are shut down while the app quits, and using one then can crash.
+    guard !isTerminating else { return false }
     openFileCalled = true
     openFileTimer?.invalidate()
     pendingFilesForOpenFile.append(filename)
@@ -856,6 +858,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   /** Handle pending file paths if `application(_:openFile:)` not being called again in `OpenFileRepeatTime`. */
   @objc
   func handleOpenFile() {
+    guard !isTerminating else { return }
     if !isReady {
       getReady()
     }
@@ -899,7 +902,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc
   func droppedText(_ pboard: NSPasteboard, userData:String, error: NSErrorPointer) {
-    if let url = pboard.string(forType: .string) {
+    if !isTerminating, let url = pboard.string(forType: .string) {
       openFileCalled = true
       PlayerCore.active.openURLString(url)
     }
@@ -927,6 +930,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   // MARK: - URL Scheme
 
   @objc func handleURLEvent(event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
+    guard !isTerminating else { return }
     openFileCalled = true
     guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
     Logger.log("URL event: \(url)")
@@ -1366,7 +1370,8 @@ struct CommandLineStatus {
     iinaArguments.removeAll()
     for arg in args {
       let splitted = arg.dropFirst(2).split(separator: "=", maxSplits: 1)
-      let name = String(splitted[0])
+      guard let first = splitted.first else { continue }  // a bare "--"
+      let name = String(first)
       if (name.hasPrefix("mpv-")) {
         // mpv args
         let strippedName = String(name.dropFirst(4))

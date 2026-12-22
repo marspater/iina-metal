@@ -142,6 +142,7 @@ class MainWindowController: PlayerWindowController {
   /** Whether current osd needs user interaction to be dismissed */
   var isShowingPersistentOSD = false
   var osdContext: Any?
+  private var osdOnDismiss: (() -> Void)?
 
   // MARK: - Enums
 
@@ -298,6 +299,7 @@ class MainWindowController: PlayerWindowController {
     case PK.pinchAction.rawValue:
       if let newValue = change[.newKey] as? Int {
         pinchAction = Preference.PinchAction(rawValue: newValue)!
+        if pinchAction != .zoom { videoZoom.reset() }
       }
     case PK.blackOutMonitor.rawValue:
       if let newValue = change[.newKey] as? Bool {
@@ -1037,7 +1039,9 @@ class MainWindowController: PlayerWindowController {
     guard !event.inAnyOf(sidebars.mouseActionDisabledViews + [titleBarView])
                || seekOverride || volumeOverride else { return }
 
-    if pinchAction == .zoom, videoZoom.isZoomed, event.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride {
+    // A seek that was under way when the video got zoomed must see its end, or playback stays paused.
+    if pinchAction == .zoom, videoZoom.isZoomed, event.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride,
+       !wasPlayingBeforeSeeking {
       videoZoom.scroll(event)
       return
     }
@@ -1203,11 +1207,13 @@ class MainWindowController: PlayerWindowController {
       exitPIP()
     }
     // stop playing
-    if case .fullscreen(legacy: true, priorWindowedFrame: _) = fsState {
-      restoreDockSettings()
-      cameraHousingWindow?.orderOut(self)
-      cameraHousingWindow = nil
+    if case let .fullscreen(legacy: true, priorWindowedFrame: oldFrame) = fsState {
+      // The window is reused, and the next file must not open in a borderless one.
+      legacyAnimateToWindowed(framePriorToBeingInFullscreen: oldFrame)
+      // `fsState` only tells mpv while a file is open, and after the end of one none is.
+      if player.info.state == .idle { player.mpv.setFlag(MPVOption.Window.fullscreen, false) }
     }
+    if isShowingPersistentOSD { hideOSD() }
     player.stop()
     // stop tracking mouse event
     guard let w = self.window, let cv = w.contentView else { return }
@@ -2026,13 +2032,20 @@ class MainWindowController: PlayerWindowController {
   ///   - forcedTimeout: Timeout after which the message will be hidden (overrides user configured timeout).
   ///   - accessoryView: Custom view to display (if not supplied normal OSD views are used).
   ///   - context: Additional information associated with the message.
+  ///   - onDismiss: Runs once the message is hidden or replaced, or at once if it is not shown.
   /// - Attention: Do not call `displayOSD` directly, call `PlayerCore.sendOSD` instead.
   /// - Important: As per Apple's [Internationalization and Localization Guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPInternational/SupportingRight-To-LeftLanguages/SupportingRight-To-LeftLanguages.html)
   ///     timeline indicators should not flip in a right-to-left language. Thus OSD messages referencing a position within the video
   ///     must always use a left to right layout.
-  func displayOSD(_ message: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil) {
-    guard player.displayOSD || message.alwaysEnabled, !isShowingPersistentOSD else { return }
+  func displayOSD(_ message: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil, onDismiss: (() -> Void)? = nil) {
+    guard player.displayOSD || message.alwaysEnabled, !isShowingPersistentOSD else {
+      onDismiss?()
+      return
+    }
     osdLastMessage = message
+    let replacedOnDismiss = osdOnDismiss
+    osdOnDismiss = onDismiss
+    replacedOnDismiss?()
 
     if hideOSDTimer != nil {
       hideOSDTimer!.invalidate()
@@ -2107,6 +2120,9 @@ class MainWindowController: PlayerWindowController {
     isShowingPersistentOSD = false
     osdContext = nil
     player.refreshSyncUITimer()
+    let onDismiss = osdOnDismiss
+    osdOnDismiss = nil
+    onDismiss?()
   }
 
   // MARK: - UI: Interactive mode

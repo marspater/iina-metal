@@ -61,6 +61,10 @@ print("limit", p.scale == 8)
 p = VideoPlacement(); p.zoom(by: 1.05, around: CGPoint(x: 0, y: 400), video: video, view: view)
 e = edges(p, video, view)
 print("bars", near(e.t, 1000 - e.b))
+p = VideoPlacement(scale: 0.5); p.zoom(by: 1.1, around: .zero, video: video, view: view)
+let grown = near(p.scale, 0.55)
+p.zoom(by: 0.5, around: .zero, video: video, view: view)
+print("small", grown && near(p.scale, 0.55))
 `;
 
 if (!placement) {
@@ -83,6 +87,7 @@ if (!placement) {
     ok("zooming all the way out puts the video back exactly", holds("out"), said);
     ok("zooming in ends at 8 times", holds("limit"), said);
     ok("a video that still has bars above and below stays centred", holds("bars"), said);
+    ok("a video the user's options draw smaller does not jump to its full size", holds("small"), said);
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -91,13 +96,15 @@ ok("the numbers stored for the older pinch settings keep their meaning",
   /case windowSize = 0\s*case fullscreen\s*case zoom = 3\s*case none = 2/.test(src.read("iina/Preference.swift") || "") &&
   /defaultValue = PinchAction\.windowSize/.test(src.read("iina/Preference.swift") || ""));
 ok("two fingers move the video only while it is zoomed in, and not over a slider",
-  /if pinchAction == \.zoom, videoZoom\.isZoomed, event\.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride \{\s*videoZoom\.scroll\(event\)\s*return/
+  /if pinchAction == \.zoom, videoZoom\.isZoomed, event\.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride,\s*!wasPlayingBeforeSeeking \{\s*videoZoom\.scroll\(event\)\s*return/
     .test(body(window, "override func scrollWheel(")));
 const pinch = body(source, "func pinch(");
 ok("mpv does not save the zoom of a pinch with the playback position, whichever way it quits",
   /\[MPVOption\.Video\.videoZoom, MPVOption\.Video\.videoPanX, MPVOption\.Video\.videoPanY\][^]*?\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "remove", option\]/.test(pinch));
+ok("mpv saves the user's own zoom again once the pinch is undone",
+  /apply\(\)[^]*for option in unsavedOptions \{[^]*asyncCommand\(\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "append", option\]/.test(body(source, "func reset()")));
 ok("the zoom is undone behind the pinches mpv has not come to yet, never past them",
-  /placement = VideoPlacement\(\)\s*apply\(\)/.test(body(source, "func reset()")) &&
+  /placement = original\s*apply\(\)/.test(body(source, "func reset()")) && /original = placement/.test(body(source, "func pinch(")) &&
   !/mpv\.set(Double|String|Flag|Int)\(/.test(source) && (body(source, "private func apply()").match(/setStringAsync/g) || []).length === 3);
 ok("a pinch that goes on after the zoom was undone changes nothing",
   /isPinching = false/.test(body(source, "func reset()")) && /guard isPinching, let/.test(pinch));

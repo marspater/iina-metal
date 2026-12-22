@@ -37,6 +37,15 @@ check(
 const metadataWrites = find(/(?<!let )(?<!var )\bedrMetadata\s*=(?!=)/, swift);
 check("nothing writes the layer's EDR metadata", metadataWrites.map((hit) => hit.file + ":" + hit.line), []);
 
+// User-supplied OSD text (file, track, chapter, filter and subtitle names, plugin messages) is never
+// compiled as a Mustache template: `try!` on it crashes on a name like `a{{.mkv`.
+const osdView = (src.read("iina/OSDView.swift") || "");
+const osdMessage = (src.read("iina/OSDMessage.swift") || "");
+match("OSD compiles a title only for the message that carries the app's template", osdView, /message\.titleIsTemplate \? try! Template\(string: osdString\)/);
+match("OSD compiles a detail only for the messages that carry the app's template", osdView, /message\.detailIsTemplate \? try! Template\(string: text\)/);
+check("no OSD template is compiled unconditionally", (osdView.match(/try! (\(try! )?Template/g) || []).length, 2);
+match("only showTime has a templated title", osdMessage, /titleIsTemplate: Bool \{\s*if case \.showTime = self \{ return true \}/);
+
 if (!src.root) {
   skip("the app contracts", "the sources are not readable at " + src.label);
   finish("APP CONTRACT CHECKS");

@@ -16,7 +16,8 @@ struct VideoPlacement: Equatable {
   ///   - video: The size of the video in the view when it is not zoomed.
   mutating func zoom(by factor: Double, around anchor: CGPoint, video: CGSize, view: CGSize) {
     let old = scale
-    scale = min(max(scale * factor, 1), 8)
+    // Not below 1, or below where it already is: `video-zoom` can start out negative.
+    scale = min(max(scale * factor, min(old, 1)), 8)
     pan.x += anchor.x / video.width * (1 / scale - 1 / old)
     pan.y += anchor.y / video.height * (1 / scale - 1 / old)
     keepInView(video: video, view: view)
@@ -45,6 +46,10 @@ class VideoZoomController {
   private var isPinching = false
   /// Whether the zoom comes from a pinch, so that it is taken back when the file ends.
   private var isOwn = false
+  /// What the pinch started from, such as a `video-zoom` in the user's configuration.
+  private var original = VideoPlacement()
+  /// The options taken off mpv's list of what to save while the zoom is ours.
+  private var unsavedOptions: [String] = []
 
   /// As mpv reports it: key bindings and plugins change the zoom too.
   private(set) var isZoomed = false
@@ -64,9 +69,14 @@ class VideoZoomController {
         isPinching = true
         if !isOwn {
           isOwn = true
+          original = placement
           // mpv saves these with the playback position, also when it quits by itself.
+          let saved = (mpv.getString(MPVOption.WatchLater.watchLaterOptions) ?? "").split(separator: ",").map(String.init)
+          // Added to what is there: the last reset may still be on its way to putting them back.
           for option in [MPVOption.Video.videoZoom, MPVOption.Video.videoPanX, MPVOption.Video.videoPanY] {
-            mpv.command(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "remove", option], level: .verbose)
+            if saved.contains(option), !unsavedOptions.contains(option) { unsavedOptions.append(option) }
+            mpv.asyncCommand(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "remove", option],
+                             replyUserdata: 0, level: .verbose)
           }
         }
       }
@@ -81,7 +91,7 @@ class VideoZoomController {
     case .ended, .cancelled, .failed:
       // Too little to see, yet it would leave two fingers moving the video instead of seeking.
       if isPinching, placement.scale < 1.02 {
-        placement = VideoPlacement()
+        placement = original.scale < 1.02 ? original : VideoPlacement()
         apply()
       }
       isPinching = false
@@ -110,8 +120,13 @@ class VideoZoomController {
     isPinching = false
     guard isOwn else { return }
     isOwn = false
-    placement = VideoPlacement()
+    placement = original
     apply()
+    // Behind the zoom, so that mpv never saves ours, but does save one the user sets from here on.
+    for option in unsavedOptions {
+      mainWindow.player.mpv.asyncCommand(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "append", option],
+                                         replyUserdata: 0, level: .verbose)
+    }
   }
 
   func zoomChanged(to zoom: Double) {

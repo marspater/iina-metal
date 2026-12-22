@@ -65,7 +65,7 @@ class PlaybackInfo {
       switch state {
       case .idle:
         SleepPreventer.updateSleepPrevention()
-        NowPlayingInfoManager.shared.updateInfo()
+        NowPlayingInfoManager.shared.updateInfo(withTitle: PlayerCore.replaceLastActive(player))
       case .playing:
         SleepPreventer.updateSleepPrevention()
         if player == PlayerCore.lastActive {
@@ -291,7 +291,7 @@ class PlaybackInfo {
   func calculateTotalDuration(_ indexes: IndexSet) -> Double {
     $playlist.withLock { playlist in
       indexes
-        .compactMap { cachedVideoDurationAndProgress[playlist[$0].filename]?.duration }
+        .compactMap { playlist[at: $0].flatMap { cachedVideoDurationAndProgress[$0.filename]?.duration } }
         .compactMap { $0 > 0 ? $0 : 0 }
         .reduce(0, +)
     }

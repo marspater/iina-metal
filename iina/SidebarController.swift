@@ -463,19 +463,24 @@ class SidebarController: NSObject {
   }
 
   func show(sidebar: ViewType? = nil, tab: String? = nil, force: Bool = false, hideIfAlreadyShown: Bool = true) {
-    let view: SidebarViewController = if let sidebar {
+    let view: SidebarViewController
+    if let sidebar {
       switch sidebar {
-      case .settings: quickSettingView
-      case .playlist: playlistView
-      case .plugins: pluginView
+      case .settings: view = quickSettingView
+      case .playlist: view = playlistView
+      case .plugins: view = pluginView
       default: fatalError("sidebar must be settings, playlist or plugin")
       }
-    } else {
-      if let tab {
-        [quickSettingView, playlistView, pluginView].first { $0.findTab(named: tab) != nil }!
-      } else {
-        fatalError("sidebar or tab is required")
+    } else if let tab {
+      let views: [SidebarViewController] = [quickSettingView, playlistView, pluginView]
+      guard let owner = views.first(where: { $0.findTab(named: tab) != nil }) else {
+        // The name can come from a plugin.
+        Logger.log("There is no sidebar tab named \(tab)", level: .warning)
+        return
       }
+      view = owner
+    } else {
+      fatalError("sidebar or tab is required")
     }
     let tabType = tab.flatMap(view.findTab(named:))
 
