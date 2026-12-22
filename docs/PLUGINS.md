@@ -8,7 +8,7 @@ in `deps/plugins/`; download them from the releases of `iina/plugin-online-media
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.11 | `main.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.12 | `main.js` |
 | VR360 | `io.github.marspater.vr360` | 1.0.5 | `src/index.js` |
 
 ## File access
@@ -73,7 +73,7 @@ the plugin and no network access. Permissions: `show-osd`, `file-system`.
 |---|---|
 | Live Action | CfL chroma protection, then FSRCNNX-16 up to 1024×576 and RAVU-Zoom (AR r3) for anything larger, which is left out above 600 million output pixels a second (5K at 60 fps) |
 | Animation | CfL, then ArtCNN C4F16 |
-| Text / screen recording | CfL, then CAS |
+| Text / screen recording | CfL, then CAS; on HDR sources CfL only |
 | Downscale | SSimDownscaler with CfL |
 | Off | mpv's own scalers |
 
@@ -111,9 +111,9 @@ shown in the sidebar only.
 
 **Measured defaults.** The live-action defaults come from the scores and frame-drop tests in
 [`UPSCALER-MEASUREMENTS.md`](UPSCALER-MEASUREMENTS.md): FSRCNNX scored best at every ratio but drops
-frames on 1080p60 in a large window, so it is the low-res default and RAVU-Zoom stays the HD one. No shader is currently excluded for HDR sources, and every mode still owes a check against
-the luminance target (`planner.js`). **Untested by me:** the HDR luminance behaviour of every
-mode, and how the chains look on anything but the clips I had.
+frames on 1080p60 in a large window, so it is the low-res default and RAVU-Zoom stays the HD one. CAS is left out for HDR sources because it darkens light text
+on black; the other shaders still owe a check against the luminance target (`planner.js`). **Untested by me:** the HDR luminance behaviour of every
+mode but Text, and how the chains look on anything but the clips I had.
 
 ## VR360
 

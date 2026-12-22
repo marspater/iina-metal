@@ -15,7 +15,7 @@ distributed under in this folder. Nothing is downloaded at runtime.
 | `CfL_Prediction.glsl` | `Artoriuz/ArtCNN` (2023 João Chrisóstomo) | MIT | `CfL_Prediction-MIT.txt` |
 | `ArtCNN_C4F16.glsl` | `Artoriuz/ArtCNN` (2024 João Chrisóstomo, Kacper Michajłow) | MIT | `ArtCNN-MIT.txt` |
 | `AdaptiveSharpen.glsl` | 2015-2021 bacondither | BSD 2-Clause | `AdaptiveSharpen-BSD2.txt` |
-| `CAS-scaled.glsl` | 2017-2019 Advanced Micro Devices, Inc.; FSR variant | MIT | `CAS-FSR-MIT.txt` |
+| `CAS-scaled.glsl` | 2017-2019 Advanced Micro Devices, Inc.; v1.2, ported to mpv by agyild (`//!` removed from two changelog words, which the renderer read as a pass) | MIT | `CAS-FSR-MIT.txt` |
 | `FSR.glsl` | AMD FidelityFX Super Resolution, ported for mpv | MIT | `CAS-FSR-MIT.txt` |
 | `Anime4K_Upscale_VL.glsl` | `bloc97/Anime4K` | MIT | `Anime4K-MIT.txt` |
 | `Anime4K_Restore_VL.glsl` | `bloc97/Anime4K` | MIT | `Anime4K-MIT.txt` |

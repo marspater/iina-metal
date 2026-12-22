@@ -192,3 +192,33 @@ reference, which [`HDR.md`](HDR.md) could not get either, so this stays open.
 - mpv's final scaler stays on while NNEDI3 is in the chain, so its half-pixel offset is applied.
 
 Saved choices are kept: the new default reaches only users who never picked a low-res scaler.
+
+## CAS 1.0.2 against 1.2, 22 December 2026
+
+This chose the CAS version and the HDR exclusion in Upscaler 3.0.12. CAS ran alone, offscreen, through
+the libplacebo and KosmicKrisp shipped in IINA Metal 1.5.4 on the same M5. The picture is a generated
+2560×1440 page of code-sized text and thin lines, shrunk in linear light and enlarged back. PSNR in dB against the
+full-size render; "none" is libplacebo's Lanczos.
+
+| Source, 2× | None | CAS 1.0.2 | CAS 1.2 |
+|---|---|---|---|
+| SDR, light on dark | 23.63 | 19.95 | 20.35 |
+| SDR, dark on light | 21.27 | 19.08 | 19.25 |
+| HDR 203 nits, light on dark | 25.63 | 23.08 | 21.40 |
+| HDR 1000 nits, light on dark | 22.83 | 20.25 | 18.28 |
+
+CAS 1.2 scored 0.04 to 0.6 dB higher in all 20 SDR cases (1.33× to 4×) and lower in every HDR case.
+PSNR punishes sharpening, so the "none" column does not say that Text mode looks worse with CAS.
+
+Mean light of the HDR text at 2×, against no shader:
+
+| Source | CAS 1.0.2 | CAS 1.2 |
+|---|---|---|
+| 203 nits, light on dark | −23.4% | −12.1% |
+| 1000 nits, light on dark | −32.4% | −20.1% |
+| 203 nits, dark on light | −1.0% | −0.2% |
+| 1000 nits, dark on light | −1.5% | −0.1% |
+
+Both versions miss the 2% target, so CAS is skipped for HDR. Time per frame was the same within noise:
+1.18 and 1.19 ms at 1280×720 → 2560×1440, 2.05 and 2.04 ms at 1920×1080 → 3420×1924.
+Real screen recordings were not measured.
