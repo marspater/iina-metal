@@ -54,15 +54,17 @@ class Assrt {
             return nil
           }
           return Promise { resolver in
-            Just.get(file.url, asyncCompletionHandler: { response in
+            Just.get(file.url, asyncCompletionHandler: onMain { response in
               guard response.ok, let data = response.content else {
                 resolver.reject(OnlineSubtitle.CommonError.networkError(response.error))
                 return
               }
               let subFilename = "[\(self.index)]\(file.filename)"
-              if let url = data.saveToFolder(Utility.tempDirURL, filename: subFilename) {
-                resolver.fulfill(url)
+              guard let url = data.saveToFolder(Utility.tempDirURL, filename: subFilename) else {
+                resolver.reject(OnlineSubtitle.CommonError.fsError)
+                return
               }
+              resolver.fulfill(url)
             })
           }
         }
@@ -71,7 +73,7 @@ class Assrt {
       } else if let url = url, let filename = filename {
         // download from url
         return Promise { resolver in
-          Just.get(url, asyncCompletionHandler: { response in
+          Just.get(url, asyncCompletionHandler: onMain { response in
             guard response.ok, let data = response.content else {
               resolver.reject(OnlineSubtitle.CommonError.networkError(response.error))
               return
@@ -145,7 +147,7 @@ class Assrt {
         }
         return self.search(url.deletingPathExtension().lastPathComponent)
       }.then { subs in
-        self.showSubSelectWindow(with: subs)
+        self.subChooseViewController.choose(from: subs, in: player, context: self)
       }.thenMap { sub -> Promise<Subtitle> in
         self.loadDetails(forSub: sub)
       }
@@ -184,7 +186,7 @@ class Assrt {
     func search(_ query: String) -> Promise<[Subtitle]> {
       return Promise { resolver in
         let params: [String: Any] = ["q": query, "is_file": 1, "no_muxer": 1]
-        Just.post(searchApi, params: params, headers: header, asyncCompletionHandler: { result in
+        Just.post(searchApi, params: params, headers: header, asyncCompletionHandler: onMain { result in
           guard let json = result.json as? [String: Any] else {
             resolver.reject(Error.networkError)
             return
@@ -214,14 +216,15 @@ class Assrt {
           var subtitles: [Subtitle] = []
           var index = 0
           for sub in subArray {
+            guard let id = sub["id"] as? Int else { continue }
             var subLang: String? = nil
             if let lang = sub["lang"] as? [String: Any], let desc = lang["desc"] as? String {
               subLang = desc
             }
             subtitles.append(Subtitle(index: index,
-                                           id: sub["id"] as! Int,
-                                           nativeName: sub["native_name"] as! String,
-                                           uploadTime: sub["upload_time"] as! String,
+                                           id: id,
+                                           nativeName: sub["native_name"] as? String ?? "",
+                                           uploadTime: sub["upload_time"] as? String ?? "",
                                            subType: sub["subtype"] as? String,
                                            subLang: subLang))
             index += 1
@@ -231,30 +234,9 @@ class Assrt {
       }
     }
 
-    func showSubSelectWindow(with subs: [Subtitle]) -> Promise<[Subtitle]> {
-      return Promise { resolver in
-        // return when found 0 or 1 sub
-        if subs.count <= 1 {
-          resolver.fulfill(subs)
-          return
-        }
-        subChooseViewController.subtitles = subs
-        subChooseViewController.context = self
-
-        subChooseViewController.userDoneAction = { subs in
-          resolver.fulfill(subs as! [Subtitle])
-        }
-        subChooseViewController.userCanceledAction = {
-          resolver.reject(OnlineSubtitle.CommonError.canceled)
-        }
-        PlayerCore.active.sendOSD(.foundSub(subs.count), autoHide: false, accessoryView: subChooseViewController.view)
-        subChooseViewController.tableView.reloadData()
-      }
-    }
-
     func loadDetails(forSub sub: Subtitle) -> Promise<Subtitle> {
       return Promise { resolver in
-        Just.post(detailApi, params: ["id": sub.id], headers: header, asyncCompletionHandler: { result in
+        Just.post(detailApi, params: ["id": sub.id], headers: header, asyncCompletionHandler: onMain { result in
           guard let json = result.jsonIgnoringError as? [String: Any] else {
             resolver.reject(Error.networkError)
             return
@@ -276,13 +258,13 @@ class Assrt {
             return
           }
 
-          sub.url = URL(string: subArray[0]["url"] as! String)
+          sub.url = (subArray[0]["url"] as? String).flatMap { URL(string: $0) }
           sub.filename = subArray[0]["filename"] as? String
 
           if let fileList = subArray[0]["filelist"] as? [[String: String]] {
-            sub.fileList = fileList.map { info in
-              Subtitle.File(url: URL(string: info["url"]!)!,
-                                 filename: info["f"]!)
+            sub.fileList = fileList.compactMap { info in
+              guard let url = info["url"].flatMap({ URL(string: $0) }), let filename = info["f"] else { return nil }
+              return Subtitle.File(url: url, filename: filename)
             }
           }
 

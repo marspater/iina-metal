@@ -66,13 +66,27 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
 
   func failedToLoadURL() {
     guard isWindowLoaded && window?.isVisible == true else { return }
-    urlField.stringValue = loadingURL ?? ""
+    let (address, login) = Self.separateLogin(from: loadingURL ?? "")
+    urlField.stringValue = address
+    if let login {
+      usernameField.stringValue = login.username
+      passwordField.stringValue = login.password
+    }
     // The field now holds the whole address, scheme included.
     urlStackView.setVisibilityPriority(.notVisible, for: httpPrefixTextField)
     errorMessageLabel.stringValue = failedToOpenURLMessage
     errorMessageLabel.isHidden = false
     overlayView.isHidden = true
     urlField.textColor = .systemRed
+  }
+
+  /// The address without its user name and password, which belong in fields of their own: the address is shown in clear.
+  static func separateLogin(from address: String) -> (address: String, login: (username: String, password: String)?) {
+    guard var components = URLComponents(string: address), let password = components.password else { return (address, nil) }
+    let username = components.user ?? ""
+    components.user = nil
+    components.password = nil
+    return (components.string ?? "", (username, password))
   }
 
   func resetWindowState() {

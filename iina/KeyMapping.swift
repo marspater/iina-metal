@@ -93,7 +93,7 @@ class KeyMapping: NSObject {
         privateRawAction = newValue
         isIINACommand = false
       }
-      action = privateRawAction.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+      action = KeyMapping.arguments(of: privateRawAction)
     }
     get {
       return privateRawAction
@@ -127,7 +127,7 @@ class KeyMapping: NSObject {
     self.isIINACommand = isIINACommand
     self.comment = comment
     self.privateRawAction = rawAction
-    self.action = rawAction.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+    self.action = KeyMapping.arguments(of: rawAction)
   }
 
   public override var description: String {
@@ -135,6 +135,22 @@ class KeyMapping: NSObject {
   }
 
   // MARK: Static functions
+
+  /// Splits a command at whitespace the way mpv reads it. A quoted argument stays whole, its quotes included; quotes count
+  /// only where an argument starts. A `#` outside quotes starts a comment, which is the last element as it stands.
+  static func arguments(of command: String) -> [String] {
+    let argument = #/\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|`(.).*?\2`|;|[^\s#;]+)+)/#
+    var arguments: [String] = []
+    var rest = command[...]
+    while let match = rest.prefixMatch(of: argument) {
+      arguments.append(String(match.1))
+      rest = rest[match.range.upperBound...]
+    }
+    if let comment = rest.firstIndex(of: "#") {
+      arguments.append(String(rest[comment...]))
+    }
+    return arguments
+  }
 
   // Returns nil if cannot read file
   static func parseInputConf(at path: String) -> [KeyMapping]? {
@@ -156,19 +172,19 @@ class KeyMapping: NSObject {
           continue
         }
       }
-      var comment: String? = nil
-      if let sharpIndex = line.firstIndex(of: "#") {
-        comment = String(line[line.index(after: sharpIndex)...])
-        line = String(line[...line.index(before: sharpIndex)])
-      }
       // split
       let splitted = line.split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t"})
-      if splitted.count < 2 {
+      let command = splitted.count < 2 || splitted[0].hasPrefix("#") ? "" : String(splitted[1])
+      var comment: String? = nil
+      if let last = arguments(of: command).last, last.hasPrefix("#") {
+        comment = String(last.dropFirst())
+      }
+      let action = command.dropLast(comment.map { $0.count + 1 } ?? 0).trimmingCharacters(in: .whitespaces)
+      if action.isEmpty {
         Logger.log("Skipped corrupted line in input.conf: \(line)", level: .warning)
         continue  // no command, wrong format
       }
       let key = String(splitted[0]).trimmingCharacters(in: .whitespaces)
-      let action = String(splitted[1]).trimmingCharacters(in: .whitespaces)
 
       mapping.append(KeyMapping(rawKey: key, rawAction: action, isIINACommand: isIINACommand, comment: comment))
     }
