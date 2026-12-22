@@ -14,10 +14,10 @@ struct VideoPlacement: Equatable {
   /// - Parameters:
   ///   - anchor: The point that keeps its place, in points from the centre of the view, `y` pointing down.
   ///   - video: The size of the video in the view when it is not zoomed.
-  mutating func zoom(by factor: Double, around anchor: CGPoint, video: CGSize, view: CGSize) {
+  ///   - smallest: The scale it does not go below.
+  mutating func zoom(by factor: Double, around anchor: CGPoint, video: CGSize, view: CGSize, atLeast smallest: Double = 1) {
     let old = scale
-    // Not below 1, or below where it already is: `video-zoom` can start out negative.
-    scale = min(max(scale * factor, min(old, 1)), 8)
+    scale = min(max(scale * factor, smallest), 8)
     pan.x += anchor.x / video.width * (1 / scale - 1 / old)
     pan.y += anchor.y / video.height * (1 / scale - 1 / old)
     keepInView(video: video, view: view)
@@ -86,7 +86,8 @@ class VideoZoomController {
       let anchor = CGPoint(x: location.x - videoView.bounds.midX, y: videoView.bounds.midY - location.y)
       let factor = max(1 + recognizer.magnification, 0.01) / max(1 + lastMagnification, 0.01)
       lastMagnification = recognizer.magnification
-      placement.zoom(by: factor, around: anchor, video: video, view: view)
+      // The user's own `video-zoom` can be negative.
+      placement.zoom(by: factor, around: anchor, video: video, view: view, atLeast: min(original.scale, 1))
       apply()
     case .ended, .cancelled, .failed:
       // Too little to see, yet it would leave two fingers moving the video instead of seeking.

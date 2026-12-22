@@ -275,7 +275,8 @@ fileprivate class PluginListView: SettingsAccessory.Base {
       PluginListView.pluginHasUpdate = dict
       self.tableView.reloadData()
 
-      guard !hasFailure || !dict.isEmpty else {
+      // Not "up to date" either, when one of them could not be asked.
+      guard !hasFailure || dict.values.contains(true) else {
         updateView.update(.error)
         return
       }

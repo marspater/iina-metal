@@ -142,6 +142,9 @@ class MPVController: NSObject {
   // The mpv_handle. Off the main thread, use it only inside `handleGate.use`.
   var mpv: OpaquePointer!
 
+  /// The `icc-profile` of the user's configuration, which an HDR target takes away for as long as it lasts.
+  private(set) var userICCProfile = ""
+
   let handleGate = MPVHandleGate()
 
   /// [DispatchQueue](https://developer.apple.com/documentation/dispatch/dispatchqueue) for reading `mpv`
@@ -724,6 +727,7 @@ class MPVController: NSObject {
 
     // Initializing the core applies the user's configuration over the options above.
     reassertVideoOutputOptions()
+    userICCProfile = getString(MPVOption.GPURendererOptions.iccProfile) ?? ""
 
     // The option watch-later-options is not available until after the mpv instance is initialized.
     // Useful to log the value of this option as users often ask about what the Watch Later feature

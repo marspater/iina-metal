@@ -61,10 +61,12 @@ print("limit", p.scale == 8)
 p = VideoPlacement(); p.zoom(by: 1.05, around: CGPoint(x: 0, y: 400), video: video, view: view)
 e = edges(p, video, view)
 print("bars", near(e.t, 1000 - e.b))
-p = VideoPlacement(scale: 0.5); p.zoom(by: 1.1, around: .zero, video: video, view: view)
-let grown = near(p.scale, 0.55)
-p.zoom(by: 0.5, around: .zero, video: video, view: view)
-print("small", grown && near(p.scale, 0.55))
+p = VideoPlacement(scale: 0.5); p.zoom(by: 1.5, around: .zero, video: video, view: view, atLeast: 0.5)
+let grown = near(p.scale, 0.75)
+p.zoom(by: 0.8, around: .zero, video: video, view: view, atLeast: 0.5)
+let shrunk = near(p.scale, 0.6)
+p.zoom(by: 0.1, around: .zero, video: video, view: view, atLeast: 0.5)
+print("small", grown && shrunk && near(p.scale, 0.5))
 `;
 
 if (!placement) {

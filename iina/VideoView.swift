@@ -54,9 +54,6 @@ class VideoView: NSView {
   private var targetTransfer = "auto"
   private var targetPrimaries = "auto"
 
-  /// The `icc-profile` of the user's own mpv options, once an HDR target took it away.
-  private var userICCProfile: String?
-
   lazy var subsystem = Logger.makeSubsystem("video\(player.playerNumber)", ["film"])
 
   static let SRGB = CGColorSpaceCreateDeviceRGB()
@@ -302,7 +299,8 @@ class VideoView: NSView {
   private func setICCProfile() {
     guard !Preference.bool(for: .loadIccProfile) else {
       logHDR("Using the colour space the video output tags on the layer")
-      if let userICCProfile { player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, userICCProfile) }
+      let profile = player.mpv.userICCProfile
+      if !profile.isEmpty { player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, profile) }
       return
     }
     logHDR("Not using ICC profile due to user preference")
@@ -311,7 +309,6 @@ class VideoView: NSView {
 
   /// Take the user's ICC profile away for an HDR target, which mpv would otherwise ignore in favour of the profile.
   private func clearICCProfileForHDR() {
-    if userICCProfile == nil { userICCProfile = player.mpv.getString(MPVOption.GPURendererOptions.iccProfile) }
     player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
   }
 }

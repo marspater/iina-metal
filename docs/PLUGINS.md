@@ -8,7 +8,7 @@ in `deps/plugins/`; download them from the releases of `iina/plugin-online-media
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.12 | `main.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.11 | `main.js` |
 | VR360 | `io.github.marspater.vr360` | 1.0.5 | `src/index.js` |
 
 ## File access

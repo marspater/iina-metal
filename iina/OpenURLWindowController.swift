@@ -164,7 +164,7 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
       hasScheme = false
     }
     guard let nsurl = NSURL(string: pstr)?.standardized, let urlComponents = NSURLComponents(url: nsurl, resolvingAgainstBaseURL: false) else { return (nil, false) }
-    if !username.isEmpty {
+    if !username.isEmpty || !password.isEmpty {
       urlComponents.user = username
       if !password.isEmpty {
         urlComponents.password = password

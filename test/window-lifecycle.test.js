@@ -173,6 +173,8 @@ ok("a sender learns that its message is gone, however that happens",
 ok("edits by position wait for the files still being added, and end with them",
   /afterPendingAppends/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
   /guard appendsInFlight == 0, pendingAppends\.isEmpty else \{ return \}[^]*edits\.forEach/.test(body(core, "func playlistAppendFinished()")) &&
+  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*afterPendingAppends \{[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
+  /guard !silent[^]*?return\s*\}[^]*afterPendingAppends/.test(body(core, "func appendToPlaylist(")) &&
   [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]/.test(text)));
 ok("the media keys go to a player that still plays when the last active one is closed",
   /case \.idle:[^]*?updateInfo\(withTitle: PlayerCore\.replaceLastActive\(player\)\)/.test(info) &&

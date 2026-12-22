@@ -1592,10 +1592,17 @@ class PlayerCore: NSObject {
     mpv.setDouble(option, delay)
   }
 
+  /// - Parameter silent: For the background task that looks for more files, which has nothing to do with the edits on main.
   func appendToPlaylist(_ path: String, silent: Bool = false) {
-    mpv.playlistAppend(path)
-    info.isShuffled = false
-    if !silent {
+    guard !silent else {
+      mpv.playlistAppend(path)
+      info.isShuffled = false
+      return
+    }
+    // Behind a clear that is still waiting, or that would take this entry away too.
+    afterPendingAppends { [self] in
+      mpv.playlistAppend(path)
+      info.isShuffled = false
       postNotification(.iinaPlaylistChanged)
     }
   }
@@ -1665,9 +1672,14 @@ class PlayerCore: NSObject {
   }
 
   func clearPlaylist() {
-    mpv.command(.playlistClear)
-    info.isShuffled = false
-    postNotification(.iinaPlaylistChanged)
+    // What was asked for before must not come back after it.
+    pendingAppends = []
+    editsAfterAppends = []
+    afterPendingAppends { [self] in
+      mpv.command(.playlistClear)
+      info.isShuffled = false
+      postNotification(.iinaPlaylistChanged)
+    }
   }
 
   /// Play the entry at the given position in the playlist.

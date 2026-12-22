@@ -134,7 +134,7 @@ ok("E2 a stale track row selects nothing", /\[at: tableView\.selectedRow - 1\]\?
 ok("E3 a stale playlist selection has no length", /playlist\[at: \$0\]/.test(sources.functionBody(read("iina/PlaybackInfo.swift"), "func calculateTotalDuration(_ indexes") || ""));
 const menuActions = playlist.slice(playlist.indexOf("func menuNeedsUpdate("));
 ok("E4 the playlist menu acts on the files it was opened for", playlist.includes("func menuNeedsUpdate(") && !/playlist\[(i|index|\$0)\]/.test(menuActions) &&
-  /filename == \$0\.item\.filename/.test(playlist) && /isNetworkResource \? URL\(string: \$0\.filename\)/.test(menuActions));
+  /rowNumbers = menuItems\.map\(\\\.row\)/.test(menuActions) && /filename == \$0\.item\.filename/.test(playlist) && /isNetworkResource \? URL\(string: \$0\.filename\)/.test(menuActions));
 ok("E5 a filter that cannot be read is reported", !/MPVFilter\(rawString:[^\n]*\)!/.test(read("iina/FilterPresets.swift")) && /guard let filter = preset\.transformer\(instance\) else \{\s*Utility\.showAlert/.test(read("iina/FilterWindowController.swift")));
 ok("E6 the filter table never reads past what is known to be saved", !/filterIsSaved\[row\]/.test(read("iina/FilterWindowController.swift")));
 

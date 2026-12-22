@@ -689,11 +689,11 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
 
     // menu items from plugins
     var hasPluginMenuItems = false
-    let filenames = Array(rows)
+    let rowNumbers = menuItems.map(\.row)
     let pluginMenuItems = player.plugins.map {
       plugin -> (JavascriptPluginInstance, [JavascriptPluginMenuItem]) in
       if let builder = (plugin.apis["playlist"] as! JavascriptAPIPlaylist).menuItemBuilder?.value,
-        let value = builder.call(withArguments: [filenames]),
+        let value = builder.call(withArguments: [rowNumbers]),
         value.isObject,
         let items = value.toObject() as? [JavascriptPluginMenuItem] {
         hasPluginMenuItems = true
