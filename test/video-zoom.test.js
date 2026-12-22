@@ -127,7 +127,12 @@ ok("mpv saves the user's own zoom again once the pinch is undone",
   /apply\(\)[^]*for option in unsavedOptions \{[^]*asyncCommand\(\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "append", option\]/.test(body(source, "func reset()") + body(source, "private func release()")));
 ok("a zoom from the keys ends the pinch, and one that undoes it is the user's from then on",
   /^[^\n]*\n(\s*\/\/[^\n]*\n)?\s*if !sentZooms\.includes\(zoom\)/.test(body(source, "func zoomChanged(")) &&
-  /isPinching = false[^]*apply\(\)[^]*if isOwn, zoom <= 0 \{ release\(\) \}/.test(body(source, "private func zoomChangedByOthers(")));
+  /isPinching = false[^]*settle\(at: zoom\)[^]*releaseIfUndone\(at: zoom\)/.test(body(source, "private func zoomChangedByOthers(")) &&
+  /apply\(\)\s*releaseIfUndone/.test(body(source, "private func settle(")) && /if isOwn, zoom <= 0 \{ release\(\) \}/.test(body(source, "private func releaseIfUndone(")));
+ok("a zoom from the keys runs behind the steps of the pinch, not ahead of them",
+  /isPinching = false[^]*afterQueuedRequests \{[^]*command\(\)[^]*settle\(at:/.test(body(source, "func yield(")) &&
+  /videoZoom\.yield\(to:/.test(body(src.read("iina/PlayerWindowController.swift") || "", "func handleKeyBinding(")));
+ok("an option the user took off mpv's list between two pinches stays off it", /if restoresUnderWay == 0 \{ unsavedOptions = \[\] \}/.test(pinch));
 ok("the zoom is undone behind the pinches mpv has not come to yet, never past them",
   /placement = original\s*apply\(\)/.test(body(source, "func reset()")) && /original = placement/.test(body(source, "func pinch(")) &&
   !/mpv\.set(Double|String|Flag|Int)\(/.test(source) && (body(source, "private func apply()").match(/setStringAsync/g) || []).length === 3);

@@ -5,7 +5,7 @@
 //
 //   node test/plugin-host.test.js
 
-const { ok, finish } = require("./harness");
+const { check, ok, finish } = require("./harness");
 const sources = require("./sources");
 
 const src = sources.at(process.env.IINA_SOURCE_REF);
@@ -169,5 +169,9 @@ const devTool = read("JavascriptDevTool.swift");
 ok("the developer tool forgets its window and context on close", /window\.onClose = [^]*?exceptionHandler = previousHandler[^]*?logHandler = nil\s*windows\[ctx\] = nil/.test(devTool));
 ok("the developer tool never waits for main from inside JavaScript", !/executeOnMainThread|main\.sync/.test(devTool));
 ok("a collected listener is skipped", !/listeners\[name\] else|callback\.value\.call/.test(hub) && !/callback\?\.value\.call/.test(read("PluginInputManager.swift")));
+
+const playlistAPI = src.read("iina/JavascriptAPIPlaylist.swift") || "";
+check("a plugin's playlist calls run in the order it makes them",
+  [(playlistAPI.match(/inOrder \{ \$0\./g) || []).length, /player!\.(playlist(Remove|Move)|playFileInPlaylist|navigateInPlaylist)/.test(playlistAPI)], [6, false]);
 
 finish("PLUGIN HOST CHECKS");

@@ -185,7 +185,7 @@ final class Delegate: WebSocketServerDelegate {
   func connection(_ conn: String, receivedData data: Data, context: NWConnection.ContentContext) {}
 }
 let delegate = Delegate()
-let server = WebSocketServer(port: UInt16.random(in: 49152...65000), label: "check")!
+let server = WebSocketServer(port: 0, label: "check")!
 server.delegate = delegate
 server.start()
 dispatchMain()
@@ -236,6 +236,11 @@ ok("the subtitle chooser settles its promise when it is not shown or goes away",
   /player\.sendOSD\(\.foundSub[^]*?onDismiss: \{ \[self\] in[^]*?resolver\.reject\(OnlineSubtitle\.CommonError\.canceled\)/.test(chooser));
 check("the chooser belongs to the player that searched",
   ["AssrtSubtitle", "OpenSubSubtitle", "JavascriptPluginSubtitle", "SubChooseViewController"].filter((name) => /PlayerCore\.active/.test(read(name + ".swift"))), []);
+ok("a subtitle of which no listed file can be used is taken from its own address", /sub\.fileList = files\.isEmpty \? nil : files/.test(assrt));
+const openURL = read("OpenURLWindowController.swift");
+ok("a login is never left in the fields for another server",
+  /passwordField\.stringValue = login\?\.password \?\? ""\s*loginServer = login == nil \? nil/.test(openURL) &&
+  /if loginServer == Self\.server\(of: url\) \{ return \}\s*loginServer = nil/.test(openURL));
 ok("a readable key binding is plain text", !/Template\(string: (?!"\{\{% CONTENT_TYPE:TEXT \}\}")/.test(read("KeyBindingTranslator.swift")));
 
 const ffmpeg = read("FFmpegController.m");

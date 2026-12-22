@@ -220,6 +220,7 @@ fileprivate class PluginListView: SettingsAccessory.Base {
   }
 
   static var pluginHasUpdate: [String: Bool] = [:]
+  static var updateCheckFailed = false
   static var isCheckingForUpdates: Bool = false
 
   let tableView: TableView
@@ -275,13 +276,9 @@ fileprivate class PluginListView: SettingsAccessory.Base {
       PluginListView.pluginHasUpdate = dict
       self.tableView.reloadData()
 
-      // Not "up to date" either, when one of them could not be asked.
-      guard !hasFailure || dict.values.contains(true) else {
-        updateView.update(.error)
-        return
-      }
+      PluginListView.updateCheckFailed = hasFailure
       Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
-      updateView.update(.foundUpdate(UInt(dict.values.filter { $0 }.count)))
+      self.publishUpdateCount()
     }
   }
 }
@@ -512,7 +509,13 @@ extension PluginListView {
   /// Counts again after a plugin was updated or removed. Without a finished check there is nothing to count.
   fileprivate func showUpdateCount() {
     guard case .foundUpdate = page.updateView.status else { return }
-    page.updateView.update(.foundUpdate(UInt(PluginListView.pluginHasUpdate.values.filter { $0 }.count)))
+    publishUpdateCount()
+  }
+
+  private func publishUpdateCount() {
+    let count = PluginListView.pluginHasUpdate.values.filter { $0 }.count
+    // Not "up to date" when one of them could not be asked.
+    page.updateView.update(count == 0 && PluginListView.updateCheckFailed ? .error : .foundUpdate(UInt(count)))
   }
 
   @objc func uninstallAction(_ sender: NSMenuItem) {

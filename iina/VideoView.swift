@@ -289,6 +289,8 @@ class VideoView: NSView {
     isIdle = true
   }
 
+  private var iccProfileTakenAway = false
+
   /// Apply the user's preference for the ICC profile of the display.
   ///
   /// The video output tags the layer's colour space from the swapchain it negotiated and macOS colour
@@ -299,16 +301,19 @@ class VideoView: NSView {
   private func setICCProfile() {
     guard !Preference.bool(for: .loadIccProfile) else {
       logHDR("Using the colour space the video output tags on the layer")
-      let profile = player.mpv.userICCProfile
-      if !profile.isEmpty { player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, profile) }
+      // Only when it was taken away: a plugin may have set another one.
+      if iccProfileTakenAway { player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, player.mpv.userICCProfile) }
+      iccProfileTakenAway = false
       return
     }
     logHDR("Not using ICC profile due to user preference")
+    iccProfileTakenAway = true
     player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
   }
 
   /// Take the user's ICC profile away for an HDR target, which mpv would otherwise ignore in favour of the profile.
   private func clearICCProfileForHDR() {
+    iccProfileTakenAway = true
     player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
   }
 }

@@ -30,6 +30,8 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
 
   var playerCore: PlayerCore?
   var loadingURL: String?
+  /// The server the login in the fields was used for.
+  private var loginServer: String?
 
   private var invalidURLMessage: String {
     NSLocalizedString("alert.invalid_url", comment: "The URL is invalid.")
@@ -68,10 +70,10 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
     guard isWindowLoaded && window?.isVisible == true else { return }
     let (address, login) = Self.separateLogin(from: loadingURL ?? "")
     urlField.stringValue = address
-    if let login {
-      usernameField.stringValue = login.username
-      passwordField.stringValue = login.password
-    }
+    // Emptied too: a login left from another address must not go to this server.
+    usernameField.stringValue = login?.username ?? ""
+    passwordField.stringValue = login?.password ?? ""
+    loginServer = login == nil ? nil : URL(string: address).map(Self.server(of:))
     // The field now holds the whole address, scheme included.
     urlStackView.setVisibilityPriority(.notVisible, for: httpPrefixTextField)
     errorMessageLabel.stringValue = failedToOpenURLMessage
@@ -89,7 +91,12 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
     return (components.string ?? "", (username, password))
   }
 
+  private static func server(of url: URL) -> String {
+    "\(url.scheme ?? "")://\(url.host ?? ""):\(url.port ?? 0)"
+  }
+
   func resetWindowState() {
+    loginServer = nil
     urlField.stringValue = ""
     urlField.textColor = .labelColor
     usernameField.stringValue = ""
@@ -194,6 +201,9 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
       } else {
         urlStackView.setVisibilityPriority(.mustHold, for: httpPrefixTextField)
       }
+      // The rest of the address may be corrected without typing the login again.
+      if loginServer == Self.server(of: url) { return }
+      loginServer = nil
       // find saved password
       if let (username, password) = try? KeychainAccess.read(username: nil, forService: .httpAuth, server: host, port: url.port) {
         usernameField.stringValue = username

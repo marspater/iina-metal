@@ -44,7 +44,8 @@ const osdMessage = (src.read("iina/OSDMessage.swift") || "");
 match("OSD compiles a title only for the message that carries the app's template", osdView, /message\.titleIsTemplate \? try! Template\(string: osdString\)/);
 match("OSD compiles a detail only for the messages that carry the app's template", osdView, /message\.detailIsTemplate \? try! Template\(string: text\)/);
 check("no OSD template is compiled unconditionally", (osdView.match(/try! (\(try! )?Template/g) || []).length, 2);
-match("only showTime has a templated title", osdMessage, /titleIsTemplate: Bool \{\s*if case \.showTime = self \{ return true \}/);
+match("only showTime has a templated title", osdMessage, /titleIsTemplate: Bool \{\s*if case \.showTime = self \{ return true \}\s*return false\s*\}/);
+match("only messages without a name in their detail have a templated one", osdMessage, /detailIsTemplate: Bool \{\s*switch self \{\s*case \.pause, \.resume, \.abLoop, \.abLoopUpdate, \.chapter: return true\s*default: return false\s*\}\s*\}/);
 
 if (!src.root) {
   skip("the app contracts", "the sources are not readable at " + src.label);

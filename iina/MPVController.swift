@@ -136,6 +136,7 @@ class MPVController: NSObject {
     static let screenshot: UInt64 = 1000000
     static let stop: UInt64 = 1000001
     static let playlistAppend: UInt64 = 1000002
+    static let queuedRequestsDone: UInt64 = 1000003
     static let firstPluginObserver: UInt64 = 2000000
   }
 
@@ -934,6 +935,14 @@ class MPVController: NSObject {
     return returnValue >= 0
   }
 
+  private var actionsAfterRequests: [() -> Void] = []
+
+  /// Runs an action on main once mpv is done with the asynchronous requests made so far, which a synchronous one overtakes.
+  func afterQueuedRequests(_ action: @escaping () -> Void) {
+    guard asyncCommand(.ignore, replyUserdata: UserData.queuedRequestsDone, level: .verbose) else { return action() }
+    actionsAfterRequests.append(action)
+  }
+
   /// mpv refuses some commands in some states, such as `seek` while a file loads. That is no reason to quit.
   private func logCommandError(_ command: MPVCommand, _ status: Int32) {
     guard status < 0 else { return }
@@ -1439,6 +1448,8 @@ class MPVController: NSObject {
       }
       if reply == MPVController.UserData.playlistAppend {
         DispatchQueue.main.async { self.player.playlistAppendFinished() }
+      } else if reply == MPVController.UserData.queuedRequestsDone {
+        DispatchQueue.main.async { self.actionsAfterRequests.removeFirst()() }
       }
 
     case MPV_EVENT_SET_PROPERTY_REPLY:

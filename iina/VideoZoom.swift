@@ -73,6 +73,8 @@ class VideoZoomController {
   private var original = VideoPlacement()
   /// The options taken off mpv's list of what to save while the zoom is ours.
   private var unsavedOptions: [String] = []
+  /// How often the options are still on their way back to that list.
+  private var restoresUnderWay = 0
   private var sentZooms = SentZooms()
 
   /// As mpv reports it: key bindings and plugins change the zoom too.
@@ -97,7 +99,8 @@ class VideoZoomController {
           sentZooms.append(log2(placement.scale))
           // mpv saves these with the playback position, also when it quits by itself.
           let saved = (mpv.getString(MPVOption.WatchLater.watchLaterOptions) ?? "").split(separator: ",").map(String.init)
-          // Added to what is there: the last reset may still be on its way to putting them back.
+          // Those of the last pinch count only while they are on their way back: the user may have taken one off since.
+          if restoresUnderWay == 0 { unsavedOptions = [] }
           for option in [MPVOption.Video.videoZoom, MPVOption.Video.videoPanX, MPVOption.Video.videoPanY] {
             if saved.contains(option), !unsavedOptions.contains(option) { unsavedOptions.append(option) }
             mpv.asyncCommand(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "remove", option],
@@ -157,6 +160,21 @@ class VideoZoomController {
       mainWindow.player.mpv.asyncCommand(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "append", option],
                                          replyUserdata: 0, level: .verbose)
     }
+    restoresUnderWay += 1
+    mainWindow.player.mpv.afterQueuedRequests { [weak self] in self?.restoresUnderWay -= 1 }
+  }
+
+  /// Lets a key binding change the zoom of a pinch: behind the steps mpv has not come to yet, which would undo it.
+  /// - Returns: Whether it does. A zoom that is not from a pinch needs no such care.
+  func yield(to command: @escaping () -> Void) -> Bool {
+    guard isOwn else { return false }
+    isPinching = false
+    let mpv = mainWindow.player.mpv!
+    mpv.afterQueuedRequests { [weak self] in
+      command()
+      self?.settle(at: mpv.getDouble(MPVOption.Video.videoZoom))
+    }
+    return true
   }
 
   func zoomChanged(to zoom: Double) {
@@ -175,15 +193,24 @@ class VideoZoomController {
   private func zoomChangedByOthers(to zoom: Double) {
     if isPinching {
       isPinching = false
-      readPlacement()
-      placement.scale = exp2(zoom)
-      if let (video, view) = sizes() { placement.keepInView(video: video, view: view) }
-      // Again, behind the steps of the pinch that mpv has not come to yet.
-      apply()
+      settle(at: zoom)
     } else {
       sentZooms.restart(at: zoom)
+      releaseIfUndone(at: zoom)
     }
-    // Undone, so what the user does next is not to be taken back when the file ends.
+  }
+
+  private func settle(at zoom: Double) {
+    readPlacement()
+    placement.scale = exp2(zoom)
+    if let (video, view) = sizes() { placement.keepInView(video: video, view: view) }
+    // Again, behind the steps of the pinch that mpv has not come to yet.
+    apply()
+    releaseIfUndone(at: zoom)
+  }
+
+  /// What the user does next is then not to be taken back when the file ends.
+  private func releaseIfUndone(at zoom: Double) {
     if isOwn, zoom <= 0 { release() }
   }
 

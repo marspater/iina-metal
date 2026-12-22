@@ -262,10 +262,12 @@ class Assrt {
           sub.filename = subArray[0]["filename"] as? String
 
           if let fileList = subArray[0]["filelist"] as? [[String: String]] {
-            sub.fileList = fileList.compactMap { info in
+            let files: [Subtitle.File] = fileList.compactMap { info in
               guard let url = info["url"].flatMap({ URL(string: $0) }), let filename = info["f"] else { return nil }
               return Subtitle.File(url: url, filename: filename)
             }
+            // None can be used: leave it to the address of the subtitle itself.
+            sub.fileList = files.isEmpty ? nil : files
           }
 
           resolver.fulfill(sub)

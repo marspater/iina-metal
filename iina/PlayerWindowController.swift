@@ -352,6 +352,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         return player.screenshot(fromKeyBinding: keyBinding)
 
       default:
+        if keyBinding.rawAction.contains(MPVOption.Video.videoZoom),
+           player.mainWindow.videoZoom.yield(to: { [player] in _ = player.mpv.command(rawString: keyBinding.rawAction) }) {
+          return true
+        }
         returnValue = player.mpv.command(rawString: keyBinding.rawAction)
       }
 

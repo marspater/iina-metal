@@ -349,7 +349,8 @@ check(
 );
 
 ok("an HDR target takes the user's ICC profile away, and a standard range one brings it back",
-  /edrEnabled == true \{\s*clearICCProfileForHDR\(\)/.test(video) && /setStringAsync\(MPVOption\.GPURendererOptions\.iccProfile, profile\)/.test(src.functionBody(video, "private func setICCProfile()") || "") &&
+  /edrEnabled == true \{\s*clearICCProfileForHDR\(\)\s*\} else \{\s*setICCProfile\(\)/.test(video) && /iccProfileTakenAway = true/.test(src.functionBody(video, "private func clearICCProfileForHDR()") || "") &&
+  /if iccProfileTakenAway \{ player\.mpv\.setStringAsync\(MPVOption\.GPURendererOptions\.iccProfile, player\.mpv\.userICCProfile\)/.test(src.functionBody(video, "private func setICCProfile()") || "") &&
   /mpv_initialize\(mpv\)\)[^]*?userICCProfile = getString/.test(src.read("iina/MPVController.swift") || ""));
 ok("a photo gets the wide target, since its embedded profile is not in the reported primaries",
   /getFlag\("current-tracks\/video\/image"\) \{ return true \}/.test(src.functionBody(video, "private func wantsWideGamutTarget()") || ""));
