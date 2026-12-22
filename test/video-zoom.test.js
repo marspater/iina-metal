@@ -17,6 +17,7 @@ const sources = require("./sources");
 const src = sources.at(process.env.IINA_SOURCE_REF);
 const source = src.read("iina/VideoZoom.swift") || "";
 const placement = (source.match(/struct VideoPlacement[^]*?\n}\n/) || [])[0];
+const sent = (source.match(/struct SentZooms[^]*?\n}\n/) || [""])[0];
 const window = src.read("iina/MainWindowController.swift") || "";
 const core = src.read("iina/PlayerCore.swift") || "";
 const body = (text, signature) => src.functionBody(text, signature) || "";
@@ -26,6 +27,7 @@ const program = `import Foundation
 import CoreGraphics
 #endif
 ${placement}
+${sent}
 func edges(_ p: VideoPlacement, _ v: CGSize, _ w: CGSize) -> (l: Double, r: Double, t: Double, b: Double) {
   let x = v.width * p.scale, y = v.height * p.scale
   let l = (w.width - x) / 2 + p.pan.x * x, t = (w.height - y) / 2 + p.pan.y * y
@@ -67,6 +69,14 @@ p.zoom(by: 0.8, around: .zero, video: video, view: view, atLeast: 0.5)
 let shrunk = near(p.scale, 0.6)
 p.zoom(by: 0.1, around: .zero, video: video, view: view, atLeast: 0.5)
 print("small", grown && shrunk && near(p.scale, 0.5))
+var sent = SentZooms()
+[0, 0.4, 0, 0.7, 1.2].forEach { sent.append($0) }
+// Some are never reported, and all come back as a float.
+let own = sent.includes(0) && sent.includes(Double(Float(0.4))) && sent.includes(Double(Float(1.2)))
+print("echo", own)
+print("others", !sent.includes(0) && !sent.includes(1.3) && sent.includes(1.2))
+sent.append(0)  // the reset sent again, behind a step mpv had not come to
+print("late", sent.includes(1.2) && sent.includes(0) && !sent.includes(1.2))
 `;
 
 if (!placement) {
@@ -90,6 +100,9 @@ if (!placement) {
     ok("zooming in ends at 8 times", holds("limit"), said);
     ok("a video that still has bars above and below stays centred", holds("bars"), said);
     ok("a video the user's options draw smaller does not jump to its full size", holds("small"), said);
+    ok("a pinch is not taken for a change by somebody else", holds("echo"), said);
+    ok("a reset or a step from the keyboard is noticed during and after a pinch", holds("others"), said);
+    ok("a late step of the pinch does not undo a reset for good", holds("late"), said);
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -104,7 +117,10 @@ const pinch = body(source, "func pinch(");
 ok("mpv does not save the zoom of a pinch with the playback position, whichever way it quits",
   /\[MPVOption\.Video\.videoZoom, MPVOption\.Video\.videoPanX, MPVOption\.Video\.videoPanY\][^]*?\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "remove", option\]/.test(pinch));
 ok("mpv saves the user's own zoom again once the pinch is undone",
-  /apply\(\)[^]*for option in unsavedOptions \{[^]*asyncCommand\(\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "append", option\]/.test(body(source, "func reset()")));
+  /apply\(\)[^]*for option in unsavedOptions \{[^]*asyncCommand\(\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "append", option\]/.test(body(source, "func reset()") + body(source, "private func release()")));
+ok("a zoom from the keys ends the pinch, and one that undoes it is the user's from then on",
+  /if isOwn, !sentZooms\.includes\(zoom\)/.test(body(source, "func zoomChanged(")) &&
+  /isPinching = false[^]*apply\(\)[^]*if zoom <= 0 \{ release\(\) \}/.test(body(source, "private func zoomChangedByOthers(")));
 ok("the zoom is undone behind the pinches mpv has not come to yet, never past them",
   /placement = original\s*apply\(\)/.test(body(source, "func reset()")) && /original = placement/.test(body(source, "func pinch(")) &&
   !/mpv\.set(Double|String|Flag|Int)\(/.test(source) && (body(source, "private func apply()").match(/setStringAsync/g) || []).length === 3);

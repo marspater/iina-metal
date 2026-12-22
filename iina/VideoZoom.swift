@@ -38,6 +38,26 @@ struct VideoPlacement: Equatable {
   }
 }
 
+/// The values of `video-zoom` sent to mpv that it may still report. It takes them in order, so once it reports one, the
+/// earlier ones are done, and a value that is not among them was set by a key binding or a plugin.
+struct SentZooms {
+  private var values: [Double] = []
+
+  mutating func append(_ zoom: Double) {
+    if let last = values.last, isSame(last, zoom) { return }
+    values.append(zoom)
+  }
+
+  mutating func includes(_ reported: Double) -> Bool {
+    guard let index = values.firstIndex(where: { isSame($0, reported) }) else { return false }
+    values.removeFirst(index)
+    return true
+  }
+
+  /// mpv keeps the option as a `float`.
+  private func isSame(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-4 }
+}
+
 /// Zooms the video with a pinch and moves it with two fingers, when "Pinch to" is set to that.
 class VideoZoomController {
   private unowned let mainWindow: MainWindowController
@@ -50,6 +70,7 @@ class VideoZoomController {
   private var original = VideoPlacement()
   /// The options taken off mpv's list of what to save while the zoom is ours.
   private var unsavedOptions: [String] = []
+  private var sentZooms = SentZooms()
 
   /// As mpv reports it: key bindings and plugins change the zoom too.
   private(set) var isZoomed = false
@@ -70,6 +91,7 @@ class VideoZoomController {
         if !isOwn {
           isOwn = true
           original = placement
+          sentZooms.append(log2(placement.scale))
           // mpv saves these with the playback position, also when it quits by itself.
           let saved = (mpv.getString(MPVOption.WatchLater.watchLaterOptions) ?? "").split(separator: ",").map(String.init)
           // Added to what is there: the last reset may still be on its way to putting them back.
@@ -120,10 +142,14 @@ class VideoZoomController {
   func reset() {
     isPinching = false
     guard isOwn else { return }
-    isOwn = false
     placement = original
     apply()
-    // Behind the zoom, so that mpv never saves ours, but does save one the user sets from here on.
+    release()
+  }
+
+  /// The zoom is the user's again. Behind the last change of ours, so that mpv never saves that one.
+  private func release() {
+    isOwn = false
     for option in unsavedOptions {
       mainWindow.player.mpv.asyncCommand(.changeList, args: [MPVOption.WatchLater.watchLaterOptions, "append", option],
                                          replyUserdata: 0, level: .verbose)
@@ -131,6 +157,7 @@ class VideoZoomController {
   }
 
   func zoomChanged(to zoom: Double) {
+    if isOwn, !sentZooms.includes(zoom) { zoomChangedByOthers(to: zoom) }
     guard isZoomed != (zoom > 0) else { return }
     isZoomed.toggle()
     if isZoomed {
@@ -138,6 +165,22 @@ class VideoZoomController {
     } else {
       mainWindow.liveText.requestAnalysis()
     }
+  }
+
+  /// A key binding or a plugin wins over a pinch, which then has no effect until the fingers are lifted.
+  private func zoomChangedByOthers(to zoom: Double) {
+    if isPinching {
+      isPinching = false
+      readPlacement()
+      placement.scale = exp2(zoom)
+      if let (video, view) = sizes() { placement.keepInView(video: video, view: view) }
+      // Again, behind the steps of the pinch that mpv has not come to yet.
+      apply()
+    } else {
+      sentZooms.append(zoom)
+    }
+    // Undone, so what the user does next is not to be taken back when the file ends.
+    if zoom <= 0 { release() }
   }
 
   private func readPlacement() {
@@ -150,7 +193,9 @@ class VideoZoomController {
   /// Only ever asynchronous: a synchronous call overtakes those still waiting, which would then undo it.
   private func apply() {
     let mpv = mainWindow.player.mpv!
-    mpv.setStringAsync(MPVOption.Video.videoZoom, "\(log2(placement.scale))", level: .verbose)
+    let zoom = log2(placement.scale)
+    sentZooms.append(zoom)
+    mpv.setStringAsync(MPVOption.Video.videoZoom, "\(zoom)", level: .verbose)
     mpv.setStringAsync(MPVOption.Video.videoPanX, "\(placement.pan.x)", level: .verbose)
     mpv.setStringAsync(MPVOption.Video.videoPanY, "\(placement.pan.y)", level: .verbose)
   }
