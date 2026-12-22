@@ -23,6 +23,7 @@ const suites = [
   "observers.test.js",
   "window-lifecycle.test.js",
   "ui-state.test.js",
+  "video-zoom.test.js",
   "plugin-host.test.js",
   "screenshot-format.test.js",
   "hdr-targets.test.js",

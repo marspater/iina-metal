@@ -527,7 +527,8 @@ struct Preference {
   enum PinchAction: Int, InitializingFromKey, CaseIterable {
     case windowSize = 0
     case fullscreen
-    case none
+    case zoom = 3
+    case none = 2
 
     static var defaultValue = PinchAction.windowSize
 
@@ -539,6 +540,7 @@ struct Preference {
       switch self {
       case .windowSize: "windowSize"
       case .fullscreen: "fullscreen"
+      case .zoom: "zoom"
       case .none: "none"
       }
     }

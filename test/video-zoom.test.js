@@ -1,0 +1,105 @@
+"use strict";
+
+// Pinch to zoom. The arithmetic is lifted out of iina/VideoZoom.swift as it is, compiled with a few lines that use
+// it, and compared with mpv's own rule for where a video is drawn (src_dst_split_scaling in video/out/aspect.c):
+//
+//   left edge = (view - size) / 2 + pan * size, with size = video * 2^video-zoom
+//
+//   node test/video-zoom.test.js
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { ok, check, skip, finish } = require("./harness");
+const sources = require("./sources");
+
+const src = sources.at(process.env.IINA_SOURCE_REF);
+const source = src.read("iina/VideoZoom.swift") || "";
+const placement = (source.match(/struct VideoPlacement[^]*?\n}\n/) || [])[0];
+const window = src.read("iina/MainWindowController.swift") || "";
+const core = src.read("iina/PlayerCore.swift") || "";
+const body = (text, signature) => src.functionBody(text, signature) || "";
+
+const program = `import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+${placement}
+func edges(_ p: VideoPlacement, _ v: CGSize, _ w: CGSize) -> (l: Double, r: Double, t: Double, b: Double) {
+  let x = v.width * p.scale, y = v.height * p.scale
+  let l = (w.width - x) / 2 + p.pan.x * x, t = (w.height - y) / 2 + p.pan.y * y
+  return (l, l + x, t, t + y)
+}
+let view = CGSize(width: 1600, height: 1000)
+var video = view
+// The part of the video under a point of the view, that point counted from the top left corner.
+func under(_ x: Double, _ y: Double, _ p: VideoPlacement) -> (Double, Double) {
+  let e = edges(p, video, view)
+  return ((x - e.l) / (e.r - e.l), (y - e.t) / (e.b - e.t))
+}
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+var p = VideoPlacement()
+let before = under(1200, 600, p)
+for _ in 0..<10 { p.zoom(by: 1.1, around: CGPoint(x: 400, y: 100), video: video, view: view) }
+let after = under(1200, 600, p)
+print("anchor", near(before.0, after.0) && near(before.1, after.1))
+p.move(by: CGPoint(x: 30, y: -20), video: video, view: view)
+let moved = under(1230, 580, p)
+print("follows", near(after.0, moved.0) && near(after.1, moved.1))
+video.height = 900  // from here on with bars above and below
+p.move(by: CGPoint(x: 1e5, y: 1e5), video: video, view: view)
+var e = edges(p, video, view)
+print("topleft", near(e.l, 0) && near(e.t, 0))
+p.move(by: CGPoint(x: -1e5, y: -1e5), video: video, view: view)
+e = edges(p, video, view)
+print("bottomright", near(e.r, 1600) && near(e.b, 1000))
+p.zoom(by: 0.01, around: CGPoint(x: -700, y: 300), video: video, view: view)
+print("out", p == VideoPlacement())
+p.zoom(by: 1000, around: .zero, video: video, view: view)
+print("limit", p.scale == 8)
+p = VideoPlacement(); p.zoom(by: 1.05, around: CGPoint(x: 0, y: 400), video: video, view: view)
+e = edges(p, video, view)
+print("bars", near(e.t, 1000 - e.b))
+`;
+
+if (!placement) {
+  ok("the arithmetic is in iina/VideoZoom.swift", false);
+} else {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "video-zoom-"));
+  fs.writeFileSync(path.join(dir, "main.swift"), program);
+  const built = spawnSync("swiftc", ["-o", path.join(dir, "run"), path.join(dir, "main.swift")], { encoding: "utf8" });
+  if (built.error) {
+    skip("the arithmetic", "no swiftc");
+  } else {
+    const said = built.status === 0 ? spawnSync(path.join(dir, "run"), { encoding: "utf8" }).stdout : built.stderr;
+    const holds = (name) => said.includes(name + " true");
+    ok("the point under the fingers stays there while zooming", holds("anchor"), said);
+    ok("the video follows two fingers", holds("follows"), said);
+    ok("the video stops at the top left of the view", holds("topleft"), said);
+    ok("the video stops at the bottom right of the view", holds("bottomright"), said);
+    ok("zooming all the way out puts the video back exactly", holds("out"), said);
+    ok("zooming in ends at 8 times", holds("limit"), said);
+    ok("a video that still has bars above and below stays centred", holds("bars"), said);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+ok("the numbers stored for the older pinch settings keep their meaning",
+  /case windowSize = 0\s*case fullscreen\s*case zoom = 3\s*case none = 2/.test(src.read("iina/Preference.swift") || "") &&
+  /defaultValue = PinchAction\.windowSize/.test(src.read("iina/Preference.swift") || ""));
+ok("two fingers move the video only while it is zoomed in, and not over a slider",
+  /if pinchAction == \.zoom, videoZoom\.isZoomed, event\.hasPreciseScrollingDeltas, !seekOverride, !volumeOverride \{\s*videoZoom\.scroll\(event\)\s*return/
+    .test(body(window, "override func scrollWheel(")));
+const save = body(core, "func savePlaybackPosition()");
+ok("the zoom is undone before mpv saves the playback position",
+  save.indexOf("videoZoom.reset()") > 0 && save.indexOf("videoZoom.reset()") < save.indexOf("writeWatchLaterConfig"));
+check("the zoom ends with the file, in music mode and in the crop tool",
+  [body(core, "func fileStarted("), body(core, "func switchToMiniPlayer("),
+    body(src.read("iina/InteractiveMode.swift") || "", "func enter(mode")].map((text) => text.includes("videoZoom.reset()")),
+  [true, true, true]);
+ok("no text is looked for in a zoomed video, whose overlay would not line up",
+  /!mainWindow\.videoZoom\.isZoomed/.test(src.read("iina/LiveTextSupport.swift") || ""));
+ok("the mpv key set zooms in without Shift too", /^Alt\+=\s+add video-zoom\s+0\.1/m.test(src.read("iina/config/input.conf") || ""));
+
+finish("VIDEO ZOOM CHECKS");

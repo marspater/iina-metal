@@ -847,6 +847,7 @@ class PlayerCore: NSObject {
     if mainWindow.fsState.isFullscreen, Preference.bool(for: .useLegacyFullScreen) {
       mainWindow.toggleWindowFullScreen()
     }
+    mainWindow.videoZoom.reset()
     // The video view is about to move; release it if a full screen animation is holding it.
     mainWindow.releaseVideoAfterFullScreenAnimation()
     // hide main window
@@ -2060,6 +2061,8 @@ class PlayerCore: NSObject {
 
     // The player must be active to be able to save the watch later configuration.
     if info.state.active {
+      // mpv saves the zoom with the position.
+      mainWindow.videoZoom.reset()
       log("Write watch later config")
       mpv.command(.writeWatchLaterConfig, level: .verbose)
     }
@@ -2133,6 +2136,7 @@ class PlayerCore: NSObject {
     Task { @MainActor in
       mainWindow.liveText.clearAnalysis()
     }
+    mainWindow.videoZoom.reset()
 
     MemoryUsage.shared.logUsage("after file started")
     info.justStartedFile = true
