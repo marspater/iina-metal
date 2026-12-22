@@ -42,7 +42,7 @@ built against upstream's prebuilt `libmpv`, which is why this fork needs its own
 
 ## 3. The Vulkan driver ships inside the app
 
-`libvulkan.1.dylib` (the Khronos loader) and `libvulkan_kosmickrisp.dylib` (Mesa 26.3.2) are in the app
+`libvulkan.1.dylib` (the Khronos loader) and `libvulkan_kosmickrisp.dylib` (Mesa 26.3.3) are in the app
 bundle, with an ICD manifest that points at the bundled driver. `AppDelegate` sets `VK_DRIVER_FILES` to
 that manifest before the first `mpv_create` (`selectVulkanDriver` in `iina/AppDelegate.swift`), and
 `IINA_VK_DRIVER_FILES` in the environment overrides it.
@@ -51,7 +51,7 @@ that manifest before the first `mpv_create` (`selectVulkanDriver` in `iina/AppDe
 someone installs something. This way the driver version is a property of the app.
 
 **What it costs.** A driver bug is my bug: there is no "update Mesa and try again" for a user. Mesa
-26.3.2 is pinned in the drop, and moving it means rebuilding the dependency set. The driver and loader
+26.3.3 is pinned in the drop, and moving it means rebuilding the dependency set. The driver and loader
 add about 15 MB to the bundle (`libvulkan_kosmickrisp.dylib` is 14 MB of that), and it means every
 dylib has to be signed as part of the bundle.
 

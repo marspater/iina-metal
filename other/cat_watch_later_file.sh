@@ -45,7 +45,7 @@ then
 fi
 
 filename=$(md5 -qs "$1" | awk '{print toupper($0)}')
-path="$HOME/Library/Application Support/com.colliderli.iina/watch_later/$filename"
+path="$HOME/Library/Application Support/io.github.marspater.iina-metal/watch_later/$filename"
 
 # The media won't have a file if it is currently being played, if it was played
 # to the end or if the user switched to another file in the playlist, etc.

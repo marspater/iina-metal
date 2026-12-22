@@ -237,6 +237,6 @@ log names what it did.
 
 The released build is started once from `/Applications` after a restart, which is the only way to see
 that it depends on nothing left in the build directory. Check, in order: the window opens with video,
-`Driver name: KosmicKrisp` and `Driver info: Mesa 26.3.2` are in `mpv.log`, and mpv's
+`Driver name: KosmicKrisp` and `Driver info: Mesa 26.3.3` are in `mpv.log`, and mpv's
 `current-gpu-context` reads `maclayer`. If the driver line names MoltenVK, the app found no ICD
 manifest inside its own bundle — see the troubleshooting entry in [`README.md`](../README.md).

@@ -174,7 +174,7 @@ ls "$APP/Contents/Frameworks/libvulkan_kosmickrisp.dylib"
 grep -E "Driver name|Driver info" ~/Library/Logs/io.github.marspater.iina-metal/*/mpv.log | tail -2
 ```
 
-The third check should print `KosmicKrisp` and `Mesa 26.3.2`. mpv's property
+The third check should print `KosmicKrisp` and `Mesa 26.3.3`. mpv's property
 `current-gpu-context` should read `maclayer` at the same time. If `Driver name` says MoltenVK, or
 nothing at all, `VK_DRIVER_FILES` is pointing somewhere else: either the app fell back to a manifest
 it found on the system, or `IINA_VK_DRIVER_FILES` is set in the environment that launched it

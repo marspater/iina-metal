@@ -10,6 +10,7 @@
 //   node test/vulkan-bundle.test.js
 
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { check, ok, match, skip, finish } = require("./harness");
@@ -108,6 +109,20 @@ match("the copy phase writes them to the bundle's resources", bundlePhase, /ditt
 match("the copy phase puts the driver dylibs in Frameworks", bundlePhase, /\$\{frameworks\}/);
 match("the copy phase re-signs the dylibs it copies", bundlePhase, /codesign\s+--force\s+--sign -/);
 
+// The phase itself, on folders made here: a library an earlier drop left in the bundle goes, the drop's own stays.
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-phase-"));
+  const write = (file) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), "x");
+  };
+  ["deps/vulkan/icd.d/driver.json", "deps/lib/libplacebo.420.dylib", "app/Frameworks/libplacebo.420.dylib", "app/Frameworks/libplacebo.418.dylib"].forEach(write);
+  const ran = spawnSync("/bin/bash", ["-c", bundlePhase], { encoding: "utf8", env: { ...process.env, SRCROOT: root,
+    TARGET_BUILD_DIR: path.join(root, "app"), FRAMEWORKS_FOLDER_PATH: "Frameworks", UNLOCALIZED_RESOURCES_FOLDER_PATH: "Resources", EXECUTABLE_FOLDER_PATH: "MacOS" } });
+  check("the copy phase removes a library the drop no longer has", [ran.status, fs.readdirSync(path.join(root, "app/Frameworks"))], [0, ["libplacebo.420.dylib"]]);
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
 // The phase treats a missing deps/vulkan as nothing to do, so a checkout without the drop builds an
 // app that launches and then asks the system for a Vulkan driver: the MoltenVK fallback that once
 // read as a driver defect. The copy has to fail the build instead.
@@ -146,9 +161,11 @@ function candidateBundles() {
   const derivedData = path.join(process.env.HOME || "", "Library", "Developer", "Xcode", "DerivedData");
   try {
     for (const entry of fs.readdirSync(derivedData)) {
-      if (!entry.startsWith("IINA-")) continue;
+      if (!/^iina-/i.test(entry)) continue; // named after iina.xcodeproj
       for (const configuration of ["Release", "Debug"]) {
-        candidates.push(path.join(derivedData, entry, "Build", "Products", configuration, "IINA.app"));
+        for (const name of ["IINA.app", "IINA Metal.app"]) {
+          candidates.push(path.join(derivedData, entry, "Build", "Products", configuration, name));
+        }
       }
     }
   } catch (e) {

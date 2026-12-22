@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# UPSTREAM ONLY: it replaces deps/lib with IINA's published libraries, which this fork cannot run on.
+# docs/BUILD.md says where the fork's come from.
+
 PROJECT_NAME='iina'
 
 # universal | arm64 | x86_64
