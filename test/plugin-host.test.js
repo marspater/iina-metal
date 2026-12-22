@@ -31,6 +31,14 @@ for (const op of ["write", "trash", "delete", "move", "handle"]) {
 }
 ok("http.download parses its destination for writing", /parsePath\(dest, forWrite: true\)/.test(http));
 
+// utils.open: only http(s) skips the permission; every file spelling, @plugin included, needs file-system
+const openBody = (utils.match(/func open\(_ url: String\) -> Bool \{\n[^]*?\n  }\n/) || [""])[0];
+ok("utils.open needs file-system for anything but http(s)", /"https"[^]*?return true[^]*?whenPermitted\(to: \.accessFileSystem\)/.test(openBody) && !/hasPrefix\("@plugin\/"\)|isLocal/.test(openBody));
+
+ok("an alert needs show-alert", (utils.match(/func (?:ask|prompt)\(_ title: String\) -> (?:Bool|String\?) \{\s*return whenPermitted\(to: \.showAlert\)/g) || []).length === 2);
+ok("a web socket server needs network-request, checked before one is made",
+  /whenPermitted\(to: \.networkRequest, block: \{ true \}\) \?\? false else \{ return \}[^]*?WebSocketServer\(port/.test(src.functionBody(ws, "func createServer(") || ""));
+
 // P8
 ok("require checks containment with the helper and uses the global entry for a global instance", /isInsideFolder\(requiredURL/.test(poly) && /isGlobal \? instance\.plugin\.globalEntryURL/.test(poly));
 ok("menu item reference is weak", /weak var nsMenuItem/.test(menuItem));
@@ -104,6 +112,15 @@ ok("the plugins' observers are removed on both ways out", (controller.match(/^  
 
 ok("a preference is checked before it is encoded, NaN included",
   /isValidJSONObject\(\[value\]\),\s*let json = try\? String\(data: JSONSerialization\.data\(withJSONObject: value, options: \.fragmentsAllowed/.test(read("SettingsPagePlugin.swift")));
+
+const pluginPage = read("SettingsPagePlugin.swift");
+const received = src.functionBody(pluginPage, "didReceive message: WKScriptMessage)") || "";
+ok("a settings page cannot crash the app with a short message",
+  /\["set": 2, "get": 2, "error": 5\][^]*?data\.count >= minimumCount\[name\] \?\? 1,\s*let prefName = data\[0\]/.test(received));
+ok("only the settings page itself is listened to",
+  /message\.frameInfo\.request\.url[^]*?starts\(with: prefURL\.absoluteString\) else \{ return \}[^]*?message\.body/.test(received));
+ok("a plugin that cannot be checked for updates does not stop the others",
+  /for plugin in [^\n]*\{\s*do \{\s*dict\[plugin\.identifier\] = try await plugin\.checkNewVersion\(\) != nil\s*\} catch/.test(src.functionBody(pluginPage, "func checkForAllPluginUpdates()") || ""));
 
 // Unload
 const core = read("PlayerCore.swift");

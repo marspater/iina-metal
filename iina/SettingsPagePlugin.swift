@@ -254,29 +254,33 @@ fileprivate class PluginListView: SettingsAccessory.Base {
   func checkForAllPluginUpdates() {
     Task { @MainActor in
       let updateView = page.updateView
-      do {
-        guard PluginListView.isCheckingForUpdates == false else { return }
-        PluginListView.isCheckingForUpdates = true
-        updateView.update(.refreshing)
-        defer {
-          PluginListView.isCheckingForUpdates = false
-        }
-
-        var dict: [String: Bool] = [:]
-        for plugin in JavascriptPlugin.plugins {
-          let version = try await plugin.checkNewVersion()
-          dict[plugin.identifier] = version != nil
-        }
-        PluginListView.pluginHasUpdate = dict
-
-        Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
-
-        updateView.update(.foundUpdate(UInt(dict.values.filter { $0 }.count)))
-        self.tableView.reloadData()
-      } catch let error {
-        Logger.log("Error checking for plugin updates: \(error)", level: .error)
-        updateView.update(.error)
+      guard PluginListView.isCheckingForUpdates == false else { return }
+      PluginListView.isCheckingForUpdates = true
+      updateView.update(.refreshing)
+      defer {
+        PluginListView.isCheckingForUpdates = false
       }
+
+      var dict: [String: Bool] = [:]
+      var hasFailure = false
+      for plugin in JavascriptPlugin.plugins where plugin.githubRepo != nil {
+        do {
+          dict[plugin.identifier] = try await plugin.checkNewVersion() != nil
+        } catch {
+          // one plugin that cannot be checked must not hide the updates of the others
+          Logger.log("Error checking for updates of \(plugin.identifier): \(error)", level: .error)
+          hasFailure = true
+        }
+      }
+      PluginListView.pluginHasUpdate = dict
+      self.tableView.reloadData()
+
+      guard !hasFailure || !dict.isEmpty else {
+        updateView.update(.error)
+        return
+      }
+      Logger.log("Finished checking for plugin updates, \(dict.values.filter { $0 }.count) updates found")
+      updateView.update(.foundUpdate(UInt(dict.values.filter { $0 }.count)))
     }
   }
 }
@@ -823,10 +827,16 @@ extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     // Since all tabs share the same webview, we don't want uncontrolled message from anywhere, e.g. the help page
     guard currentTab == .settings else { return }
+    // The previous tab's page stays until the settings page replaces it, so the tab alone does not say who sent this.
+    guard let sender = message.frameInfo.request.url, let prefURL = plugin.preferencesPageURL,
+          sender.absoluteString.starts(with: prefURL.absoluteString) else { return }
 
     guard let dict = message.body as? [Any], dict.count == 2 else { return }
     guard let name = dict[0] as? String else { return }
-    guard let data = dict[1] as? [Any], let prefName = data[0] as? String else { return }
+    // The page can post anything, not only what the bridge script sends.
+    let minimumCount = ["set": 2, "get": 2, "error": 5]
+    guard let data = dict[1] as? [Any], data.count >= minimumCount[name] ?? 1,
+          let prefName = data[0] as? String else { return }
 
     if name == "set" {
       plugin.preferences[prefName] = data[1]
