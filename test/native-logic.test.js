@@ -14,7 +14,12 @@ const { ok, check, skip, finish } = require("./harness");
 const sources = require("./sources");
 
 const src = sources.at(process.env.IINA_SOURCE_REF);
-const read = (name) => src.read("iina/" + name) || "";
+const read = (name) => {
+  const text = src.read("iina/" + name);
+  // A moved file must not make the checks that look for something missing pass.
+  if (!text) ok("the sources still have iina/" + name, false);
+  return text || "";
+};
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "native-logic-"));
 process.on("exit", () => fs.rmSync(work, { recursive: true, force: true }));
 
