@@ -110,7 +110,9 @@ match("the copy phase puts the driver dylibs in Frameworks", bundlePhase, /\$\{f
 match("the copy phase re-signs the dylibs it copies", bundlePhase, /codesign\s+--force\s+--sign -/);
 
 // The phase itself, on folders made here: a library an earlier drop left in the bundle goes, the drop's own stays.
-{
+if (process.platform !== "darwin") {
+  skip("the copy phase removes a library the drop no longer has", "the phase uses ditto and codesign, which only macOS has");
+} else {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-phase-"));
   const write = (file) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
