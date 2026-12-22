@@ -1,7 +1,7 @@
 {
   "name": "VR360",
   "identifier": "io.github.marspater.vr360",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Watch 3D VR videos (180\u00b0/360\u00b0, side-by-side or over-under, equirectangular, fisheye or equi-angular cubemap) as a flat 2D image you can pan and zoom. Reprojection runs on the GPU as an mpv shader.",
   "author": {
     "name": "Mars Pater"

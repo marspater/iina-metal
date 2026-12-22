@@ -366,7 +366,7 @@ var KEYS = {
   panRight: pickKey("pan right", ["Alt+Shift+RIGHT", "Ctrl+Alt+RIGHT", "Alt+d"]),
   panUp: pickKey("pan up", ["Alt+Shift+UP", "Ctrl+Alt+UP", "Alt+w"]),
   panDown: pickKey("pan down", ["Alt+Shift+DOWN", "Ctrl+Alt+DOWN", "Alt+s"]),
-  zoomIn: pickKey("zoom in", ["Alt+=", "Alt+Shift+="]),
+  zoomIn: pickKey("zoom in", ["Alt+=", "Alt+Shift+=", "Ctrl+Alt+="]),
   zoomOut: pickKey("zoom out", ["Alt+-", "Alt+Shift+-"]),
 };
 
