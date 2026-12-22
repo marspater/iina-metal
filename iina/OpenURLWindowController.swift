@@ -30,6 +30,8 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
 
   var playerCore: PlayerCore?
   var loadingURL: String?
+  /// The server the login in the fields was used for.
+  private var loginServer: String?
 
   private var invalidURLMessage: String {
     NSLocalizedString("alert.invalid_url", comment: "The URL is invalid.")
@@ -66,7 +68,12 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
 
   func failedToLoadURL() {
     guard isWindowLoaded && window?.isVisible == true else { return }
-    urlField.stringValue = loadingURL ?? ""
+    let (address, login) = Self.separateLogin(from: loadingURL ?? "")
+    urlField.stringValue = address
+    // Emptied too: a login left from another address must not go to this server.
+    usernameField.stringValue = login?.username ?? ""
+    passwordField.stringValue = login?.password ?? ""
+    loginServer = login == nil ? nil : URL(string: address).map(Self.server(of:))
     // The field now holds the whole address, scheme included.
     urlStackView.setVisibilityPriority(.notVisible, for: httpPrefixTextField)
     errorMessageLabel.stringValue = failedToOpenURLMessage
@@ -75,7 +82,21 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
     urlField.textColor = .systemRed
   }
 
+  /// The address without its user name and password, which belong in fields of their own: the address is shown in clear.
+  static func separateLogin(from address: String) -> (address: String, login: (username: String, password: String)?) {
+    guard var components = URLComponents(string: address), let password = components.password else { return (address, nil) }
+    let username = components.user ?? ""
+    components.user = nil
+    components.password = nil
+    return (components.string ?? "", (username, password))
+  }
+
+  private static func server(of url: URL) -> String {
+    "\(url.scheme ?? "")://\(url.host ?? ""):\(url.port ?? 0)"
+  }
+
   func resetWindowState() {
+    loginServer = nil
     urlField.stringValue = ""
     urlField.textColor = .labelColor
     usernameField.stringValue = ""
@@ -150,7 +171,7 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
       hasScheme = false
     }
     guard let nsurl = NSURL(string: pstr)?.standardized, let urlComponents = NSURLComponents(url: nsurl, resolvingAgainstBaseURL: false) else { return (nil, false) }
-    if !username.isEmpty {
+    if !username.isEmpty || !password.isEmpty {
       urlComponents.user = username
       if !password.isEmpty {
         urlComponents.password = password
@@ -180,6 +201,9 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
       } else {
         urlStackView.setVisibilityPriority(.mustHold, for: httpPrefixTextField)
       }
+      // The rest of the address may be corrected without typing the login again.
+      if loginServer == Self.server(of: url) { return }
+      loginServer = nil
       // find saved password
       if let (username, password) = try? KeychainAccess.read(username: nil, forService: .httpAuth, server: host, port: url.port) {
         usernameField.stringValue = username

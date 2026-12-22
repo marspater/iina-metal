@@ -33,6 +33,7 @@ class JavascriptAPIWebSocketController: JavascriptAPI, JavascriptAPIWebSocketCon
       previousServer.stop()
       self.server = nil
     }
+    guard whenPermitted(to: .networkRequest, block: { true }) ?? false else { return }
     guard let port = options["port"] as? UInt16 else {
       throwError(withMessage: "ws.createServer: port not specified")
       return

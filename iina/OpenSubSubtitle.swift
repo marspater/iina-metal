@@ -149,7 +149,7 @@ class OpenSub {
         }.then { hash in
           self.searchForSubtitles(url, hash, player.getMediaTitle())
         }.then { subs in
-          self.showSubSelectWindow(with: subs)
+          self.subChooseViewController.choose(from: subs, in: player, context: self)
         }
     }
 
@@ -361,27 +361,6 @@ class OpenSub {
         default:
           throw Error.searchFailed(error.localizedDescription)
         }
-      }
-    }
-
-    func showSubSelectWindow(with subs: [Subtitle]) -> Promise<[Subtitle]> {
-      return Promise { resolver in
-        // return when found 0 or 1 sub
-        if subs.count <= 1 {
-          resolver.fulfill(subs)
-          return
-        }
-        subChooseViewController.subtitles = subs
-        subChooseViewController.context = self
-
-        subChooseViewController.userDoneAction = { subs in
-          resolver.fulfill(subs as! [Subtitle])
-        }
-        subChooseViewController.userCanceledAction = {
-          resolver.reject(OnlineSubtitle.CommonError.canceled)
-        }
-        PlayerCore.active.sendOSD(.foundSub(subs.count), autoHide: false, accessoryView: subChooseViewController.view)
-        subChooseViewController.tableView.reloadData()
       }
     }
   }

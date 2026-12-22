@@ -56,7 +56,7 @@ return -1;\
 }
 
 - (int)getPeeksForFile:(NSString *)file thumbnailsWidth:(int)thumbnailsWidth isCancelled:(BOOL (^)(void))isCancelled;
-- (void)saveThumbnail:(AVFrame *)pFrame width:(int)width height:(int)height index:(int)index realTime:(int)second forFile:(NSString *)file;
+- (void)saveThumbnail:(AVFrame *)pFrame width:(int)width height:(int)height index:(int)index realTime:(double)second forFile:(NSString *)file;
 
 @end
 
@@ -205,12 +205,7 @@ return -1;\
                              pFrameRGB->height, 1);
   CHECK_SUCCESS(ret, @"Cannot fill data for RGBA frame")
 
-  // Create a sws context for converting color space and resizing
   CHECK(pCodecCtx->pix_fmt != AV_PIX_FMT_NONE, @"Pixel format is none")
-  sws_ctx = sws_getContext(pCodecCtx->width, pCodecCtx->height, pCodecCtx->pix_fmt,
-                           pFrameRGB->width, pFrameRGB->height, pFrameRGB->format,
-                           SWS_BILINEAR,
-                           NULL, NULL, NULL);
 
   // Get duration and interval
   int64_t duration = av_rescale_q(pFormatCtx->duration, AV_TIME_BASE_Q, pVideoStream->time_base);
@@ -267,12 +262,19 @@ return -1;\
             [_addedTimestamps addObject:currentTimeStamp];
           }
 
-          // Convert the frame to RGBA
+          // Convert the frame to RGBA. The size and pixel format can change within a file, so the sws context follows
+          // the frame; it is only made anew when they do.
+          sws_ctx = sws_getCachedContext(sws_ctx,
+                                         pFrame->width, pFrame->height, pFrame->format,
+                                         pFrameRGB->width, pFrameRGB->height, pFrameRGB->format,
+                                         SWS_BILINEAR,
+                                         NULL, NULL, NULL);
+          CHECK_NOTNULL(sws_ctx, @"Cannot create a scaler for the frame")
           ret = sws_scale(sws_ctx,
                           (const uint8_t* const *)pFrame->data,
                           pFrame->linesize,
                           0,
-                          pCodecCtx->height,
+                          pFrame->height,
                           pFrameRGB->data,
                           pFrameRGB->linesize);
           CHECK_SUCCESS(ret, @"Cannot convert frame")
@@ -311,7 +313,7 @@ return -1;\
                      :(int)width height
                      :(int)height index
                      :(int)index realTime
-                     :(int)second forFile
+                     :(double)second forFile
                      :(NSString *)file
 {
   // Create CGImage

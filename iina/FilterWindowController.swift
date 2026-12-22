@@ -71,9 +71,7 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
     splitView.setPosition(splitView.frame.height - 140, ofDividerAt: 0)
 
     savedFilters = (Preference.array(for: filterType == MPVProperty.af ? .savedAudioFilters : .savedVideoFilters) ?? []).compactMap(SavedFilter.init(dict:))
-    filters = PlayerCore.lastActive.mpv.getFilters(filterType)
-    currentFiltersTableView.reloadData()
-    savedFiltersTableView.reloadData()
+    reloadTable()
 
     keyRecordView.delegate = self
     editFilterKeyRecordView.delegate = self
@@ -301,7 +299,7 @@ extension FilterWindowController: NSTableViewDelegate, NSTableViewDataSource {
       } else if tableColumn?.identifier == .value {
         return filters[at: row]?.stringFormat
       } else {
-        return filterIsSaved[row]
+        return filterIsSaved[at: row] ?? false
       }
     } else {
       return savedFilters[at: row]
@@ -527,8 +525,10 @@ class NewFilterSheetViewController: NSViewController, NSTableViewDelegate, NSTab
   }
 
   @IBAction func sheetAddBtnAction(_ sender: Any) {
-    filterWindow.window!.endSheet(filterWindow.newFilterSheet, returnCode: .OK)
-    guard let preset = currentPreset else { return }
+    guard let preset = currentPreset else {
+      filterWindow.window!.endSheet(filterWindow.newFilterSheet, returnCode: .OK)
+      return
+    }
     // create instance
     let instance = FilterPresetInstance(from: preset)
     for (name, control) in currentBindings {
@@ -544,7 +544,12 @@ class NewFilterSheetViewController: NSViewController, NSTableViewDelegate, NSTab
       }
     }
     // create filter
-    if filterWindow.addFilter(preset.transformer(instance)) {
+    guard let filter = preset.transformer(instance) else {
+      Utility.showAlert("filter.incorrect", sheetWindow: filterWindow.newFilterSheet)
+      return
+    }
+    filterWindow.window!.endSheet(filterWindow.newFilterSheet, returnCode: .OK)
+    if filterWindow.addFilter(filter) {
       PlayerCore.lastActive.sendOSD(.addFilter(preset.localizedName))
     }
   }

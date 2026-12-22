@@ -86,7 +86,7 @@ class OSDView: TranslucentView {
     secondaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: secondaryTextSize, weight: .regular)
 
     let (osdString, osdType) = message.titleAndType()
-    let renderedLabel = try! (try! Template(string: osdString)).render(osdData)
+    let renderedLabel = message.titleIsTemplate ? try! Template(string: osdString).render(osdData) : osdString
     if let attrString = message.attributedTitle(renderedLabel, fontSize: textSize, smallFontSize: smallTextSize) {
       label.attributedStringValue = attrString
     } else {
@@ -128,7 +128,7 @@ class OSDView: TranslucentView {
       fallthrough
     case .withText(let text):
       stackView.setVisibilityPriority(.mustHold, for: secondaryLabel)
-      secondaryLabel.stringValue = try! (try! Template(string: text)).render(osdData)
+      secondaryLabel.stringValue = message.detailIsTemplate ? try! Template(string: text).render(osdData) : text
     }
   }
 

@@ -61,7 +61,7 @@ entry for the log lines.
 ### Why does the app ignore my ICC profile?
 
 Because the layer already carries a colour space, and passing a display profile on top of it converts
-twice. With extended range content the profile is cleared on purpose (`setICCProfile` in `iina/VideoView.swift`);
+twice. With extended range content the profile is cleared on purpose (`clearICCProfileForHDR` in `iina/VideoView.swift`);
 in standard range the preference only switches off mpv's own profile handling, so an `icc-profile`
 you set in `mpv.conf` still applies (`setICCProfile`).
 

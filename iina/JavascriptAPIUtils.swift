@@ -207,27 +207,31 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
   }
 
   func ask(_ title: String) -> Bool {
-    let panel = NSAlert()
-    panel.messageText = title
-    panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
-    return panel.runModal() == .alertFirstButtonReturn
+    return whenPermitted(to: .showAlert) {
+      let panel = NSAlert()
+      panel.messageText = title
+      panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
+      panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+      return panel.runModal() == .alertFirstButtonReturn
+    } ?? false
   }
 
   func prompt(_ title: String) -> String? {
-    let panel = NSAlert()
-    panel.messageText = title
-    let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 60))
-    input.lineBreakMode = .byWordWrapping
-    input.usesSingleLineMode = false
-    panel.accessoryView = input
-    panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
-    panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
-    panel.window.initialFirstResponder = input
-    if panel.runModal() == .alertFirstButtonReturn {
-      return input.stringValue
+    return whenPermitted(to: .showAlert) {
+      let panel = NSAlert()
+      panel.messageText = title
+      let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 60))
+      input.lineBreakMode = .byWordWrapping
+      input.usesSingleLineMode = false
+      panel.accessoryView = input
+      panel.addButton(withTitle: NSLocalizedString("general.ok", comment: "OK"))
+      panel.addButton(withTitle: NSLocalizedString("general.cancel", comment: "Cancel"))
+      panel.window.initialFirstResponder = input
+      if panel.runModal() == .alertFirstButtonReturn {
+        return input.stringValue
+      }
+      return nil
     }
-    return nil
   }
 
   func chooseFile(_ title: String, _ options: [String: Any]) -> Any {
@@ -248,20 +252,13 @@ class JavascriptAPIUtils: JavascriptAPI, JavascriptAPIUtilsExportable {
         return true
       }
     }
-    // might be a file path
-    let (path, isLocal) = parsePath(url)
-    guard let path else {
-      log("utils.open: path cannot be found", level: .error)
-      return false
-    }
-    let fileURL = URL(fileURLWithPath: path)
-    // the plugin's own files may be opened without the permission
-    if isLocal || url.hasPrefix("@plugin/") {
-      NSWorkspace.shared.open(fileURL)
-      return true
-    }
+    // every other spelling, a file: URL included, reaches a local file or another app: it needs the permission
     return whenPermitted(to: .accessFileSystem) {
-      NSWorkspace.shared.open(fileURL)
+      guard let path = parsePath(url).path else {
+        log("utils.open: path cannot be found", level: .error)
+        return false
+      }
+      NSWorkspace.shared.open(URL(fileURLWithPath: path))
       return true
     } ?? false
   }

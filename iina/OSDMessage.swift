@@ -170,6 +170,21 @@ enum OSDMessage {
     }
   }
 
+  /// `True` if the title is one of the app's own Mustache templates. Every other title carries names that
+  /// come from files, tracks, filters or plugins, which must show as typed and never be compiled.
+  var titleIsTemplate: Bool {
+    if case .showTime = self { return true }
+    return false
+  }
+
+  /// `True` if the detail text is one of the app's own Mustache templates, for the same reason.
+  var detailIsTemplate: Bool {
+    switch self {
+    case .pause, .resume, .abLoop, .abLoopUpdate, .chapter: return true
+    default: return false
+    }
+  }
+
   func titleAndType() -> (String, OSDType) {
     switch self {
     case .fileStart(let filename):

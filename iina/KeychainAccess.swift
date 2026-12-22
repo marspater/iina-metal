@@ -33,35 +33,25 @@ class KeychainAccess {
   }
 
   static func write(username: String, password: String, forService serviceName: ServiceName, server: String? = nil, port: Int? = nil) throws {
-    let status: OSStatus
+    let isGeneric = server == nil && port == nil
+    let passwordData = password.data(using: String.Encoding.utf8)!
+    var item: [String: Any] = [kSecClass as String: isGeneric ? kSecClassGenericPassword : kSecClassInternetPassword,
+                               kSecAttrService as String: serviceName.rawValue,
+                               kSecAttrAccount as String: username]
+    if let server { item[kSecAttrServer as String] = server }
+    if !isGeneric {
+      // The keychain ignores the service of an internet password, so the label is what tells IINA's items from those of
+      // other apps. An item without a port is stored with port 0; a query without one matches every port.
+      item[kSecAttrLabel as String] = serviceName.rawValue
+      item[kSecAttrPort as String] = port ?? 0
+    }
 
-    if let _ = try? read(username: username, forService: serviceName, server: nil, port: nil) {
-
-      // if password exists, try to update the password
-      var query: [String: Any] = [kSecAttrService as String: serviceName.rawValue]
-      if let server { query[kSecAttrServer as String] = server }
-      if let port { query[kSecAttrPort as String] = port }
-      query[kSecClass as String] = server == nil && port == nil ? kSecClassGenericPassword : kSecClassInternetPassword
-
-      // create attributes for updating
-      let passwordData = password.data(using: String.Encoding.utf8)!
-      let attributes: [String: Any] = [kSecAttrAccount as String: username,
-                                       kSecValueData as String: passwordData]
-      // update
-      status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-
-    } else {
-
-      // try to write the password
-      var query: [String: Any] = [kSecAttrService as String: serviceName.rawValue,
-                                  kSecAttrLabel as String: serviceName.rawValue,
-                                  kSecAttrAccount as String: username,
-                                  kSecValueData as String: password]
-      if let server { query[kSecAttrServer as String] = server }
-      if let port { query[kSecAttrPort as String] = port }
-      query[kSecClass as String] = server == nil && port == nil ? kSecClassGenericPassword : kSecClassInternetPassword
-
-      status = SecItemAdd(query as CFDictionary, nil)
+    // if the item exists, update its password; otherwise add it
+    var status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: passwordData] as CFDictionary)
+    if status == errSecItemNotFound {
+      item[kSecAttrLabel as String] = serviceName.rawValue
+      item[kSecValueData as String] = passwordData
+      status = SecItemAdd(item as CFDictionary, nil)
     }
 
     // check result

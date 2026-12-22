@@ -24,6 +24,7 @@ const suites = [
   "window-lifecycle.test.js",
   "ui-state.test.js",
   "video-zoom.test.js",
+  "native-logic.test.js",
   "plugin-host.test.js",
   "screenshot-format.test.js",
   "hdr-targets.test.js",

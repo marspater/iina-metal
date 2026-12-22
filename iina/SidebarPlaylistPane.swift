@@ -46,7 +46,15 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   /// Counts playlist changes, so a sum computed before one is not shown after it.
   @Atomic private var playlistVersion = 0
 
-  var selectedRows: IndexSet?
+  /// The rows the context menu was opened for, with what they showed then.
+  private var menuItems: [(row: Int, item: MPVPlaylistItem)] = []
+
+  /// The rows of `menuItems` that still show the same file: the playlist can change while the menu is open.
+  private var selectedRows: IndexSet {
+    player.info.$playlist.withLock { playlist in
+      IndexSet(menuItems.filter { playlist[at: $0.row]?.filename == $0.item.filename }.map(\.row))
+    }
+  }
 
   init(player: PlayerCore) {
     self.player = player
@@ -273,8 +281,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       Utility.whenVolumesRespond(to: urls) {
         let playableFiles = self.player.getPlayableFiles(in: urls)
         if playableFiles.count != 0 {
-          self.player.addToPlaylist(paths: playableFiles.map { $0.path },
-                                    at: self.player.info.$playlist.withLock { $0.count })
+          self.player.addToPlaylist(paths: playableFiles.map { $0.path })
           self.updateTable()
           self.player.sendOSD(.addToPlaylist(playableFiles.count))
         }
@@ -332,19 +339,22 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   @objc func sortPathDesecnding() { sortPath(ascending: false) }
 
   private func sortName(ascending: Bool) {
-    var playlist = player.info.playlist
-    playlist.sort(by: {
+    sort {
       ascending ? $0.filenameForDisplay < $1.filenameForDisplay : $0.filenameForDisplay > $1.filenameForDisplay
-    })
-    player.playlistReorder(newPlaylist: playlist)
+    }
   }
 
   private func sortPath(ascending: Bool) {
-    var playlist = player.info.playlist
-    playlist.sort(by: {
+    sort {
       ascending ? $0.filename < $1.filename : $0.filename > $1.filename
-    })
-    player.playlistReorder(newPlaylist: playlist)
+    }
+  }
+
+  private func sort(by areInOrder: @escaping (MPVPlaylistItem, MPVPlaylistItem) -> Bool) {
+    player.afterPendingAppends { [self] in
+      player.getPlaylist()
+      player.playlistReorder(newPlaylist: player.info.playlist.sorted(by: areInOrder))
+    }
   }
 
 
@@ -524,16 +534,18 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
       }
     }
 
-    selectedRows = target
+    menuItems = player.info.$playlist.withLock { playlist in
+      target.compactMap { row in playlist[at: row].map { (row, $0) } }
+    }
     menu.removeAllItems()
-    let items = buildMenu(forRows: target).items
+    let items = buildMenu().items
     for item in items {
       menu.addItem(item)
     }
   }
 
   @IBAction func contextMenuPlayNext(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
+    let selectedRows = selectedRows
     let current = player.mpv.getInt(MPVProperty.playlistPos)
     var ob = 0  // index offset before current playing item
     var mc = 1  // moved item count, +1 because move to next item of current played one
@@ -552,29 +564,22 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
   }
 
   @IBAction func contextMenuPlayInNewWindow(_ sender: NSMenuItem) {
-    let files = {
-      self.player.info.$playlist.withLock { playlist in
-        self.selectedRows!.enumerated().map { (_, i) in
-          playlist[i].filename
-        }}
-    }()
-    Utility.whenVolumesRespond(to: files) {
-      PlayerCore.newPlayerCore.openURLs(files.map(Utility.fileURL), shouldAutoLoad: false)
+    let items = menuItems.map(\.item)
+    Utility.whenVolumesRespond(to: items.filter { !$0.isNetworkResource }.map(\.filename)) {
+      let urls = items.compactMap { $0.isNetworkResource ? URL(string: $0.filename) : Utility.fileURL($0.filename) }
+      PlayerCore.newPlayerCore.openURLs(urls, shouldAutoLoad: false)
     }
   }
 
   @IBAction func contextMenuRemove(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
     player.playlistRemove(selectedRows)
   }
 
   @IBAction func contextMenuDeleteFile(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
-    Logger.log("User chose to delete files from playlist at indexes: \(selectedRows.map{$0})", subsystem: player.subsystem)
+    Logger.log("User chose to delete files from playlist at indexes: \(menuItems.map(\.row))", subsystem: player.subsystem)
 
     var successes = IndexSet()
-    for index in selectedRows {
-      let playlistItem = player.info.$playlist.withLock { $0[index] }
+    for (index, playlistItem) in menuItems {
       guard !playlistItem.isNetworkResource else { continue }
       let url = URL(fileURLWithPath: playlistItem.filename)
       do {
@@ -585,9 +590,8 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
         Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
       }
     }
-    if !successes.isEmpty {
-      player.playlistRemove(successes)
-    }
+    // An alert above can have been open for a while.
+    player.playlistRemove(successes.intersection(selectedRows))
   }
 
   @IBAction func contextMenuDeleteFileAfterPlayback(_ sender: NSMenuItem) {
@@ -595,45 +599,32 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
   }
 
   @IBAction func contextMenuShowInFinder(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
-    var urls: [URL] = []
-    player.info.$playlist.withLock { playlist in
-      for index in selectedRows {
-        if !playlist[index].isNetworkResource {
-          urls.append(Utility.fileURL(playlist[index].filename))
-        }
-      }
-    }
+    let urls = menuItems.map(\.item).filter { !$0.isNetworkResource }.map { Utility.fileURL($0.filename) }
     tableView.deselectAll(nil)
     Utility.revealInFinder(urls)
   }
 
   @IBAction func contextMenuAddSubtitle(_ sender: NSMenuItem) {
-    guard let selectedRows, let index = selectedRows.first else { return }
-    let filename = player.info.$playlist.withLock { $0[index].filename }
+    guard let filename = menuItems.first?.item.filename else { return }
     let fileURL = URL(fileURLWithPath: filename).deletingLastPathComponent()
     Utility.quickMultipleOpenPanel(title: NSLocalizedString("alert.choose_media_file.title", comment: "Choose Media File"), dir: fileURL, canChooseDir: true) { subURLs in
       for subURL in subURLs {
         guard Utility.supportedFileExt[.sub]!.contains(subURL.pathExtension.lowercased()) else { continue }
         self.player.info.$matchedSubs.withLock { $0[filename, default: []].append(subURL) }
       }
-      self.tableView.reloadData(forRowIndexes: selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
+      self.tableView.reloadData(forRowIndexes: self.selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
     }
   }
 
   @IBAction func contextMenuWrongSubtitle(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
-    for index in selectedRows {
-      let filename = player.info.$playlist.withLock { $0[index].filename }
-      player.info.$matchedSubs.withLock { $0[filename]?.removeAll() }
-      tableView.reloadData(forRowIndexes: selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
+    for (_, item) in menuItems {
+      player.info.$matchedSubs.withLock { $0[item.filename]?.removeAll() }
     }
+    tableView.reloadData(forRowIndexes: selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
   }
 
   @IBAction func contextOpenInBrowser(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
-    selectedRows.forEach { i in
-      let info = player.info.playlist[i]
+    menuItems.forEach { _, info in
       if info.isNetworkResource, let url = URL(string: info.filename) {
         NSWorkspace.shared.open(url)
       }
@@ -641,27 +632,20 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
   }
 
   @IBAction func contextCopyURL(_ sender: NSMenuItem) {
-    guard let selectedRows else { return }
-    let urls = selectedRows.compactMap { i -> String? in
-      let info = player.info.playlist[i]
-      return info.isNetworkResource ? info.filename : nil
-    }
+    let urls = menuItems.map(\.item).filter(\.isNetworkResource).map(\.filename)
     NSPasteboard.general.clearContents()
     NSPasteboard.general.writeObjects([urls.joined(separator: "\n") as NSString])
   }
 
-  private func buildMenu(forRows rows: IndexSet) -> NSMenu {
+  private func buildMenu() -> NSMenu {
     let result = NSMenu()
+    let rows = menuItems.map(\.item)
     let isSingleItem = rows.count == 1
 
     if !rows.isEmpty {
-      let matchedSubCount = rows.map { index in
-        player.info.$playlist.withLock {
-          player.info.getMatchedSubs($0[index].filename)?.count ?? 0
-        }
-      }.reduce(0, +)
+      let matchedSubCount = rows.map { player.info.getMatchedSubs($0.filename)?.count ?? 0 }.reduce(0, +)
       let title: String = isSingleItem ?
-        player.info.$playlist.withLock { $0[rows.first!] }.filenameForDisplay:
+        rows[0].filenameForDisplay :
         String(format: NSLocalizedString("pl_menu.title_multi", comment: "%d Items"), rows.count)
 
       result.addItem(withTitle: title)
@@ -684,9 +668,7 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
 
       result.addItem(NSMenuItem.separator())
       // network resources related operations
-      let networkCount = player.info.$playlist.withLock { playlist in
-        rows.filter { playlist[$0].isNetworkResource }
-      }.count
+      let networkCount = rows.filter(\.isNetworkResource).count
       if networkCount != 0 {
         result.addItem(.sectionHeader(title: NSLocalizedString("pl_menu.network_resources", comment: "Network Resources")))
         result.addItem(withTitle: NSLocalizedString("pl_menu.browser", comment: "Open in Browser"), action: #selector(self.contextOpenInBrowser(_:)))
@@ -707,11 +689,11 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
 
     // menu items from plugins
     var hasPluginMenuItems = false
-    let filenames = Array(rows)
+    let rowNumbers = menuItems.map(\.row)
     let pluginMenuItems = player.plugins.map {
       plugin -> (JavascriptPluginInstance, [JavascriptPluginMenuItem]) in
       if let builder = (plugin.apis["playlist"] as! JavascriptAPIPlaylist).menuItemBuilder?.value,
-        let value = builder.call(withArguments: [filenames]),
+        let value = builder.call(withArguments: [rowNumbers]),
         value.isObject,
         let items = value.toObject() as? [JavascriptPluginMenuItem] {
         hasPluginMenuItems = true

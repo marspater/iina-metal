@@ -18,7 +18,7 @@
 //
 //   node test/hdr-targets.test.js
 
-const { check, skip, finish } = require("./harness");
+const { check, ok, skip, finish } = require("./harness");
 const sources = require("./sources");
 
 // HDR_SOURCE_REF wins so this suite can follow one branch while the rest of the tree stays local.
@@ -347,5 +347,12 @@ check(
   true,
   "AppKit does not set the scale of a hosted layer; the mini player and PiP have windows of their own"
 );
+
+ok("an HDR target takes the user's ICC profile away, and a standard range one brings it back",
+  /edrEnabled == true \{\s*clearICCProfileForHDR\(\)\s*\} else \{\s*setICCProfile\(\)/.test(video) && /iccProfileTakenAway = true/.test(src.functionBody(video, "private func clearICCProfileForHDR()") || "") &&
+  /if iccProfileTakenAway \{ player\.mpv\.setStringAsync\(MPVOption\.GPURendererOptions\.iccProfile, player\.mpv\.userICCProfile\)/.test(src.functionBody(video, "private func setICCProfile()") || "") &&
+  /mpv_initialize\(mpv\)\)[^]*?userICCProfile = getString/.test(src.read("iina/MPVController.swift") || ""));
+ok("a photo gets the wide target, since its embedded profile is not in the reported primaries",
+  /getFlag\("current-tracks\/video\/image"\) \{ return true \}/.test(src.functionBody(video, "private func wantsWideGamutTarget()") || ""));
 
 finish("HDR TARGET CHECKS");

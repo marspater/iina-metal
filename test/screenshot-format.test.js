@@ -61,7 +61,7 @@ function acceptedFromSource(source) {
 }
 
 // The pinned list, so the check still runs on a machine with no mpv source. It is the command table
-// at the commit the plan pins (mpv 35efcf5), not a guess: `node test/run.js` says which of the two
+// at the commit the dependency build pins (mpv af4a2cd), not a guess: `node test/run.js` says which of the two
 // the answer came from.
 const PINNED_FORMATS = ["bgr0", "bgra", "rgba", "rgba64"];
 

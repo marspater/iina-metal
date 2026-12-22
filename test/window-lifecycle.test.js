@@ -18,7 +18,12 @@ if (!win || !core || !info) {
   finish("WINDOW LIFECYCLE CHECKS");
 }
 
-const body = (text, sig) => src.functionBody(text, sig) || "";
+const body = (text, sig) => {
+  const found = src.functionBody(text, sig);
+  // A renamed function must not make the checks that look for something missing pass.
+  if (!found) ok("the sources still have " + sig, false);
+  return found || "";
+};
 const enterPIP = body(win, "func enterPIP(");
 const willClose = body(win, "func windowWillClose(");
 const mini = body(core, "func switchToMiniPlayer(");
@@ -152,5 +157,27 @@ ok("subtitle providers are registered on the main thread",
   /guard Thread\.isMainThread else[^]*?registerFromPlugin/.test(body(src.read("iina/JavascriptPlugin.swift") || "", "func registerSubProviders()")));
 ok("an update is dropped when the plugin was uninstalled during its download",
   /guard JavascriptPlugin\.plugins\.contains\(where: \{ \$0 === plugin \}\) else \{\s*newPlugin\.remove\(\)[^]*?plugin\.remove\(\)/.test(src.read("iina/PluginManager.swift") || ""));
+
+ok("closing the window in legacy full screen leaves a normal window for the next file",
+  /fullscreen\(legacy: true, priorWindowedFrame: oldFrame\) = fsState \{[^]*?legacyAnimateToWindowed\([^]*?player\.stop\(\)/.test(willClose));
+const app = src.read("iina/AppDelegate.swift") || "";
+ok("nothing is opened once the app quits",
+  ["func application(_ sender: NSApplication, openFile", "func handleOpenFile()", "func handleURLEvent("]
+    .every((sig) => /^[^\n]*\n(\s*\/\/[^\n]*\n)?\s*guard !isTerminating else/.test(body(app, sig))) &&
+  /if !isTerminating, let url/.test(body(app, "func droppedText(")));
+ok("a bare -- on the command line does not end the app", /guard let first = splitted\.first else/.test(app) && !/splitted\[0\]/.test(app));
+ok("a sender learns that its message is gone, however that happens",
+  (body(core, "func sendOSD(").match(/return notShown\(\)/g) || []).length === 3 &&
+  /else \{\s*onDismiss\?\(\)\s*return/.test(body(win, "func displayOSD(")) && /replacedOnDismiss\?\(\)/.test(body(win, "func displayOSD(")) &&
+  /osdOnDismiss = nil\s*onDismiss\?\(\)/.test(body(win, "func hideOSD()")) && /if isShowingPersistentOSD \{ hideOSD\(\) \}\s*player\.stop\(\)/.test(willClose));
+ok("edits by position wait for the files still being added, and end with them",
+  /playlistInsert\(path, index: index \+ offset\)[^]*if index >= 0, info\.state != \.loading, !isClearPending \{ add\(\) \} else \{ afterPendingAppends\(add\) \}/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
+  /guard appendsInFlight == 0, pendingAppends\.isEmpty else \{ return \}[^]*edits\.forEach/.test(body(core, "func playlistAppendFinished()")) &&
+  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*isClearPending = true\s*afterPendingAppends \{[^]*isClearPending = false[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
+  /guard !silent[^]*?return\s*\}[^]*afterPendingAppends/.test(body(core, "func appendToPlaylist(")) &&
+  [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]\s*isClearPending = false/.test(text)));
+ok("the media keys go to a player that still plays when the last active one is closed",
+  /case \.idle:[^]*?updateInfo\(withTitle: PlayerCore\.replaceLastActive\(player\)\)/.test(info) &&
+  /isVisible != true/.test(body(core, "static func replaceLastActive(")));
 
 finish("WINDOW LIFECYCLE CHECKS");

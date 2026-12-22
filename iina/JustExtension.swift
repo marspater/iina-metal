@@ -68,13 +68,19 @@ private final class HTTPSessionDelegate: NSObject, URLSessionDataDelegate, @unch
   }
 }
 
+/// Wraps a completion handler so that it runs on main. `Just` calls it on the session's own queue, where nothing may
+/// show an alert or touch what main owns.
+func onMain(_ handler: @escaping (HTTPResult) -> Void) -> (HTTPResult) -> Void {
+  { result in DispatchQueue.main.async { handler(result) } }
+}
+
 extension Just.HTTPResult {
 
   var fileName: String? {
     get {
       guard let field = self.headers["Content-Disposition"] else { return nil }
-      let unicodeArray: [UInt8] = field.unicodeScalars.map { UInt8($0.value) }
-      let unicodeStr = String(bytes: unicodeArray, encoding: String.Encoding.utf8)!
+      // UTF-8 bytes arrive as one Latin-1 character each; anything else is taken as it is.
+      let unicodeStr = field.data(using: .isoLatin1).flatMap { String(data: $0, encoding: .utf8) } ?? field
       return Regex.httpFileName.captures(in: unicodeStr)[at: 1]
     }
   }

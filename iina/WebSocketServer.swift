@@ -19,7 +19,7 @@ protocol WebSocketServerDelegate: AnyObject {
 
 
 /// The listener and the connections call back on `serverQueue`. Those callbacks only forward to main, which owns the
-/// connection table and calls the delegate.
+/// connection table and calls the delegate. Only this Mac can connect: messages are neither encrypted nor authenticated.
 class WebSocketServer {
   let label: String
   weak var delegate: WebSocketServerDelegate?
@@ -37,7 +37,6 @@ class WebSocketServer {
     // TODO: Support TLS
     let parameters = NWParameters(tls: nil)
     parameters.allowLocalEndpointReuse = true
-    parameters.includePeerToPeer = true
 
     let wsOptions = NWProtocolWebSocket.Options()
     wsOptions.autoReplyPing = true
@@ -45,7 +44,8 @@ class WebSocketServer {
 
     do {
       if let port = NWEndpoint.Port(rawValue: port) {
-        listener = try NWListener(using: parameters, on: port)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+        listener = try NWListener(using: parameters)
       } else {
         Logger.log("Cannot start WebSocket server on port \(port)", level: .error, subsystem: subsystem)
         return nil

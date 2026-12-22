@@ -3,12 +3,13 @@
 Two plugins ship inside this fork. Both are mine, both live in `bundled-plugins/` as source, and both
 end up as archives in `deps/plugins/` that the app installs on first launch. Upstream IINA's three
 default plugins (Online Media, OpenSubtitles, User Scripts) are bundled too when their archives are
-in `deps/plugins/` (`other/download_libs.sh` is what fetches them); their source is not in this repo.
+in `deps/plugins/`; download them from the releases of `iina/plugin-online-media`, `iina/plugin-opensub` and
+`iina/plugin-userscript`. Their source is not in this repo.
 
 | Plugin | Identifier | Version | Entry |
 |---|---|---|---|
-| Upscaler | `io.github.marspater.upscaler` | 3.0.10 | `main.js` |
-| VR360 | `io.github.marspater.vr360` | 1.0.4 | `src/index.js` |
+| Upscaler | `io.github.marspater.upscaler` | 3.0.11 | `main.js` |
+| VR360 | `io.github.marspater.vr360` | 1.0.5 | `src/index.js` |
 
 ## File access
 
@@ -16,6 +17,17 @@ A plugin reads its own `@tmp/` and `@data/` folders freely and needs the `file-s
 any other path. `@plugin/` (its own files) and `@sub`, `@audio/` and `@video/` (the files behind the
 playing file's tracks) can be read without it, but writing to them needs `file-system`: a track is one
 of the user's own media files (`parsePath` in `iina/JavascriptAPI.swift`).
+
+`utils.open` opens `http` and `https` URLs freely. Anything else, `@plugin/` files and `file:` spellings
+included, needs `file-system`, as `utils.exec` does, because opening a file can launch it. Only absolute
+paths and the `@` prefixes are accepted. Upscaler and VR360 do not call it on a local file.
+
+`utils.ask` and `utils.prompt` need `show-alert`. Without it they throw, and no alert is shown.
+
+`ws.createServer` needs `network-request`, and the server listens on 127.0.0.1 only: a page or program on this Mac can
+connect, another device cannot. Upstream asks for no permission and listens on every interface.
+
+OSD text a plugin shows (`core.osd`) is literal: `{{` is never a template, so `{{position}}` shows as typed.
 
 ## How they get into the app
 

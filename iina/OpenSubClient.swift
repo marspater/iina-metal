@@ -387,11 +387,6 @@ class OpenSubClient {
 
   // MARK: - Supporting Methods
 
-  /// Wraps a completion handler so that it runs on main, which owns the session and the rate limiter.
-  private func onMain(_ handler: @escaping (HTTPResult) -> Void) -> (HTTPResult) -> Void {
-    { result in DispatchQueue.main.async { handler(result) } }
-  }
-
   /// Abandons the current the user session.
   ///
   /// The [JSON Web Token](https://en.wikipedia.org/wiki/JSON_Web_Token) is discarded. The host to use for API

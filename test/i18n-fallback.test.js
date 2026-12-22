@@ -35,6 +35,8 @@ const REAL_KEYS = [
   "sidebar.load_external_subtitle",
 ];
 const ABSENT_KEY = "no.such.key.xyz";
+// Translated in every table: it comes back in Polish, or the run was not a Polish one.
+const TRANSLATED_KEY = "general.cancel";
 
 // The members under test, from the scoped lookup to the development-language fallback it shares.
 const FIRST = "  func localized(_ key: String";
@@ -160,7 +162,7 @@ fs.writeFileSync(
 `
 );
 
-const keys = REAL_KEYS.concat([ABSENT_KEY]);
+const keys = REAL_KEYS.concat([ABSENT_KEY, TRANSLATED_KEY]);
 fs.writeFileSync(
   path.join(work, "check.swift"),
   `import Foundation
@@ -208,7 +210,8 @@ for (const line of (run.stdout || "").split("\n")) {
   if (kind === "STATIC") statical.set(key, value);
 }
 
-check("the checks ran as the Polish localization", rawState.get(ABSENT_KEY), "MISSING");
+check("a key present nowhere is missing from the table", rawState.get(ABSENT_KEY), "MISSING");
+check("the checks ran as the Polish localization", [scoped.get(TRANSLATED_KEY), pl[TRANSLATED_KEY] !== en[TRANSLATED_KEY]], [pl[TRANSLATED_KEY], true]);
 
 for (const key of missingInPolish) {
   check(`UIHelper().localized resolves a key missing from the Polish table: ${key}`, scoped.get(key), englishText[key]);

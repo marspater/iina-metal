@@ -30,7 +30,7 @@ class Shooter {
 
     override func download() -> Promise<[URL]> {
       return Promise { resolver in
-        Just.get(files[0].path, asyncCompletionHandler: { response in
+        Just.get(files[0].path, asyncCompletionHandler: onMain { response in
           guard response.ok, let data = response.content else {
             resolver.reject(OnlineSubtitle.CommonError.networkError(response.error))
             return
@@ -118,7 +118,7 @@ class Shooter {
 
     private func request(_ info: FileInfo) -> Promise<[Subtitle]> {
       return Promise { resolver in
-        Just.post(apiPath, params: info.dictionary, timeout: 10, asyncCompletionHandler: { response in
+        Just.post(apiPath, params: info.dictionary, timeout: 10, asyncCompletionHandler: onMain { response in
           guard response.ok else {
             resolver.reject(OnlineSubtitle.CommonError.networkError(response.error))
             return
@@ -132,10 +132,13 @@ class Shooter {
           var index = 1
 
           json.forEach { sub in
-            let filesDic = sub["Files"] as! ResponseFilesData
-            let files = filesDic.map { o -> Subtitle.SubFile in
-              return Subtitle.SubFile(ext: o["Ext"]!, path: o["Link"]!)
+            let filesDic = sub["Files"] as? ResponseFilesData ?? []
+            let files = filesDic.compactMap { o -> Subtitle.SubFile? in
+              guard let ext = o["Ext"], let path = o["Link"] else { return nil }
+              return Subtitle.SubFile(ext: ext, path: path)
             }
+            // download() takes the first file
+            guard !files.isEmpty else { return }
             let desc = sub["Desc"] as? String ?? ""
             let delay = sub["Delay"] as? Int ?? 0
 

@@ -35,6 +35,16 @@ class PlayerCore: NSObject {
     }
   }
 
+  /// Now Playing and the media keys follow `lastActive`, but the window of a player that goes on playing while it is
+  /// minimized or hidden does not become main when another player is closed.
+  /// - Returns: Whether another player took the place of `player`.
+  static func replaceLastActive(_ player: PlayerCore) -> Bool {
+    guard player == lastActive, player.mainWindow.loaded, player.currentController.window?.isVisible != true,
+          let other = playerCores.first(where: { $0.info.state.active }) else { return false }
+    lastActive = other
+    return true
+  }
+
   /// - Important: Code referencing this property **must** be run on the main thread because it references
   ///              [NSApplication.mainWindow`](https://developer.apple.com/documentation/appkit/nsapplication/1428723-mainwindow)
   static var active: PlayerCore {
@@ -611,6 +621,8 @@ class PlayerCore: NSObject {
 
     // Send load file command
     info.justOpenedFile = true
+    editsAfterAppends = []
+    isClearPending = false
     info.state = .loading
     mpv.asyncCommand(.loadfile, args: [path], replyUserdata: 0, level: .verbose)
     pendingAppends = rest[...]
@@ -620,6 +632,15 @@ class PlayerCore: NSObject {
   /// The files to follow the opened one that mpv does not have yet, and how many it has not replied to.
   private var pendingAppends: ArraySlice<URL> = []
   private var appendsInFlight = 0
+  private var editsAfterAppends: [() -> Void] = []
+  private var isClearPending = false
+
+  /// Runs an edit that goes by the position of entries at once, or when mpv has all the files that were opened: a
+  /// synchronous command can overtake the ones still adding them.
+  func afterPendingAppends(_ edit: @escaping () -> Void) {
+    guard appendsInFlight > 0 || !pendingAppends.isEmpty else { return edit() }
+    editsAfterAppends.append(edit)
+  }
 
   /// mpv refuses asynchronous commands once 1000 replies are due, so a large folder goes in parts.
   private func sendPendingAppends() {
@@ -636,6 +657,10 @@ class PlayerCore: NSObject {
   func playlistAppendFinished() {
     appendsInFlight -= 1
     sendPendingAppends()
+    guard appendsInFlight == 0, pendingAppends.isEmpty else { return }
+    let edits = editsAfterAppends
+    editsAfterAppends = []
+    edits.forEach { $0() }
   }
 
   static func loadKeyBindings() {
@@ -1014,6 +1039,8 @@ class PlayerCore: NSObject {
     guard info.state != .shutDown else { return }
     openRequest += 1  // a file still waiting for its volume was meant for what is being closed
     pendingAppends = []
+    editsAfterAppends = []
+    isClearPending = false
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.
@@ -1568,10 +1595,17 @@ class PlayerCore: NSObject {
     mpv.setDouble(option, delay)
   }
 
+  /// - Parameter silent: For the background task that looks for more files, which has nothing to do with the edits on main.
   func appendToPlaylist(_ path: String, silent: Bool = false) {
-    mpv.playlistAppend(path)
-    info.isShuffled = false
-    if !silent {
+    guard !silent else {
+      mpv.playlistAppend(path)
+      info.isShuffled = false
+      return
+    }
+    // Behind a clear that is still waiting, or that would take this entry away too.
+    afterPendingAppends { [self] in
+      mpv.playlistAppend(path)
+      info.isShuffled = false
       postNotification(.iinaPlaylistChanged)
     }
   }
@@ -1605,18 +1639,20 @@ class PlayerCore: NSObject {
   }
 
   func addToPlaylist(paths: [String], at index: Int = -1) {
-    getPlaylist()
-    info.isShuffled = false
-    for path in paths {
-      mpv.playlistAppend(path)
-    }
-    let previousCount = info.$playlist.withLock { $0.count }
-    if index <= previousCount && index >= 0 {
-      for i in 0..<paths.count {
-        playlistMove(previousCount + i, to: index + i)
+    let add = { [self] in
+      for (offset, path) in paths.enumerated() {
+        if index >= 0 {
+          mpv.playlistInsert(path, index: index + offset)
+        } else {
+          mpv.playlistAppend(path)
+        }
       }
+      info.isShuffled = false
+      postNotification(.iinaPlaylistChanged)
     }
-    postNotification(.iinaPlaylistChanged)
+    // Files still being added go to the end, so a position holds without waiting for them, and so do the positions the
+    // caller uses next. Only a playlist about to be replaced or cleared would take the new entries with it.
+    if index >= 0, info.state != .loading, !isClearPending { add() } else { afterPendingAppends(add) }
   }
 
   func playlistRemove(_ index: Int) {
@@ -1637,9 +1673,16 @@ class PlayerCore: NSObject {
   }
 
   func clearPlaylist() {
-    mpv.command(.playlistClear)
-    info.isShuffled = false
-    postNotification(.iinaPlaylistChanged)
+    // What was asked for before must not come back after it.
+    pendingAppends = []
+    editsAfterAppends = []
+    isClearPending = true
+    afterPendingAppends { [self] in
+      isClearPending = false
+      mpv.command(.playlistClear)
+      info.isShuffled = false
+      postNotification(.iinaPlaylistChanged)
+    }
   }
 
   /// Play the entry at the given position in the playlist.
@@ -2978,22 +3021,25 @@ class PlayerCore: NSObject {
     }
   }
 
-  func sendOSD(_ osd: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil, external: Bool = false) {
+  /// - Parameter onDismiss: Runs once on the main thread, when the message is gone or if it is not shown at all.
+  func sendOSD(_ osd: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil, external: Bool = false, onDismiss: (() -> Void)? = nil) {
+    let notShown = { if let onDismiss { DispatchQueue.main.async(execute: onDismiss) } }
     // querying `mainWindow.isWindowLoaded` will initialize mainWindow unexpectedly
     guard !isInMiniPlayer, mainWindow.loaded, info.state.active,
-          Preference.bool(for: .enableOSD) || osd.alwaysEnabled, !osd.isDisabled else { return }
+          Preference.bool(for: .enableOSD) || osd.alwaysEnabled, !osd.isDisabled else { return notShown() }
     if info.disableOSDForFileLoading && !external {
       guard case .fileStart = osd else {
-        return
+        return notShown()
       }
     }
     DispatchQueue.main.async {
-      guard self.info.state.active else { return }
+      guard self.info.state.active else { return notShown() }
       self.mainWindow.displayOSD(osd,
                                  autoHide: autoHide,
                                  forcedTimeout: forcedTimeout,
                                  accessoryView: accessoryView,
-                                 context: context)
+                                 context: context,
+                                 onDismiss: onDismiss)
     }
   }
 

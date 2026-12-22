@@ -9,7 +9,12 @@ const { ok, finish } = require("./harness");
 const sources = require("./sources");
 
 const src = sources.at(process.env.IINA_SOURCE_REF);
-const read = (p) => src.read(p) || "";
+const read = (p) => {
+  const text = src.read(p);
+  // A moved file must not make the checks that look for something missing pass.
+  if (!text) ok("the sources still have " + p, false);
+  return text || "";
+};
 
 const sidebar = read("iina/SidebarController.swift");
 ok("G1 a hidden sidebar panel forgets its content view", /panel\.view\.subviews\.removeAll\(\)\s*(\/\/[^\n]*\n\s*)?panel\.view\.content = nil/.test(sidebar));
@@ -19,7 +24,7 @@ const update = sources.functionBody(plugin, "func updatePluginTabs()") || "";
 ok("G2 updatePluginTabs re-resolves the selected tab", /switchToTab\(allTabs\.first \{ \$0\.name == currentTab\.name \} \?\? \.pluginPlaceholder\)/.test(update));
 
 const settings = read("iina/SettingsWindow.swift");
-ok("G3 section highlight casts to the NSButton the stack holds", !/as\? NSTextField/.test(settings.slice(settings.indexOf("sectionNameStackView.arrangedSubviews.forEach"), settings.indexOf("sectionNameStackView.arrangedSubviews.forEach") + 900)));
+ok("G3 section highlight casts to the NSButton the stack holds", settings.includes("sectionNameStackView.arrangedSubviews.forEach") && !/as\? NSTextField/.test(settings.slice(settings.indexOf("sectionNameStackView.arrangedSubviews.forEach"), settings.indexOf("sectionNameStackView.arrangedSubviews.forEach") + 900)));
 
 const glass = read("iina/TranslucentView.swift");
 ok("G4 interactivity is a flag, not unconditional", /effectIsInteractive = isInteractive/.test(glass));
@@ -69,7 +74,7 @@ ok("S7 a reused playlist row ignores lookups for its earlier file", (playlist.ma
 ok("S7 a total from before a playlist change is dropped", /guard version == self\.playlistVersion else \{ return \}/.test(playlist));
 
 const history = read("iina/HistoryController.swift");
-ok("S8 history is written from a copy, and only on its queue", /let snapshot = history/.test(history) && (history.match(/^ +save\(\)$/gm) || []).length === 1 && (history.match(/saveInBackground(\(\)| \{)/g) || []).length === 3);
+ok("S8 history is changed and written on its queue, from a copy", /let snapshot = history/.test(history) && (history.match(/^ +save\(\)$/gm) || []).length === 1 && (history.match(/saveInBackground(\(qos: \.userInitiated\))? \{/g) || []).length === 3);
 
 ok("S9 a volume control shown again stays", /\}\) \{[^}]*guard !self\.isShowingVolumeControl else \{ return \}/.test(read("iina/MiniPlayerWindowController.swift")));
 ok("S10 the plugin list keeps no plugin in a static", !/currentPlugin: JavascriptPlugin\?/.test(read("iina/SettingsPagePlugin.swift")));
@@ -122,5 +127,15 @@ const network = sources.functionBody(read("iina/SettingsPageNetwork.swift"), "ov
 ok("D14 enabling the yt-dlp section leaves the switch in charge of its detail rows", /setControlsEnabled\(in: view, enabled: enabled[^]*switchChanged\(nil\)/.test(network));
 ok("D15 closing a player drops a file still waiting for its volume", /func stop\(\) \{\s*guard info\.state != \.shutDown else \{ return \}\s*openRequest \+= 1/.test(read("iina/PlayerCore.swift")));
 ok("D16 the subtitle delay slider moves without a mouse event", !/NSApp\.currentEvent!/.test(read("iina/SidebarSubtitlesPane.swift")));
+
+// Rows and names that no longer, or never did, stand for anything.
+ok("E1 an unknown sidebar tab name is ignored", /guard let owner = views\.first[^]*?return\s*\}/.test(sources.functionBody(sidebar, "func show(sidebar") || "") && !/\}!/.test(sources.functionBody(sidebar, "func show(sidebar") || "!}!"));
+ok("E2 a stale track row selects nothing", /\[at: tableView\.selectedRow - 1\]\?\.id/.test(read("iina/SidebarTrackSelector.swift")));
+ok("E3 a stale playlist selection has no length", /playlist\[at: \$0\]/.test(sources.functionBody(read("iina/PlaybackInfo.swift"), "func calculateTotalDuration(_ indexes") || ""));
+const menuActions = playlist.slice(playlist.indexOf("func menuNeedsUpdate("));
+ok("E4 the playlist menu acts on the files it was opened for", playlist.includes("func menuNeedsUpdate(") && !/playlist\[(i|index|\$0)\]/.test(menuActions) &&
+  /rowNumbers = menuItems\.map\(\\\.row\)/.test(menuActions) && /filename == \$0\.item\.filename/.test(playlist) && /isNetworkResource \? URL\(string: \$0\.filename\)/.test(menuActions));
+ok("E5 a filter that cannot be read is reported", !/MPVFilter\(rawString:[^\n]*\)!/.test(read("iina/FilterPresets.swift")) && /guard let filter = preset\.transformer\(instance\) else \{\s*Utility\.showAlert/.test(read("iina/FilterWindowController.swift")));
+ok("E6 the filter table never reads past what is known to be saved", !/filterIsSaved\[row\]/.test(read("iina/FilterWindowController.swift")));
 
 finish("ui-state checks");

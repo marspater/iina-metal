@@ -157,11 +157,11 @@ class ViewLayer: CAMetalLayer {
     if wantsExtendedDynamicRangeContent != wantsExtendedDynamicRange {
       wantsExtendedDynamicRangeContent = wantsExtendedDynamicRange
     }
-    logLayerState()
+    layerStateChanged()
   }
 
-  /// Log the layer state in one line so the colour path can be checked from a log.
-  private func logLayerState() {
+  /// Log a new layer state in one line, so the colour path can be checked from a log, and show it at once.
+  private func layerStateChanged() {
     let colorSpaceName = colorspace.flatMap { $0.name.map { $0 as String } } ?? "none"
     let edrMetadata = self.edrMetadata == nil ? "none" : "set"
     let state = "pixel-format=\(pixelFormat.rawValue) color-space=\(colorSpaceName)" +
@@ -172,5 +172,7 @@ class ViewLayer: CAMetalLayer {
     }
     guard changed else { return }
     Logger.log("layer-state: \(state)", subsystem: subsystem)
+    // The render thread has no run loop to commit the change. mpv's own Metal layer does the same.
+    if !Thread.isMainThread { CATransaction.flush() }
   }
 }

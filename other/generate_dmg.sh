@@ -8,6 +8,9 @@
 #  Copyright © 2026 lhc. All rights reserved.
 #
 
+# UPSTREAM ONLY: it looks for a universal "IINA.app" in a clone named "iina", and this
+# fork builds an arm64 "IINA Metal.app". docs/RELEASE.md is how the fork is released.
+
 # Running this script generates an IINA DMG file in Xcode's build directory.
 # Before running this script you must in Xcode edit the iina scheme and set the
 # build configuration to the desired type of IINA release (Beta, Debug, Nightly or

@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import PromiseKit
 
 fileprivate let ui = UIHelper(scope: "osd.sub_choose")
 fileprivate let subCellIdentifier = NSUserInterfaceItemIdentifier("SubCell")
@@ -21,6 +22,36 @@ class SubChooseViewController: NSViewController {
   var userCanceledAction: (() -> Void)?
 
   var context: Any?
+
+  private weak var player: PlayerCore?
+
+  /// Lets the user choose among the subtitles found, in the player that searched. The promise is rejected as canceled
+  /// when the chooser could not be shown or went away unanswered.
+  /// - Parameter context: Kept alive until the chooser is gone.
+  func choose<S: OnlineSubtitle>(from subs: [S], in player: PlayerCore, context: Any) -> Promise<[S]> {
+    return Promise { resolver in
+      // return when found 0 or 1 sub
+      if subs.count <= 1 {
+        resolver.fulfill(subs)
+        return
+      }
+      self.player = player
+      self.context = context
+      subtitles = subs
+      userDoneAction = { subs in
+        resolver.fulfill(subs.compactMap { $0 as? S })
+      }
+      userCanceledAction = {
+        resolver.reject(OnlineSubtitle.CommonError.canceled)
+      }
+      player.sendOSD(.foundSub(subs.count), autoHide: false, accessoryView: view, onDismiss: { [self] in
+        // ignored if a button has settled the promise already
+        resolver.reject(OnlineSubtitle.CommonError.canceled)
+        self.context = nil
+      })
+      tableView.reloadData()
+    }
+  }
 
   override func loadView() {
     let view = NSView()
@@ -91,14 +122,14 @@ class SubChooseViewController: NSViewController {
   @objc func downloadBtnAction(_ sender: Any) {
     guard let userDoneAction else { return }
     userDoneAction(tableView.selectedRowIndexes.map { subtitles[$0] })
-    PlayerCore.active.hideOSD()
+    player?.hideOSD()
     context = nil
   }
 
   @objc func cancelBtnAction(_ sender: Any) {
     guard let userCanceledAction else { return }
     userCanceledAction()
-    PlayerCore.active.hideOSD()
+    player?.hideOSD()
     context = nil
   }
 }

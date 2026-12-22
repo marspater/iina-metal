@@ -72,9 +72,9 @@ class HistoryController: NSObject {
   }
 
   /// Runs `change`, then saves. All saves take this queue, or an older copy could be written last.
-  private func saveInBackground(after change: @escaping () -> Void = {}) {
+  private func saveInBackground(qos: DispatchQoS = .unspecified, after change: @escaping () -> Void) {
     $tasksOutstanding.withLock { $0 += 1 }
-    queue.async { [self] in
+    queue.async(qos: qos) { [self] in
       change()
       save()
       $tasksOutstanding.withLock { tasksOutstanding in
@@ -129,22 +129,25 @@ class HistoryController: NSObject {
     }
   }
 
+  /// - Note: Like `add`, on the queue: an entry still waiting there to be added would otherwise come back.
   func remove(_ entries: [PlaybackHistory]) {
-    $history.withLock { history in
-      log("Removing \(entries.count) playback history entries")
-      history = history.filter { !entries.contains($0) }
+    saveInBackground(qos: .userInitiated) { [self] in
+      $history.withLock { history in
+        log("Removing \(entries.count) playback history entries")
+        history = history.filter { !entries.contains($0) }
+      }
+      NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
     }
-    NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
-    saveInBackground()
   }
 
   func removeAll() {
-    $history.withLock { history in
-      log("Removing all playback history entries")
-      history = []
+    saveInBackground(qos: .userInitiated) { [self] in
+      $history.withLock { history in
+        log("Removing all playback history entries")
+        history = []
+      }
+      NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
     }
-    NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
-    saveInBackground()
   }
 
   private func log(_ message: @autoclosure () -> String, level: Logger.Level = .debug) {

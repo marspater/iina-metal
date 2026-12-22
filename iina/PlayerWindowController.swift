@@ -179,7 +179,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   /** We need to pause the video when a user starts seeking by scrolling.
    This property records whether the video is paused initially so we can
    recover the status when scrolling finished. */
-  private var wasPlayingBeforeSeeking = false
+  private(set) var wasPlayingBeforeSeeking = false
   
   /** Subclasses should set these value to true if the mouse is in some
    special views (e.g. volume slider, play slider) before calling
@@ -352,6 +352,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         return player.screenshot(fromKeyBinding: keyBinding)
 
       default:
+        if keyBinding.rawAction.contains(MPVOption.Video.videoZoom),
+           player.mainWindow.videoZoom.yield(to: { [player] in _ = player.mpv.command(rawString: keyBinding.rawAction) }) {
+          return true
+        }
         returnValue = player.mpv.command(rawString: keyBinding.rawAction)
       }
 
@@ -509,7 +513,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   override func scrollWheel(with event: NSEvent) {
     let isMouse = event.phase.isEmpty
     let isTrackpadBegan = event.phase.contains(.began)
-    let isTrackpadEnd = event.phase.contains(.ended)
+    let isTrackpadEnd = event.phase.contains(.ended) || event.phase.contains(.cancelled)
 
     // determine direction
 

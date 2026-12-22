@@ -44,7 +44,8 @@ class KeyBindingTranslator {
     // If translated
     if let mpvFormat = KeyBindingTranslator.mpvCmdFormat[cmd],
       let cmdTranslation = l10nDic["read." + cmd],
-      let tmpl = try? Template(string: cmdTranslation) {
+      // the result is shown as plain text, so nothing in it may be escaped for HTML
+      let tmpl = try? Template(string: "{{% CONTENT_TYPE:TEXT }}" + cmdTranslation) {
       // parse command
       var data: [String: String] = [:]
       for (index, part) in mpvFormat.components(separatedBy: " ").enumerated() {

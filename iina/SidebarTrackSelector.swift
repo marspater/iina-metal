@@ -92,12 +92,9 @@ class TrackSelector: NSScrollView, NSTableViewDelegate, NSTableViewDataSource {
 
   func tableViewSelectionDidChange(_ notification: Notification) {
     guard tableView.numberOfSelectedRows > 0 else { return }
-    let trackId = if tableView.selectedRow > 0 {
-      player.info.trackList(trackType)[tableView.selectedRow-1].id
-    } else {
-      0
-    }
-    player.setTrack(trackId, forType: trackType)
+    // The table can still show the tracks of the previous file while the next one loads.
+    let trackId = tableView.selectedRow > 0 ? player.info.trackList(trackType)[at: tableView.selectedRow - 1]?.id : 0
+    if let trackId { player.setTrack(trackId, forType: trackType) }
     tableView.deselectAll(nil)
   }
 

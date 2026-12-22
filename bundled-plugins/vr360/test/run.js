@@ -455,7 +455,24 @@ check("file-loaded reopens a closed window", ctx.windowClosed, false);
 // Disabling the plugin while a VR file plays must leave mpv as it was found.
 var prefState = {};
 var mpvState = { "glsl-shaders": ["/user/own.glsl"], keepaspect: "yes" };
+// The keys of the "mpv Default" set, which has more of its own on Option than the others. Only the part of the app's
+// normalisation that these keys need: with Shift, a key becomes the character it types.
+function normalizeKey(code) {
+  var parts = code.replace("++", "+PLUS").split("+");
+  var key = parts.pop();
+  var shifted = { "=": "PLUS", "-": "_", "0": ")" }[key] || (/^[a-z]$/.test(key) ? key.toUpperCase() : null);
+  if (parts.indexOf("Shift") >= 0 && shifted) {
+    parts = parts.filter(function (part) { return part !== "Shift"; });
+    key = shifted;
+  }
+  return ["Ctrl", "Alt", "Shift", "Meta"].filter(function (part) { return parts.indexOf(part) >= 0; }).concat(key).join("+");
+}
+var mpvKeys = {};
+fs.readFileSync(path.join(__dirname, "../../../iina/config/input.conf"), "utf8").split("\n").forEach(function (line) {
+  if (/^[^#\s]/.test(line)) mpvKeys[normalizeKey(line.split(/\s/)[0])] = {};
+});
 var fakes = {
+  input: { getAllKeyBindings: function () { return mpvKeys; }, normalizeKeyCode: normalizeKey },
   mpv: {
     getNative: function (name) { return mpvState[name]; },
     getString: function (name) { return mpvState[name]; },
@@ -485,6 +502,8 @@ ctx = {
 ["session.js", "diag.js"].forEach(function (f) { delete require.cache[path.join(PLUGIN, "src", f)]; });
 vm.createContext(ctx);
 vm.runInContext(indexSource, ctx);
+check("every key has a free shortcut with the mpv Default set",
+  Object.keys(ctx.KEYS).filter(function (name) { return !ctx.KEYS[name]; }), []);
 handlers["iina.file-loaded"]();
 check("a VR file attaches the shader", mpvState, {
   "glsl-shaders": ["/user/own.glsl", "/data/mpv360.glsl"], keepaspect: "no",

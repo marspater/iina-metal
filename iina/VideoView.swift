@@ -289,6 +289,8 @@ class VideoView: NSView {
     isIdle = true
   }
 
+  private var iccProfileTakenAway = false
+
   /// Apply the user's preference for the ICC profile of the display.
   ///
   /// The video output tags the layer's colour space from the swapchain it negotiated and macOS colour
@@ -299,9 +301,19 @@ class VideoView: NSView {
   private func setICCProfile() {
     guard !Preference.bool(for: .loadIccProfile) else {
       logHDR("Using the colour space the video output tags on the layer")
+      // Only when it was taken away: a plugin may have set another one.
+      if iccProfileTakenAway { player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, player.mpv.userICCProfile) }
+      iccProfileTakenAway = false
       return
     }
     logHDR("Not using ICC profile due to user preference")
+    iccProfileTakenAway = true
+    player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
+  }
+
+  /// Take the user's ICC profile away for an HDR target, which mpv would otherwise ignore in favour of the profile.
+  private func clearICCProfileForHDR() {
+    iccProfileTakenAway = true
     player.mpv.setStringAsync(MPVOption.GPURendererOptions.iccProfile, "")
   }
 }
@@ -356,7 +368,11 @@ extension VideoView {
       player.info.hdrAvailable = edrAvailable
       player.postNotification(.iinaHDRChanged)
     }
-    if edrEnabled != true { setICCProfile() }
+    if edrEnabled == true {
+      clearICCProfileForHDR()
+    } else {
+      setICCProfile()
+    }
   }
 
   /// Returns `true` if the video being played is a HDR video.
@@ -605,8 +621,11 @@ extension VideoView {
   /// shown in standard range is one too. On a display that is not P3 that is still the better result:
   /// mpv maps the gamut where macOS would clip it.
   private func wantsWideGamutTarget() -> Bool {
-    guard window?.screen?.canRepresent(.p3) == true,
-          let primaries = player.mpv.getString(MPVProperty.videoParamsPrimaries) else { return false }
+    guard window?.screen?.canRepresent(.p3) == true else { return false }
+    // A photo's colours can come from its embedded profile, which only the renderer reads: a Display P3 JPEG or HEIC
+    // is reported as bt.709. An sRGB one looks the same on either target.
+    if player.mpv.getFlag("current-tracks/video/image") { return true }
+    guard let primaries = player.mpv.getString(MPVProperty.videoParamsPrimaries) else { return false }
     return ["display-p3", "dci-p3", "bt.2020"].contains(primaries)
   }
 
