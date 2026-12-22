@@ -76,6 +76,12 @@ let own = sent.includes(0) && sent.includes(Double(Float(0.4))) && sent.includes
 print("echo", own)
 print("others", !sent.includes(0) && !sent.includes(1.3) && sent.includes(1.2))
 sent.append(0)  // the reset sent again, behind a step mpv had not come to
+var next = SentZooms()
+[0, 1, 0].forEach { next.append($0) }
+_ = next.includes(1); _ = next.includes(0)  // a pinch and its reset, both reported
+if !next.includes(1) { next.restart(at: 1) }  // zoomed with the keys
+next.append(1); next.append(1.5)  // the next pinch
+print("next", next.includes(1.5) && !next.includes(0) && !next.includes(1))
 print("late", sent.includes(1.2) && sent.includes(0) && !sent.includes(1.2))
 `;
 
@@ -103,6 +109,7 @@ if (!placement) {
     ok("a pinch is not taken for a change by somebody else", holds("echo"), said);
     ok("a reset or a step from the keyboard is noticed during and after a pinch", holds("others"), said);
     ok("a late step of the pinch does not undo a reset for good", holds("late"), said);
+    ok("a pinch does not take a change by somebody else for one of an earlier pinch", holds("next"), said);
   }
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -119,8 +126,8 @@ ok("mpv does not save the zoom of a pinch with the playback position, whichever 
 ok("mpv saves the user's own zoom again once the pinch is undone",
   /apply\(\)[^]*for option in unsavedOptions \{[^]*asyncCommand\(\.changeList, args: \[MPVOption\.WatchLater\.watchLaterOptions, "append", option\]/.test(body(source, "func reset()") + body(source, "private func release()")));
 ok("a zoom from the keys ends the pinch, and one that undoes it is the user's from then on",
-  /if isOwn, !sentZooms\.includes\(zoom\)/.test(body(source, "func zoomChanged(")) &&
-  /isPinching = false[^]*apply\(\)[^]*if zoom <= 0 \{ release\(\) \}/.test(body(source, "private func zoomChangedByOthers(")));
+  /^[^\n]*\n(\s*\/\/[^\n]*\n)?\s*if !sentZooms\.includes\(zoom\)/.test(body(source, "func zoomChanged(")) &&
+  /isPinching = false[^]*apply\(\)[^]*if isOwn, zoom <= 0 \{ release\(\) \}/.test(body(source, "private func zoomChangedByOthers(")));
 ok("the zoom is undone behind the pinches mpv has not come to yet, never past them",
   /placement = original\s*apply\(\)/.test(body(source, "func reset()")) && /original = placement/.test(body(source, "func pinch(")) &&
   !/mpv\.set(Double|String|Flag|Int)\(/.test(source) && (body(source, "private func apply()").match(/setStringAsync/g) || []).length === 3);

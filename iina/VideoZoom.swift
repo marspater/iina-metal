@@ -43,6 +43,9 @@ struct VideoPlacement: Equatable {
 struct SentZooms {
   private var values: [Double] = []
 
+  /// Forget the earlier values, or one could match a change by somebody else much later.
+  mutating func restart(at zoom: Double) { values = [zoom] }
+
   mutating func append(_ zoom: Double) {
     if let last = values.last, isSame(last, zoom) { return }
     values.append(zoom)
@@ -157,7 +160,8 @@ class VideoZoomController {
   }
 
   func zoomChanged(to zoom: Double) {
-    if isOwn, !sentZooms.includes(zoom) { zoomChangedByOthers(to: zoom) }
+    // Also while the zoom is not ours, so that the next pinch starts without values of the last one.
+    if !sentZooms.includes(zoom) { zoomChangedByOthers(to: zoom) }
     guard isZoomed != (zoom > 0) else { return }
     isZoomed.toggle()
     if isZoomed {
@@ -177,10 +181,10 @@ class VideoZoomController {
       // Again, behind the steps of the pinch that mpv has not come to yet.
       apply()
     } else {
-      sentZooms.append(zoom)
+      sentZooms.restart(at: zoom)
     }
     // Undone, so what the user does next is not to be taken back when the file ends.
-    if zoom <= 0 { release() }
+    if isOwn, zoom <= 0 { release() }
   }
 
   private func readPlacement() {
