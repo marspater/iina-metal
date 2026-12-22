@@ -61,8 +61,8 @@ function isHDR(gamma, primaries) {
 const hdrArm = src.functionBody(video, "func requestEdrMode()") || "";
 const sdrArm = src.functionBody(video, "private func setToneMappingForSDR(") || "";
 
-const hdrPrim = (hdrArm.match(/targetPrim,\s*"([^"]+)"/) || [])[1];
-const hdrHint = /targetColorspaceHint,\s*true/.test(hdrArm);
+const hdrPrim = (hdrArm.match(/setTarget\(primaries: "([^"]+)", transfer: transfer\)/) || [])[1];
+const hdrHint = /targetColorspaceHint,\s*"yes"/.test(hdrArm);
 // A HLG file keeps its own transfer: the system decoders hand HLG to the compositor, so converting it
 // to PQ on the way to the layer changes the curve the display is calibrated for. The mapping may sit
 // in the arm itself or in a helper it calls, so it is followed rather than assumed:
@@ -73,10 +73,12 @@ const helperName = (transferExpr.match(/^([A-Za-z_]\w*)\(\)/) || [])[1];
 const transferSource = helperName ? src.functionBody(video, "func " + helperName + "()") || "" : hdrArm;
 const transferMap = (transferSource.match(/==\s*"(\w+)"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/) || []).slice(1);
 // The SDR arm writes one of two targets: [wide gamut, everything else].
-const sdrPrims = (sdrArm.match(/targetPrim,\s*wideGamut \? "([^"]+)" : "([^"]+)"/) || []).slice(1);
-const sdrTrcs = (sdrArm.match(/targetTrc,\s*wideGamut \? "([^"]+)" : "([^"]+)"/) || []).slice(1);
+const sdrTargets = [...sdrArm.matchAll(/setTarget\(primaries: "([^"]+)", transfer: "([^"]+)"\)/g)];
+const sdrPrims = sdrTargets.map((m) => m[1]);
+const sdrTrcs = sdrTargets.map((m) => m[2]);
 const [sdrPrim, sdrTrc] = [sdrPrims[1], sdrTrcs[1]];
-const sdrHintOff = /targetColorspaceHint,\s*wideGamut\)/.test(sdrArm);
+// The hint goes off after the target is back on auto, or a frame leaves in the HDR curve on an SDR layer.
+const sdrHintOff = /setTarget\(primaries: "auto", transfer: "auto"\)\s*mpv\.setStringAsync\([^)]*targetColorspaceHint, "no"\)/.test(sdrArm);
 
 check("the HDR arm asks for the swapchain's primaries, not the file's", hdrPrim, "bt.2020", OWNER);
 check("the HDR arm turns the colour-space hint on", hdrHint, true, OWNER);
@@ -116,10 +118,10 @@ check(
   [
     /if wideGamut \{[^}]*treatSrgbAsPower22,\s*"no"/.test(sdrArm),
     /resetWideGamutTransfer\(\)/.test(sdrArm),
-    /resetWideGamutTransfer\(\)[\s\S]*targetPrim/.test(hdrArm),
+    /resetWideGamutTransfer\(\)[\s\S]*setTarget\(/.test(hdrArm),
   ],
   [true, true, true],
-  "mpv's power 2.2 default lifts the shadows; the reset reads target-prim, so it runs before that is written"
+  "mpv's power 2.2 default lifts the shadows; the reset looks at the last primaries, so it runs before those are replaced"
 );
 
 /** The transfer the HDR arm would ask for, applied to a reported gamma, from the map read above. */
@@ -324,6 +326,26 @@ check(
   /headroomResumeThreshold/.test(video),
   false,
   "the 1.05 branch was unreachable and C2 no longer describes it"
+);
+
+const hdrExtension = activeCode(video.slice(video.indexOf("extension VideoView")));
+check(
+  "the HDR decision never waits for mpv to apply an option, nor reads one back",
+  [/mpv\.(setString|setFlag|setDouble|setStringToDefault)\(/.test(hdrExtension), /getString\(MPVOption/.test(hdrExtension)],
+  [false, false],
+  "each synchronous write took 55 ms on average and up to 690 ms on the main thread"
+);
+check(
+  "moving to another display restarts the wait for headroom",
+  /if displayChanged && hdrTargetEngaged\(\) \{ waitForHeadroom\(\) \}\s*refreshEdrMode\(\)/.test(video),
+  true,
+  "the new display reports a headroom of 1.0 until macOS has granted it"
+);
+check(
+  "the layer scale follows whichever window holds the video view",
+  /override func viewDidChangeBackingProperties\(\)[^]*?videoLayer\.contentsScale = scale/.test(video),
+  true,
+  "AppKit does not set the scale of a hosted layer; the mini player and PiP have windows of their own"
 );
 
 finish("HDR TARGET CHECKS");

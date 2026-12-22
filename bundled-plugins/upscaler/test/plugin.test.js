@@ -33,6 +33,7 @@ function createHost(options = {}) {
     options.preferences || {},
   );
   const timers = [];
+  const intervals = [];
   // mpv can refuse a command while it rebuilds its filters; `failRemoves` / `failAppends` make the
   // first N shader removals or appends fail so those paths are exercised.
   let failRemoves = options.failRemoves || 0;
@@ -88,6 +89,7 @@ function createHost(options = {}) {
       throw new Error(`not a number: ${prop}`);
     },
     getString(prop) {
+      if (prop in properties && typeof properties[prop] !== "object") return String(properties[prop]);
       const value = video[prop];
       return typeof value === "string" ? value : "";
     },
@@ -95,16 +97,17 @@ function createHost(options = {}) {
       if (prop === "glsl-shaders" && options.shadersUnavailable) throw new Error("not available: glsl-shaders");
       if (prop in properties) {
         const value = properties[prop];
-        if (typeof value !== "object") return value;
+        // An inherited scaler reads as the number 0, as in mpv.
+        if (typeof value !== "object") return prop === "cscale" && value === "" ? 0 : value;
       }
       if (prop === "glsl-shaders") return properties["glsl-shaders"].slice();
       throw new Error(`not available: ${prop}`);
     },
     set(prop, value) {
-      if (blockedSets.has(prop)) return true;
+      if (blockedSets.has(prop) || (prop === "cscale" && typeof value !== "string")) return true;
       if (prop === "glsl-shaders") throw new Error("the plugin must not set glsl-shaders directly");
       sets.push([prop, value]);
-      properties[prop] = value;
+      properties[prop] = typeof properties[prop] === "number" ? Number(value) : value;
       return true;
     },
     command(name, args) {
@@ -183,7 +186,7 @@ function createHost(options = {}) {
     iina,
     require: (file) => require(path.join(PLUGIN_ROOT, file)),
     setTimeout: (fn) => timers.push(fn),
-    setInterval: () => 0,
+    setInterval: (fn) => intervals.push(fn),
     clearTimeout: () => {},
     clearInterval: () => {},
   };
@@ -213,6 +216,10 @@ function createHost(options = {}) {
     },
     flush() {
       while (timers.length > 0) timers.shift()();
+    },
+    tick() {
+      intervals.forEach((fn) => fn());
+      this.flush();
     },
     emit(name) {
       events[name]();
@@ -253,6 +260,25 @@ test("with no scaler chosen, low-res takes FSRCNNX and HD takes RAVU-Zoom", () =
   host.emit("iina.window-resized");
   host.flush();
   assert.deepEqual(shaderNames(host.properties["glsl-shaders"]), ["CfL_Prediction.glsl", "FSRCNNX_x2_16-0-4-1.glsl"]);
+});
+
+test("a video turned by a quarter is measured as it is shown", () => {
+  // A portrait phone clip stored as landscape: 1080x1920 on screen already fills the window's height.
+  const host = createHost({ video: { "video-out-params/rotate": 90, "osd-width": 2560, "osd-height": 1920 } });
+  host.start();
+  assert.deepEqual(host.appended(), []);
+});
+
+test("the next file with the same chain leaves the shaders where they are", () => {
+  const host = createHost();
+  host.start();
+  const before = host.commands.length;
+  host.startFile();
+  host.emit("mpv.video-reconfig");
+  assert.deepEqual(host.commands.slice(before), []);
+  assert.equal(host.properties["glsl-shaders"].length, 2);
+  host.emit("iina.window-will-close");
+  assert.deepEqual(host.properties["glsl-shaders"], [], "they are still removed at the end");
 });
 
 test("live action on an 8-bit SDR clip appends the prescaler and CfL from the plugin folder", () => {
@@ -433,6 +459,46 @@ test("a chain mpv keeps refusing is retried a few times and then left alone", ()
   host.emit("iina.window-resized");
   host.emit("iina.window-resized");
   assert.equal(host.appended().length, attempts, "the refused chain stops re-running itself");
+});
+
+test("a chain another script reordered is put back in order", () => {
+  const host = createHost();
+  host.start();
+  const planned = host.properties["glsl-shaders"].slice();
+  assert.equal(planned.length, 2);
+  host.properties["glsl-shaders"].reverse();
+  host.events["sidebar:toggleAutoOnly"]();
+  host.flush();
+  assert.deepEqual(host.properties["glsl-shaders"], planned);
+});
+
+test("the measured frame rate replaces a wrong or missing one from the container", () => {
+  const onLargeScreen = { "osd-width": 5120, "osd-height": 2880 };
+  const names = (host) => shaderNames(host.properties["glsl-shaders"]);
+  const cases = [
+    [1000, 24, ["CfL_Prediction.glsl"], ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]],
+    [undefined, 24, ["CfL_Prediction.glsl"], ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]],
+    [1, 60, ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"], ["CfL_Prediction.glsl"]],
+  ];
+  for (const [container, measured, first, then] of cases) {
+    const host = createHost({ video: Object.assign({ "container-fps": container }, onLargeScreen) });
+    host.start();
+    assert.deepEqual(names(host), first, `container says ${container}`);
+    host.tick();
+    assert.deepEqual(names(host), first, "nothing measured yet");
+    host.setVideo({ "estimated-vf-fps": measured });
+    host.tick();
+    assert.deepEqual(names(host), then, `measured ${measured}`);
+  }
+});
+
+test("an inherited chroma scaler comes back when the plugin is switched off", () => {
+  const host = createHost({ properties: { cscale: "" } });
+  host.start();
+  assert.notEqual(host.properties.cscale, "");
+  host.events["sidebar:setMode"]({ mode: "off" });
+  host.flush();
+  assert.equal(host.properties.cscale, "");
 });
 
 test("a restore write mpv ignores leaves the user's value in the snapshot for the next restore", () => {
@@ -621,12 +687,12 @@ test("switching to a manual mode applies that mode's chain", () => {
   host.start();
   host.events["sidebar:setMode"]({ mode: "text" });
   host.flush();
-  assert.deepEqual(shaderNames(host.appended()).slice(-2), ["CAS-scaled.glsl", "CfL_Prediction.glsl"]);
+  assert.deepEqual(shaderNames(host.appended()).slice(-2), ["CfL_Prediction.glsl", "CAS-scaled.glsl"]);
   host.events["sidebar:setMode"]({ mode: "animation" });
   host.flush();
   assert.deepEqual(shaderNames(host.appended()).slice(-3), [
-    "ArtCNN_C4F16.glsl",
     "CfL_Prediction.glsl",
+    "ArtCNN_C4F16.glsl",
     "SSimDownscaler.glsl",
   ]);
   host.events["sidebar:setMode"]({ mode: "off" });

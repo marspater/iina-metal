@@ -218,19 +218,19 @@ test("manual modes: animation, text, downscale, off", () => {
     mode: "animation",
     video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
   });
-  assert.deepEqual(anim.shaders, ["ArtCNN_C4F16", "CfL_Prediction"]);
+  assert.deepEqual(anim.shaders, ["CfL_Prediction", "ArtCNN_C4F16"]);
 
   const animLow = planner.planUpscaling({
     mode: "animation",
     video: { width: 640, height: 360, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
   });
-  assert.deepEqual(animLow.shaders, ["Anime4K_Restore_VL", "ArtCNN_C4F16", "CfL_Prediction"]);
+  assert.deepEqual(animLow.shaders, ["CfL_Prediction", "ArtCNN_C4F16"]);
 
   const text = planner.planUpscaling({
     mode: "text",
     video: { width: 1280, height: 720, viewportWidth: 2560, viewportHeight: 1440, pixelFormat: "yuv420p" },
   });
-  assert.deepEqual(text.shaders, ["CAS-scaled", "CfL_Prediction"]);
+  assert.deepEqual(text.shaders, ["CfL_Prediction", "CAS-scaled"]);
 
   const down = planner.planUpscaling({
     mode: "downscale",
@@ -307,6 +307,21 @@ test("shaders their own size condition skips are reported idle", () => {
   assert.deepEqual(idle(video, {}), []);
   assert.deepEqual(idle(video, { hdScaler: "ravu-lite-ar-r4" }), ["RAVU-Lite", "SSimDownscaler"]);
   assert.deepEqual(idle(video, { hdScaler: "FSRCNNX_x2_16" }), []);
+});
+
+// 15. RAVU-Zoom's cost follows the output size and the frame rate
+test("the default HD scaler is left out above the output pixel budget", () => {
+  const shaders = (width, height, viewportWidth, viewportHeight, fps, hdScaler) => planner.planUpscaling({
+    mode: "live-action", hdScaler, video: { width, height, viewportWidth, viewportHeight, fps },
+  }).shaders;
+  const full = ["CfL_Prediction", "ravu-zoom-ar-r3"];
+  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 24), full);
+  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 60), ["CfL_Prediction"]);
+  assert.deepEqual(shaders(3840, 2160, 5120, 2880, 59.94), ["CfL_Prediction"]);
+  assert.deepEqual(shaders(1920, 1080, 3420, 2224, 60), full, "the built-in panel, measured without drops");
+  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 0), ["CfL_Prediction"], "an unknown frame rate counts as 60");
+  assert.deepEqual(shaders(1920, 1080, 3420, 2224, 0), full, "an unknown frame rate on the built-in panel");
+  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 60, "ravu-lite-ar-r4"), ["CfL_Prediction", "ravu-lite-ar-r4"]);
 });
 
 console.log(`\nALL ${passed} PLANNER TESTS PASSED!`);

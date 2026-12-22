@@ -175,12 +175,17 @@
       width = Number(core.status.videoWidth) || 0;
       height = Number(core.status.videoHeight) || 0;
     }
+    // These sizes are from before the renderer turns the picture.
+    if (safeGetMpvNumber("video-out-params/rotate") % 180 === 90) [width, height] = [height, width];
 
     const viewportWidth = safeGetMpvNumber("osd-width");
     const viewportHeight = safeGetMpvNumber("osd-height");
     if (width <= 0 || height <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
       return null;
     }
+
+    // The container's frame rate can be wrong. mpv measures the real one once some frames have played.
+    const measuredFps = safeGetMpvNumber("estimated-vf-fps");
 
     return {
       width: Math.round(width),
@@ -192,6 +197,8 @@
       gamma: safeGetMpvString("video-params/gamma"),
       primaries: safeGetMpvString("video-params/primaries"),
       sigPeak: safeGetMpvNumber("video-params/sig-peak"),
+      fps: measuredFps || safeGetMpvNumber("container-fps"),
+      fpsMeasured: measuredFps > 0,
     };
   }
 
@@ -218,7 +225,9 @@
     for (const key of Object.keys(opts)) {
       if (Object.prototype.hasOwnProperty.call(originalMpv, key)) continue;
       try {
-        originalMpv[key] = mpv.getNative(key);
+        // As a string: mpv reports an inherited `cscale` as the number 0, which it then refuses to take back.
+        const value = mpv.getString(key);
+        if (typeof value === "string") originalMpv[key] = value;
       } catch (e) {
         // Property not readable; it stays out of the restore set.
       }
@@ -234,7 +243,7 @@
       let restored = safeSetMpv(key, originalMpv[key]);
       if (restored) {
         try {
-          restored = String(mpv.getNative(key)) === String(originalMpv[key]);
+          restored = mpv.getString(key) === originalMpv[key];
         } catch (e) {
           // Not readable back; the write is taken as done.
         }
@@ -312,14 +321,19 @@
       // A rebuild that fails part-way must not leave the old signature standing as "in place".
       lastPlanSig = "";
 
+      // The next file often needs the same chain. Taking it out and putting it back would show a frame without it.
+      const ownedInList = listed.filter((p) => ownedSet.has(p));
+      const inPlace = chain.length === ownedShaderPaths.length && chain.length === ownedInList.length &&
+        chain.every((entry, i) => entry.path === ownedInList[i]);
+
       // List etiquette: remove ONLY our own previously appended shaders, then append ours.
-      const removedAll = removeOwnedShaders();
+      const removedAll = inPlace || removeOwnedShaders();
       applyMpvOptions(plan.mpv);
 
       // Only the shaders mpv accepted are ours to remove later and are named as active.
       const attachedPaths = [];
-      const activeNames = [];
-      for (const entry of chain) {
+      const activeNames = inPlace ? chain.map((entry) => entry.name) : [];
+      for (const entry of inPlace ? [] : chain) {
         if (
           safeMpvCommand("change-list", ["glsl-shaders", "append", entry.path]) &&
           safeGetExistingShaders().includes(entry.path)
@@ -459,11 +473,17 @@
     applyPlan(false);
   }
 
+  function everyTwoSeconds() {
+    syncPreferencesFromSettings();
+    // The plan for the first frame had to trust the container's frame rate.
+    if (state.video && !state.video.fpsMeasured && safeGetMpvNumber("estimated-vf-fps") > 0) scheduleUpdate(false);
+  }
+
   // The player is reused for the next file after its window closed; teardown ended the timers.
   function reopenWindow() {
     if (!windowClosed) return;
     windowClosed = false;
-    if (prefTimer === null) prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+    if (prefTimer === null) prefTimer = setInterval(everyTwoSeconds, 2000);
   }
 
   function initializePlugin() {
@@ -558,7 +578,7 @@
       iinaEvent.on("mpv.osd-height.changed", () => scheduleUpdate(false));
 
       scheduleUpdate(true);
-      prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+      prefTimer = setInterval(everyTwoSeconds, 2000);
     });
 
     const stop = () => {

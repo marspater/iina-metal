@@ -44,7 +44,7 @@ class JavascriptAPICore: JavascriptAPI, JavascriptAPICoreExportable {
       context.evaluateScript("""
       iina.core.\(name) = new Proxy(__api_\(name), {
         get(obj, prop) { return prop === "loadTrack" ? obj[prop].bind(obj) : prop.startsWith("__") ? null : obj.__proxyGet(prop) },
-        set(obj, prop, value) { obj.__proxySet(prop, value) },
+        set(obj, prop, value) { obj.__proxySet(prop, value); return true },
       });
       delete __api_\(name);
       """)
@@ -102,7 +102,15 @@ class JavascriptAPICore: JavascriptAPI, JavascriptAPICoreExportable {
   }
   
   func setUIVisibility(_ visible: Bool) {
-    player!.disableUI = visible
+    Utility.executeOnMainThread {
+      player!.disableUI = !visible
+      guard player!.mainWindow.loaded else { return }
+      if visible {
+        player!.mainWindow.showUI()
+      } else {
+        player!.mainWindow.hideUI(force: true)
+      }
+    }
   }
 
   func getHistory() -> Any {

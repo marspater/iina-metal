@@ -171,7 +171,6 @@
 		845E70B2210CB59D00D06C42 /* ScrollingTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845E70B1210CB59D00D06C42 /* ScrollingTextField.swift */; };
 		8460FBA91D6497490081841B /* PlaylistViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8460FBA71D6497490081841B /* PlaylistViewController.swift */; };
 		846121BD1F35FCA500ABB39C /* DraggingDetect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 846121BC1F35FCA500ABB39C /* DraggingDetect.swift */; };
-		8461BA681E4237C7008BB852 /* youtube-dl in Copy Executables */ = {isa = PBXBuildFile; fileRef = 8461BA671E4237C2008BB852 /* youtube-dl */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		8461C52E1D45FFF6006E91FF /* PlaySliderCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8461C52D1D45FFF6006E91FF /* PlaySliderCell.swift */; };
 		8461C5301D462488006E91FF /* VideoTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8461C52F1D462488006E91FF /* VideoTime.swift */; };
 		846352581EEEE11A0043F0CC /* ThumbnailPeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 846352571EEEE11A0043F0CC /* ThumbnailPeekView.swift */; };
@@ -402,7 +401,6 @@
 			files = (
 				E3DE8DD31FD848BA0021921C /* iina-cli in Copy Executables */,
 				515B5E5A2A579903001FCD49 /* iina-plugin in Copy Executables */,
-				8461BA681E4237C7008BB852 /* youtube-dl in Copy Executables */,
 			);
 			name = "Copy Executables";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2220,10 +2218,11 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/youtube-dl",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n\ndeps=\"${SRCROOT}/deps\"\nframeworks=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nresources=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n\nif [[ -d \"${deps}/vulkan\" ]]; then\n  mkdir -p \"${resources}\"\n  rm -rf \"${resources}/vulkan\"\n  ditto \"${deps}/vulkan\" \"${resources}/vulkan\"\n  echo \"Bundled the Vulkan ICD manifests from ${deps}/vulkan\"\nelse\n  echo \"error: ${deps}/vulkan is missing, so this bundle would carry no Vulkan ICD manifest and the app would fall back to a driver outside itself. Build the deps drop and link it as deps/vulkan.\" >&2\n  exit 1\nfi\n\nmanifest_count=$(find \"${deps}/vulkan/\" -name '*.json' -type f 2>/dev/null | wc -l | tr -d ' ')\nif [[ \"${manifest_count}\" -eq 0 ]]; then\n  echo \"error: ${deps}/vulkan carries no ICD manifest (*.json), so the bundled driver could not be selected.\" >&2\n  exit 1\nfi\n\nif [[ -d \"${deps}/lib\" ]]; then\n  mkdir -p \"${frameworks}\"\n  for library in \"${deps}/lib/\"*.dylib; do\n    [[ -e \"${library}\" ]] || continue\n    name=\"$(basename \"${library}\")\"\n    if [[ -e \"${frameworks}/${name}\" ]] && cmp -s \"${library}\" \"${frameworks}/${name}\"; then\n      continue\n    fi\n    cp -L \"${library}\" \"${frameworks}/${name}\"\n    codesign --force --sign - \"${frameworks}/${name}\"\n    echo \"Bundled ${name}\"\n  done\nfi";
+			shellScript = "set -euo pipefail\n\ndeps=\"${SRCROOT}/deps\"\nframeworks=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nresources=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n\nif [[ -d \"${deps}/vulkan\" ]]; then\n  mkdir -p \"${resources}\"\n  rm -rf \"${resources}/vulkan\"\n  ditto \"${deps}/vulkan\" \"${resources}/vulkan\"\n  echo \"Bundled the Vulkan ICD manifests from ${deps}/vulkan\"\nelse\n  echo \"error: ${deps}/vulkan is missing, so this bundle would carry no Vulkan ICD manifest and the app would fall back to a driver outside itself. Build the deps drop and link it as deps/vulkan.\" >&2\n  exit 1\nfi\n\nmanifest_count=$(find \"${deps}/vulkan/\" -name '*.json' -type f 2>/dev/null | wc -l | tr -d ' ')\nif [[ \"${manifest_count}\" -eq 0 ]]; then\n  echo \"error: ${deps}/vulkan carries no ICD manifest (*.json), so the bundled driver could not be selected.\" >&2\n  exit 1\nfi\n\nif [[ -d \"${deps}/lib\" ]]; then\n  mkdir -p \"${frameworks}\"\n  for library in \"${deps}/lib/\"*.dylib; do\n    [[ -e \"${library}\" ]] || continue\n    name=\"$(basename \"${library}\")\"\n    if [[ -e \"${frameworks}/${name}\" ]] && cmp -s \"${library}\" \"${frameworks}/${name}\"; then\n      continue\n    fi\n    cp -L \"${library}\" \"${frameworks}/${name}\"\n    codesign --force --sign - \"${frameworks}/${name}\"\n    echo \"Bundled ${name}\"\n  done\nfi\n\n# Optional, so not in Copy Executables, where a missing file stops the build.\nytdl=\"${deps}/executable/youtube-dl\"\nbundled_ytdl=\"${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/youtube-dl\"\nrm -f \"${bundled_ytdl}\"\nif [[ -f \"${ytdl}\" ]]; then\n  mkdir -p \"$(dirname \"${bundled_ytdl}\")\"\n  cp -L \"${ytdl}\" \"${bundled_ytdl}\"\n  codesign --force --sign - --preserve-metadata=identifier,entitlements,flags \"${bundled_ytdl}\"\nelse\n  echo \"warning: ${ytdl} is missing, so this app cannot play from video sites without a copy of its own.\"\nfi";
 		};
 		A5E71A002F1E4C0000A1B2C4 /* Pack Plugins */ = {
 			isa = PBXShellScriptBuildPhase;

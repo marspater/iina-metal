@@ -839,12 +839,12 @@ extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
       }
       let result: String
       if let value {
-        if JSONSerialization.isValidJSONObject(value), let json = try? String(data: JSONSerialization.data(withJSONObject: value, options: []), encoding: .utf8) {
+        // In an array, because a bare value is never a valid object. Encoding NaN raises instead of throwing.
+        if JSONSerialization.isValidJSONObject([value]),
+           let json = try? String(data: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), encoding: .utf8) {
           result = json
-        } else if value is String {
-          result = "\"\(value)\""
         } else {
-          result = "\(value)"
+          result = "null"
         }
       } else {
         result = "null"

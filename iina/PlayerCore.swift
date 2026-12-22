@@ -326,6 +326,9 @@ class PlayerCore: NSObject {
   /// URL to open once an outstanding mpv stop command completes.
   private var pendingUrl: URL?
 
+  /// What goes on the playlist after `pendingUrl`.
+  private var pendingRest: [URL] = []
+
   let playerNumber: Int
 
   static var keyBindings: [String: KeyMapping] = [:]
@@ -414,7 +417,7 @@ class PlayerCore: NSObject {
 
   // MARK: - Control
 
-  private func open(_ url: URL?, shouldAutoLoad: Bool = false) {
+  private func open(_ url: URL?, shouldAutoLoad: Bool = false, followedBy rest: [URL] = []) {
     guard let url else {
       log("empty file path or url", level: .error)
       return
@@ -427,6 +430,7 @@ class PlayerCore: NSObject {
       log("Waiting for stop command to finish before opening: \(url.absoluteString)")
       pendingAutoLoad = shouldAutoLoad
       pendingUrl = url
+      pendingRest = rest
       return
     }
     let isNetwork = !url.isFileURL || url.pathExtension.starts(with: "m3u")
@@ -437,6 +441,7 @@ class PlayerCore: NSObject {
       log("Closing window before opening: \(url.absoluteString)")
       pendingAutoLoad = shouldAutoLoad
       pendingUrl = url
+      pendingRest = rest
       currentWindow.close()
       return
     }
@@ -446,7 +451,7 @@ class PlayerCore: NSObject {
     }
     info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
     let path = url.isFileURL ? url.path : url.absoluteString
-    openMainWindow(path: path, url: url, isNetwork: isNetwork)
+    openMainWindow(path: path, url: url, isNetwork: isNetwork, followedBy: rest)
   }
 
   /**
@@ -489,12 +494,8 @@ class PlayerCore: NSObject {
       info.shouldAutoLoadFiles = (count == 1)
     }
 
-    // open the first file
-    open(playableFiles[0])
-    // add the remaining to playlist
-    playableFiles[1..<count].forEach { url in
-      mpv.playlistAppend(url.isFileURL ? url.path : url.absoluteString)
-    }
+    // open the first file and add the remaining to playlist
+    open(playableFiles[0], followedBy: Array(playableFiles.dropFirst()))
 
     // refresh playlist
     postNotification(.iinaPlaylistChanged)
@@ -560,7 +561,8 @@ class PlayerCore: NSObject {
   ///   - path: Path to the media to open.
   ///   - url: URL of the media to open.
   ///   - isNetwork: Whether the media must be streamed over the network.
-  private func openMainWindow(path: String, url: URL, isNetwork: Bool) {
+  ///   - rest: What goes on the playlist after the media.
+  private func openMainWindow(path: String, url: URL, isNetwork: Bool, followedBy rest: [URL] = []) {
     log("Opening \(path) in main window")
     info.currentURL = url
     info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
@@ -592,10 +594,17 @@ class PlayerCore: NSObject {
       mpv.setFlag(MPVOption.PlaybackControl.pause, true, level: .verbose)
     }
 
+    if Preference.bool(for: .autoRepeat) {
+       let loopMode = Preference.DefaultRepeatMode(rawValue: Preference.integer(for: .defaultRepeatMode))
+       setLoopMode(loopMode == .file ? .file : .playlist)
+     }
+
     // Delay force-window until an actual file load to avoid Xcode-launched app startup hanging
     // while mpv tries to create a VO before IINA has entered its normal media-open path. Loading the window
     // above ran `initVideo`, so `immediate` is safe; `yes` would undo it and lose audio-only subtitles.
-    mpv.setString(MPVOption.Window.forceWindow, "immediate", level: .verbose)
+    // The first video output of a launch takes over 100 ms to create, so this and what must follow it are
+    // asynchronous, which includes `stop`.
+    mpv.setStringAsync(MPVOption.Window.forceWindow, "immediate", level: .verbose)
 
     // The previous file's background task must not add its files to the new playlist.
     $backgroundQueueTicket.withLock { $0 += 1 }
@@ -603,12 +612,30 @@ class PlayerCore: NSObject {
     // Send load file command
     info.justOpenedFile = true
     info.state = .loading
-    mpv.command(.loadfile, args: [path], level: .verbose)
+    mpv.asyncCommand(.loadfile, args: [path], replyUserdata: 0, level: .verbose)
+    pendingAppends = rest[...]
+    sendPendingAppends()
+  }
 
-    if Preference.bool(for: .autoRepeat) {
-       let loopMode = Preference.DefaultRepeatMode(rawValue: Preference.integer(for: .defaultRepeatMode))
-       setLoopMode(loopMode == .file ? .file : .playlist)
-     }
+  /// The files to follow the opened one that mpv does not have yet, and how many it has not replied to.
+  private var pendingAppends: ArraySlice<URL> = []
+  private var appendsInFlight = 0
+
+  /// mpv refuses asynchronous commands once 1000 replies are due, so a large folder goes in parts.
+  private func sendPendingAppends() {
+    while appendsInFlight < 500, let url = pendingAppends.first,
+          mpv.playlistAppendAsync(url.isFileURL ? url.path : url.absoluteString) {
+      pendingAppends.removeFirst()
+      appendsInFlight += 1
+    }
+    // Refused because of other requests: no reply to an append will come to continue from.
+    guard appendsInFlight == 0, !pendingAppends.isEmpty, mpv.mpv != nil else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.sendPendingAppends() }
+  }
+
+  func playlistAppendFinished() {
+    appendsInFlight -= 1
+    sendPendingAppends()
   }
 
   static func loadKeyBindings() {
@@ -697,10 +724,6 @@ class PlayerCore: NSObject {
   func initVideo() {
     // Hand the video layer to mpv as its window.
     mpv.mpvInitRendering()
-    // `force-window=immediate` makes audio-only subtitle rendering work with `vo=libmpv`,
-    // but setting it before render initialization can race the VO thread against IINA's
-    // render context setup. Switch to `immediate` only after the render context exists.
-    mpv.setString(MPVOption.Window.forceWindow, "immediate", level: .verbose)
     mainWindow.videoView.startDisplayLink()
     log("Initialized rendering")
     MemoryUsage.shared.logUsage("after rendering initialized")
@@ -833,7 +856,6 @@ class PlayerCore: NSObject {
     let _ = miniPlayer.window
 
     miniPlayer.updateTitle()
-    refreshSyncUITimer()
     let playlistView = mainWindow.sidebars.playlistView
     // force initialize the view
     let _ = playlistView.view
@@ -867,6 +889,7 @@ class PlayerCore: NSObject {
     }
 
     isInMiniPlayer = true
+    refreshSyncUITimer()
 
     // restore layout
     if needRestoreLayout {
@@ -989,6 +1012,7 @@ class PlayerCore: NSObject {
   func stop() {
     guard info.state != .shutDown else { return }
     openRequest += 1  // a file still waiting for its volume was meant for what is being closed
+    pendingAppends = []
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.
@@ -1020,7 +1044,8 @@ class PlayerCore: NSObject {
 
     // Do not send a stop command to mpv if it is already stopped.
     guard info.state != .idle else { return }
-    mpv.command(.stop, level: .verbose)
+    // Asynchronous, so that it cannot overtake a `loadfile` still waiting for the video output.
+    mpv.asyncCommand(.stop, replyUserdata: MPVController.UserData.stop, level: .verbose)
   }
 
   func toggleMute(_ set: Bool? = nil) {
@@ -1662,7 +1687,7 @@ class PlayerCore: NSObject {
   func navigateInPlaylist(nextMedia: Bool) {
     guard !mainWindow.interactiveMode.isActive else { return }
 
-    if nextMedia == false && (info.playlist.first?.isPlaying) ?? false {
+    if !nextMedia && mpv.getInt(MPVProperty.playlistPos) == 0 {
       seek(absoluteSecond: 0)
     } else {
       mainWindow.videoView.displayActive()
@@ -1690,9 +1715,8 @@ class PlayerCore: NSObject {
   }
 
   func setCrop(fromString str: String) {
-    let vwidth = info.videoWidth!
-    let vheight = info.videoHeight!
     if let aspect = Aspect(string: str) {
+      guard let vwidth = info.videoWidth, let vheight = info.videoHeight else { return }
       let cropped = NSMakeSize(CGFloat(vwidth), CGFloat(vheight)).crop(withAspect: aspect)
       let vf = MPVFilter.crop(w: Int(cropped.width), h: Int(cropped.height), x: nil, y: nil)
       vf.label = Constants.FilterName.crop
@@ -2040,6 +2064,7 @@ class PlayerCore: NSObject {
       mpv.command(.writeWatchLaterConfig, level: .verbose)
     }
     if let url = info.currentURL {
+      syncPositionIfNeeded()
       // Write to cache directly (rather than calling `refreshCachedVideoProgress`).
       // If user only closed the window but didn't quit the app, this can make sure playlist displays the correct progress.
       info.setCachedVideoDurationAndProgress(url.path, (duration: info.videoDuration?.second, progress: info.videoPosition?.second))
@@ -2119,8 +2144,10 @@ class PlayerCore: NSObject {
     if let url = info.currentURL {
       info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     }
-    info.isNetworkResource = !info.currentURL!.isFileURL
-    info.isRemoteFile = info.currentURL!.isFileURL && Utility.isOnRemoteVolume(path)
+    // A playlist entry can be text that is not a URL.
+    let isFile = info.currentURL?.isFileURL ?? false
+    info.isNetworkResource = !isFile
+    info.isRemoteFile = isFile && Utility.isOnRemoteVolume(path)
 
     // set "date last opened" attribute. Not on a remote volume: those that cannot store attributes get a
     // "._" file next to the video instead, and it is a network request on the main thread.
@@ -2379,6 +2406,17 @@ class PlayerCore: NSObject {
     }
   }
 
+  /// mpv has executed the `stop` command.
+  ///
+  /// When that comes before it began to load the file, mpv never left the idle state, so no change of it follows.
+  /// While mpv still has a path it is unloading the file: the change of `idle-active` comes after that, and a
+  /// `quit` or `loadfile` sent sooner would write the watch later file without the position.
+  func stopFinished() {
+    guard info.state == .stopping, mpv.getFlag(MPVProperty.idleActive),
+          mpv.getString(MPVProperty.path) == nil else { return }
+    idleActiveChanged()
+  }
+
   func idleActiveChanged() {
     if receivedEndFileWhileLoading && info.state == .starting {
       DispatchQueue.main.async { [unowned self] in
@@ -2401,17 +2439,20 @@ class PlayerCore: NSObject {
         self.currentController.close()
       }
     }
-    if info.state != .loading {
+    // The change of `idle-active` may still follow after `stopFinished` has done this.
+    if ![.loading, .idle, .shuttingDown, .shutDown].contains(info.state) {
       log("Playback has stopped")
       info.state = .idle
       // An idle player waits in the pool for reuse. Without this mpv keeps its video output, and with
       // it the swapchain and textures of a window that is closed. Opening a file sets it back.
       mpv.setString(MPVOption.Window.forceWindow, "no", level: .verbose)
+      info.thumbnailsReady = false
+      info.thumbnails = []
       postNotification(.iinaPlayerStopped)
       if let pendingUrl {
         self.pendingUrl = nil
         log("Processing pending open")
-        open(pendingUrl, shouldAutoLoad: pendingAutoLoad)
+        open(pendingUrl, shouldAutoLoad: pendingAutoLoad, followedBy: pendingRest)
       }
     }
   }
@@ -2738,6 +2779,10 @@ class PlayerCore: NSObject {
       // The timer can't be stopped if the mini player is being used as it always displays the OSC
       // or if the timer is updating the information being displayed in the Touch Bar.
       useTimer = true
+    } else if mainWindow.loaded, mainWindow.pipStatus == .notInPIP,
+              mainWindow.window?.occlusionState.contains(.visible) != true {
+      // Nobody can see what the timer updates. `windowDidChangeOcclusionState` calls this again.
+      useTimer = false
     } else if info.isStreamed {
       // May need to show, hide, or update buffering indicator at any time.
       useTimer = true
@@ -3276,7 +3321,7 @@ extension PlayerCore: FFmpegControllerDelegate {
 
   func didUpdate(_ thumbnails: [FFThumbnail]?, forFile filename: String, withProgress progress: Int) {
     DispatchQueue.main.async { [self] in
-      guard info.currentURL?.path == filename, !info.thumbnailsReady else { return }
+      guard info.state.active, info.currentURL?.path == filename, !info.thumbnailsReady else { return }
       log("Got new thumbnails, progress \(progress)")
       if let thumbnails {
         info.$thumbnails.withLock { $0.append(contentsOf: thumbnails) }
@@ -3291,12 +3336,13 @@ extension PlayerCore: FFmpegControllerDelegate {
       guard let url = info.currentURL, url.path == filename else { return }
       log("Got all thumbnails, succeeded=\(succeeded)")
       guard succeeded else { return }
-      thumbnailsCompleted(thumbnails)
       if let cacheName = info.mpvMd5 {
         backgroundQueue.async {
           ThumbnailCache.write(thumbnails, forName: cacheName, forVideo: url)
         }
       }
+      guard info.state.active else { return }
+      thumbnailsCompleted(thumbnails)
       events.emit(.thumbnailsReady)
     }
   }

@@ -40,7 +40,7 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
     }
 
     // A script stuck in a loop never answers; give up and let the click through to the video.
-    let deadline = Date(timeIntervalSinceNow: 0.5)
+    let deadline = Date(timeIntervalSinceNow: 0.1)
     while !finished && deadline.timeIntervalSinceNow > 0 {
       RunLoop.current.run(mode: .default, before: deadline)
     }
@@ -158,7 +158,7 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
 
   private func _simpleModeSetStyle(_ style: String) {
     Utility.executeOnMainThread {
-      evaluateJavaScript("window.iina._simpleModeSetStyle(`\(style)`)") { (_, error) in
+      evaluateJavaScript("window.iina._simpleModeSetStyle(\(JavascriptMessageHub.literal(style)))") { (_, error) in
         if let error {
           Logger.log(error.localizedDescription, level: .error, subsystem: self.pluginInstance.subsystem)
         }
@@ -168,7 +168,7 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
 
   private func _simpleModeSetContent(_ content: String) {
     Utility.executeOnMainThread {
-      evaluateJavaScript("window.iina._simpleModeSetContent(`\(content)`)") { (_, error) in
+      evaluateJavaScript("window.iina._simpleModeSetContent(\(JavascriptMessageHub.literal(content)))") { (_, error) in
         if let error {
           Logger.log(error.localizedDescription, level: .error, subsystem: self.pluginInstance.subsystem)
         }

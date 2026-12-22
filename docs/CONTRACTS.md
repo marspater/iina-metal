@@ -78,7 +78,7 @@ The app repo copies `drop/lib` to `deps/lib`, `drop/include` to `deps/include`, 
 
 | Item | Value |
 |---|---|
-| VR shader | mpv360's `mpv360.glsl`, unmodified, with its licence. Parameter names as upstream |
+| VR shader | mpv360's `mpv360.glsl` with its licence. One change: it draws at the window's size (`WIDTH`/`HEIGHT OUTPUT`) instead of the source's. Parameter names as upstream |
 | Shader list etiquette | Each plugin adds and removes only its own entries in `glsl-shaders`, with `change-list ... append` and `remove`. Neither ever uses `set` or `clr` |
 | How the upscaler knows VR is on | It checks whether `glsl-shaders` contains `mpv360.glsl`. No other channel |
 | Shader location | Inside the plugin that uses it. Resolved with the plugin API's own path handling, never a hard-coded user path, never a download |

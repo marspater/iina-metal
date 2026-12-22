@@ -39,8 +39,8 @@ class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
       return nil
     }
     let eventName = String(splitted[1])
-    if isMpv && isPropertyChangedListener && player!.mpv.observeProperties[eventName] == nil {
-      player!.mpv.observe(property: eventName)
+    if isMpv && isPropertyChangedListener {
+      player!.mpv.observeForPlugin(property: eventName)
     }
     let name = EventController.Name(event)
     let id = player!.events.addListener(JavascriptAPIEventCallback(callback), for: name)

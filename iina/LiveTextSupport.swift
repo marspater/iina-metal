@@ -124,6 +124,8 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
     analysisTask = Task { [weak self] in
       guard let self else { return }
       do {
+        // The next seek cancels this task, so a run of them takes one screenshot.
+        try await Task.sleep(for: .milliseconds(200))
         guard let image = await videoView.videoLayer.captureSnapshot() else {
           liveTextLog("Failed to capture frame for image analysis", level: .warning)
           return

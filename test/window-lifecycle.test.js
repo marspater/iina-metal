@@ -94,7 +94,39 @@ ok("the path menu of a remote file with \"..\" ends",
   /part != "\.\."/.test(pathMenu) && !/\.standardizedFileURL\b|standardizingPath/.test(pathMenu) && /parent\.path\.count < current\.path\.count/.test(pathMenu));
 
 ok("opening a file does not undo force-window=immediate",
-  !/forceWindow, "yes"/.test(core) && /forceWindow, "immediate"[^]*?command\(\.loadfile/.test(core));
+  !/forceWindow, "yes"/.test(core) && /forceWindow, "immediate"[^]*?asyncCommand\(\.loadfile/.test(core));
+const openMain = body(core, "private func openMainWindow(");
+ok("opening a file does not wait for the video output, and nothing sent for it can be overtaken",
+  /setStringAsync\(MPVOption\.Window\.forceWindow, "immediate"[^]*?asyncCommand\(\.loadfile[^]*?pendingAppends = rest\[\.\.\.\]\s*sendPendingAppends\(\)/.test(openMain) &&
+  !/forceWindow/.test(body(core, "func initVideo()")) &&
+  /asyncCommand\(\.stop/.test(core) && !/\bcommand\(\.stop/.test(core));
+const mpvSourceForAppends = src.read("iina/MPVController.swift") || "";
+ok("a large folder is sent in parts, and what mpv refuses is kept",
+  /while appendsInFlight < 500, let url = pendingAppends\.first,\s*mpv\.playlistAppendAsync\([^{]*\{\s*pendingAppends\.removeFirst\(\)\s*appendsInFlight \+= 1/.test(core) &&
+  /appendsInFlight -= 1\s*sendPendingAppends\(\)/.test(body(core, "func playlistAppendFinished()")) &&
+  /UserData\.playlistAppend \{\s*DispatchQueue\.main\.async \{ self\.player\.playlistAppendFinished\(\)/.test(mpvSourceForAppends) &&
+  /pendingAppends = \[\]/.test(body(core, "func stop()")));
+ok("files refused with no append in flight are tried again, but not after a stop or a shutdown",
+  /guard appendsInFlight == 0, !pendingAppends\.isEmpty, mpv\.mpv != nil else \{ return \}\s*DispatchQueue\.main\.asyncAfter[^\n]*sendPendingAppends\(\)/
+    .test(body(core, "private func sendPendingAppends()")));
+ok("the mini player's clock is refreshed once the player is in music mode",
+  /isInMiniPlayer = true\s*refreshSyncUITimer\(\)/.test(mini));
+ok("a stop that arrives before mpv began to load still ends in idle",
+  /UserData\.stop \{\s*DispatchQueue\.main\.async \{ self\.player\.stopFinished\(\)/.test(src.read("iina/MPVController.swift") || "") &&
+  /\.stopping, mpv\.getFlag\(MPVProperty\.idleActive\),\s*mpv\.getString\(MPVProperty\.path\) == nil[^]*?idleActiveChanged\(\)/.test(body(core, "func stopFinished()")));
+ok("the files opened with the first one survive a wait for the previous file to stop",
+  (core.match(/pendingUrl = url\s*pendingRest = rest/g) || []).length === 2 && /followedBy: pendingRest/.test(core));
+ok("a playlist entry that is not a URL does not end the app", !/currentURL!/.test(body(core, "func fileStarted(")));
+ok("a crop chosen before the video size is known does not end the app", !/video(Width|Height)!/.test(body(core, "func setCrop(fromString")));
+ok("the timer that updates the player stops while nobody can see it",
+  /occlusionState\.contains\(\.visible\) != true \{[^]*?useTimer = false/.test(body(core, "func refreshSyncUITimer()")) &&
+  /func windowDidChangeOcclusionState[^]*?refreshSyncUITimer\(\)/.test(win));
+ok("a closed player keeps no thumbnails", /info\.thumbnails = \[\]/.test(body(core, "func idleActiveChanged()")));
+const thumbnailWrite = body(src.read("iina/ThumbnailCache.swift") || "", "static func write(");
+ok("the thumbnail cache is written in one step", /options: \.atomic/.test(thumbnailWrite) && !/createFile/.test(thumbnailWrite));
+ok("the live resize flag is cleared before any early return",
+  [win, src.read("iina/MiniPlayerWindowController.swift") || ""].every((text) =>
+    /^[^\n]*\n\s*videoView\.videoLayer\.inLiveResize = false/.test(body(text, "func windowDidEndLiveResize("))));
 ok("the Touch Bar support does not retain its player",
   /private unowned let player: PlayerCore/.test(src.read("iina/TouchBarSupport.swift") || ""));
 ok("a plugin's player outlives its mpv shutdown, then leaves no core or observer behind",
@@ -102,6 +134,10 @@ ok("a plugin's player outlives its mpv shutdown, then leaves no core or observer
   /mpv\.mpvUninitRendering\(\)[^]*?retainedForShutdown = nil/.test(body(core, "func mpvHasShutdown()")) &&
   /deinit \{[^]*?TouchBarSettings\.shared\.removeObserver/.test(core));
 const events = src.read("iina/MPVController.swift") || "";
+ok("compiled shaders are kept between launches, unless the user's configuration says otherwise",
+  /setOptionString\(MPVOption\.GPURendererOptions\.gpuShaderCacheDir,\s*Utility\.cacheURL[^]*?ProgramBehavior\.configDir/.test(events));
+ok("a command mpv refuses does not end the app",
+  !/chkErr/.test(body(events, "func command(_ command")) && !/chkErr/.test(body(events, "func asyncCommand(")));
 ok("work for a playlist entry mpv has left is dropped",
   (events.match(/guard !isSuperseded\(\w+\) else \{ return \}/g) || []).length === 2 &&
   /backgroundQueueTicket\.withLock \{ \$0 \+= 1 \}\s*\/\/ Send load file command/.test(core));

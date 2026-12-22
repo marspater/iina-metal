@@ -327,9 +327,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
        FileManager.default.fileExists(atPath: pluginPath),
        let contents = try? FileManager.default.contentsOfDirectory(atPath: pluginPath) {
       let packages = contents.filter { $0.hasSuffix(".iinaplgz") }.sorted()
-      let infos = packages.map { JavascriptPlugin.info(ofPackageAt: URL(fileURLWithPath: pluginPath.appending("/\($0)"))) }
-      // The versions are part of the signature, so a fixed bundled plugin is looked at again.
-      let signature = zip(packages, infos).map { "\($0) \($1?.version ?? "")" }.joined(separator: "\n")
+      // The size and date are part of the signature, so a fixed bundled plugin is looked at again. Reading the
+      // versions would mean unpacking every package on every launch.
+      let signature = packages.map {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: pluginPath.appending("/\($0)"))
+        let date = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\($0) \(attributes?[.size] as? Int ?? 0) \(date)"
+      }.joined(separator: "\n")
       // A build can bundle a plugin that did not exist when the app first ran, so the install cannot
       // be a first-run step: the copy in the build that predates the plugin never looks at it. Each
       // plugin records whether this installation has installed it and whether the user removed it,
@@ -337,9 +341,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       if !packages.isEmpty,
          signature != UserDefaults.standard.string(forKey: Self.defaultPluginsSignatureKey) {
         var hasError = false
-        for (package, info) in zip(packages, infos) {
+        for package in packages {
           let url = URL(fileURLWithPath: pluginPath.appending("/\(package)"))
-          guard let info else {
+          guard let info = JavascriptPlugin.info(ofPackageAt: url) else {
             hasError = true
             Logger.log("Cannot read the identifier of the bundled plugin \(package)", level: .error)
             continue

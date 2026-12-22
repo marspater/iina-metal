@@ -134,6 +134,9 @@ final class MPVHandleGate: Sendable {
 class MPVController: NSObject {
   struct UserData {
     static let screenshot: UInt64 = 1000000
+    static let stop: UInt64 = 1000001
+    static let playlistAppend: UInt64 = 1000002
+    static let firstPluginObserver: UInt64 = 2000000
   }
 
   // The mpv_handle. Off the main thread, use it only inside `handleGate.use`.
@@ -643,6 +646,11 @@ class MPVController: NSObject {
     chkErr(setOptionString(MPVOption.GPURendererOptions.hdrPeakPercentile, "99.995", level: .verbose))
     chkErr(setOptionString(MPVOption.GPURendererOptions.hdrContrastRecovery, "0.30", level: .verbose))
 
+    // libmpv starts with `config=no` and then has no cache folder of its own, so without this every launch
+    // compiles every shader again.
+    chkErr(setOptionString(MPVOption.GPURendererOptions.gpuShaderCacheDir,
+                           Utility.cacheURL.appendingPathComponent("shader_cache").path, level: .verbose))
+
     // Set user defined conf dir.
     if Preference.bool(for: .enableAdvancedSettings),
        Preference.bool(for: .useUserDefinedConfDir),
@@ -833,9 +841,7 @@ class MPVController: NSObject {
     // to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
     guard mpv != nil else { return }
-    // Remove observers for mpv properties. Because 0 was passed for reply_userdata when registering
-    // mpv property observers all observers can be removed in one call.
-    mpv_unobserve_property(mpv, 0)
+    unobserveProperties()
   }
 
   /// Remove observers for IINA preferences.
@@ -853,9 +859,7 @@ class MPVController: NSObject {
     // in response to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
     guard mpv != nil else { return }
-    // Remove observers for mpv properties. Because 0 was passed for reply_userdata when
-    // registering mpv property observers all observers can be removed in one call.
-    mpv_unobserve_property(mpv, 0)
+    unobserveProperties()
     // Start mpv quitting. Even though this command is being sent using the synchronous
     // command API the quit command is special and will be executed by mpv asynchronously.
     command(.quit, level: .verbose)
@@ -891,7 +895,7 @@ class MPVController: NSObject {
     }
     let returnValue = mpv_command(self.mpv, &cargs)
     if checkError {
-      chkErr(returnValue)
+      logCommandError(command, returnValue)
     } else if let cb = returnValueCallback {
       cb(returnValue)
     }
@@ -903,9 +907,11 @@ class MPVController: NSObject {
     return mpv_command_string(mpv, rawString)
   }
 
+  /// - Returns: Whether mpv took the command. If not, no reply follows.
+  @discardableResult
   func asyncCommand(_ command: MPVCommand, args: [String?] = [], checkError: Bool = true,
-                    replyUserdata: UInt64, level: Logger.Level = .debug) {
-    guard mpv != nil else { return }
+                    replyUserdata: UInt64, level: Logger.Level = .debug) -> Bool {
+    guard mpv != nil else { return false }
     log("Asynchronously run command: \(command.rawValue) \(args.compactMap{$0}.joined(separator: " "))",
         level: level)
     var cargs = makeCArgs(command, args).map { $0.flatMap { UnsafePointer<CChar>(strdup($0)) } }
@@ -918,13 +924,37 @@ class MPVController: NSObject {
     }
     let returnValue = mpv_command_async(self.mpv, replyUserdata, &cargs)
     if checkError {
-      chkErr(returnValue)
+      logCommandError(command, returnValue)
     }
+    return returnValue >= 0
   }
 
-  func observe(property: String, format: mpv_format = MPV_FORMAT_DOUBLE) {
-    guard mpv != nil else { return }
-    mpv_observe_property(mpv, 0, property, format)
+  /// mpv refuses some commands in some states, such as `seek` while a file loads. That is no reason to quit.
+  private func logCommandError(_ command: MPVCommand, _ status: Int32) {
+    guard status < 0 else { return }
+    log("Command \(command.rawValue) failed: \(String(cString: mpv_error_string(status))) (\(status))", level: .error)
+  }
+
+  /// The reply ids of the properties observed for plugins only.
+  private var pluginObservers: [String: UInt64] = [:]
+
+  /// Observe a property for a plugin, in whatever format the property has.
+  ///
+  /// Observing it again replaces the first observer, so that the new listener gets the current value too.
+  func observeForPlugin(property: String) {
+    guard mpv != nil, observeProperties[property] == nil else { return }
+    let id = pluginObservers[property] ?? UserData.firstPluginObserver + UInt64(pluginObservers.count)
+    if pluginObservers.updateValue(id, forKey: property) != nil {
+      mpv_unobserve_property(mpv, id)
+    }
+    mpv_observe_property(mpv, id, property, MPV_FORMAT_NODE)
+  }
+
+  /// Remove the observers of the app and those of the plugins.
+  private func unobserveProperties() {
+    mpv_unobserve_property(mpv, 0)
+    pluginObservers.values.forEach { mpv_unobserve_property(mpv, $0) }
+    pluginObservers.removeAll()
   }
 
   // Set property
@@ -965,6 +995,26 @@ class MPVController: NSObject {
     }
     log("Set property to default: \(name)=\(value)", level: level)
     return mpv_set_property_string(mpv, name, value)
+  }
+
+  /// Set a property without waiting for mpv to finish with it.
+  ///
+  /// mpv's core works through these and `asyncCommand` in the order they were sent, but a synchronous call can
+  /// overtake them.
+  func setStringAsync(_ name: String, _ value: String, level: Logger.Level = .debug) {
+    guard mpv != nil else { return }
+    log("Set property: \(name)=\(value)", level: level)
+    value.withCString {
+      var data: UnsafePointer<CChar>? = $0
+      _ = mpv_set_property_async(mpv, 0, name, MPV_FORMAT_STRING, &data)
+    }
+  }
+
+  func setStringToDefaultAsync(_ name: String, level: Logger.Level = .debug) {
+    guard let value = MPVOptionDefaults.shared.getString(name) else {
+      return log("Failed to obtain default for option: \(name)", level: .error)
+    }
+    setStringAsync(name, value, level: level)
   }
 
   func getEnum<T: MPVOptionValue>(_ name: String) -> T {
@@ -1355,7 +1405,11 @@ class MPVController: NSObject {
         // condition, playback must be paused as soon as possible, so logging is done afterward.
         log("Pausing playback because \"pause when media is opened\" is enabled")
       }
-      DispatchQueue.main.async { self.player.fileEnded(dueToStopCommand) }
+      DispatchQueue.main.async { [self] in
+        player.fileEnded(dueToStopCommand)
+        // A stop right after loading began can leave `idle-active` without a change to report.
+        player.stopFinished()
+      }
 
     case MPV_EVENT_COMMAND_REPLY:
       let reply = event.pointee.reply_userdata
@@ -1373,6 +1427,18 @@ class MPVController: NSObject {
           break
         }
         DispatchQueue.main.async { self.player.screenshotCallback() }
+      } else if reply == MPVController.UserData.stop {
+        DispatchQueue.main.async { self.player.stopFinished() }
+      } else if event.pointee.error < 0 {
+        log("Asynchronous command failed: \(String(cString: mpv_error_string(event.pointee.error)))", level: .error)
+      }
+      if reply == MPVController.UserData.playlistAppend {
+        DispatchQueue.main.async { self.player.playlistAppendFinished() }
+      }
+
+    case MPV_EVENT_SET_PROPERTY_REPLY:
+      if event.pointee.error < 0 {
+        log("Cannot set a property: \(String(cString: mpv_error_string(event.pointee.error)))", level: .error)
       }
 
     case MPV_EVENT_QUEUE_OVERFLOW:
@@ -1722,13 +1788,17 @@ class MPVController: NSObject {
     case MPV_FORMAT_STRING:
       // The data is a `char *`, not a Swift string.
       data = property.data.bindMemory(to: UnsafePointer<CChar>?.self, capacity: 1).pointee.map { String(cString: $0) } ?? ""
+    case MPV_FORMAT_NODE:
+      data = (try? MPVNode.parse(property.data.bindMemory(to: mpv_node.self, capacity: 1).pointee)) ?? NSNull()
     default:
       data = 0
     }
     DispatchQueue.main.async { [self] in
       let eventName = EventController.Name("mpv.\(name).changed")
       if player.events.hasListener(for: eventName) {
-        player.events.emit(eventName, data: data)
+        // The app watches some properties without asking for their value, but a plugin expects it.
+        let withoutValue = observeProperties[name] == MPV_FORMAT_NONE
+        player.events.emit(eventName, data: withoutValue ? getNode(name) ?? NSNull() : data)
       }
     }
   }

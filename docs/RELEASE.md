@@ -53,10 +53,11 @@ CODE_SIGN_ENTITLEMENTS = iina/IINA.entitlements
 is enough for the machine that built the app to run it, and it is not enough for anyone else's
 Gatekeeper, which is the subject of the last section. The hardened runtime is on.
 `Configs/Release.xcconfig` turns off the base entitlements Xcode otherwise injects, so the signed
-app carries exactly the two the app needs:
+app carries exactly the three the app needs:
 
 ```
-com.apple.security.cs.allow-unsigned-executable-memory   (JavaScript plugins JIT)
+com.apple.security.cs.allow-jit                          (JavaScript plugins JIT)
+com.apple.security.cs.allow-unsigned-executable-memory   (LuaJIT, for mpv scripts)
 com.apple.security.cs.disable-library-validation         (the bundled dylibs in Frameworks)
 ```
 

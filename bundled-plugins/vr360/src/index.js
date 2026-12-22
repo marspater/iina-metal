@@ -105,15 +105,16 @@ function scheduleAspect() {
 /*
  * VR shows the whole window. A source packed as two eyes is twice as wide as
  * the picture it describes, so letting mpv fit the file's aspect ratio would
- * letterbox it into a strip; the restored value puts ordinary playback back.
+ * letterbox it into a strip. `keepaspect-window` would not do: it only stops
+ * the window from following the video. The restored value puts ordinary playback back.
  */
 var savedKeepaspect = null;
 
 function releaseAspectRatio() {
   if (savedKeepaspect !== null) return;
   try {
-    savedKeepaspect = mpv.getString("keepaspect-window");
-    mpv.set("keepaspect-window", "no");
+    savedKeepaspect = mpv.getString("keepaspect");
+    mpv.set("keepaspect", "no");
   } catch (e) {
     savedKeepaspect = null;
   }
@@ -122,7 +123,7 @@ function releaseAspectRatio() {
 function restoreAspectRatio() {
   if (savedKeepaspect === null) return;
   try {
-    mpv.set("keepaspect-window", savedKeepaspect);
+    mpv.set("keepaspect", savedKeepaspect);
   } catch (e) {
     // The window is going away anyway.
   }

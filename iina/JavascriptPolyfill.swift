@@ -69,7 +69,8 @@ class JavascriptPolyfill {
       self?.removeTimer(identifier: identifier)
     }
 
-    let require: @convention(block) (String) -> Any? = { [weak self] path in
+    // With `resolveOnly` just the path comes back, which is what the cache is keyed by.
+    let require: @convention(block) (String, Bool) -> Any? = { [weak self] path, resolveOnly in
       guard let instance = self?.plugin else { return nil }
       // currentFile is empty once loading has ended, as in a callback
       let currentPath = (instance.currentFile ?? (instance.isGlobal ? instance.plugin.globalEntryURL : nil) ?? instance.plugin.entryURL).deletingLastPathComponent()
@@ -77,10 +78,7 @@ class JavascriptPolyfill {
       guard isInsideFolder(requiredURL, root: instance.plugin.root) else {
         return nil
       }
-      return [
-        "path": requiredURL.path,
-        "module": instance.evaluateFile(requiredURL, asModule: true)
-      ] as [String: Any?]
+      return resolveOnly ? requiredURL.path : instance.evaluateFile(requiredURL, asModule: true)
     }
 
     context.setObject(clearInterval, forKeyedSubscript: "clearInterval" as NSString)
@@ -94,17 +92,15 @@ class JavascriptPolyfill {
 
 fileprivate let requirePolyfill = """
 require = (() => {
-  const cache = {};
+  const cache = new Map();
   return function (file) {
-    if (cache[file]) {
-      return cache[file];
-    }
-    const result = __require__(file);
-    if (result) {
-      cache[result.path] = result.module;
-      return result.module;
-    }
-    return undefined;
+    const path = __require__(file, true);
+    if (!path) return undefined;
+    if (cache.has(path)) return cache.get(path);
+    const exports = __require__(file, false);
+    // A file that failed to load is tried again next time.
+    if (exports !== undefined) cache.set(path, exports);
+    return exports;
   };
 })();
 """

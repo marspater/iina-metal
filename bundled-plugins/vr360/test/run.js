@@ -361,7 +361,7 @@ var canonical = path.join(__dirname, "..", "..", "shaders", "mpv360.glsl");
 check("the vendored shader is present", fs.existsSync(canonical), true);
 if (fs.existsSync(canonical)) {
   check(
-    "the carried copy is the vendored shader, unmodified",
+    "the carried copy is the vendored shader",
     shader.text === fs.readFileSync(canonical, "utf8"),
     true
   );
@@ -454,7 +454,7 @@ check("file-loaded reopens a closed window", ctx.windowClosed, false);
 
 // Disabling the plugin while a VR file plays must leave mpv as it was found.
 var prefState = {};
-var mpvState = { "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes" };
+var mpvState = { "glsl-shaders": ["/user/own.glsl"], keepaspect: "yes" };
 var fakes = {
   mpv: {
     getNative: function (name) { return mpvState[name]; },
@@ -487,7 +487,7 @@ vm.createContext(ctx);
 vm.runInContext(indexSource, ctx);
 handlers["iina.file-loaded"]();
 check("a VR file attaches the shader", mpvState, {
-  "glsl-shaders": ["/user/own.glsl", "/data/mpv360.glsl"], "keepaspect-window": "no",
+  "glsl-shaders": ["/user/own.glsl", "/data/mpv360.glsl"], keepaspect: "no",
 });
 // A side-by-side 360° picture has no shader value: stepping onto it turned VR360 off for good.
 var session = require(path.join(PLUGIN, "src", "session.js"));
@@ -505,7 +505,7 @@ ctx.syncPreferences();
 check("settings changed during playback apply", [session.state.sampling, session.state.overrides.eye], ["linear", "right"]);
 handlers["iina.plugin-will-unload"]();
 check("unloading the plugin leaves mpv as it was", mpvState, {
-  "glsl-shaders": ["/user/own.glsl"], "keepaspect-window": "yes",
+  "glsl-shaders": ["/user/own.glsl"], keepaspect: "yes",
 });
 
 // ---------------------------------------------------------------------------
