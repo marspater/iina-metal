@@ -105,6 +105,8 @@ const MODE_SCALERS = {
 // 3420x1924 at 60 fps (395 million a second); 5K at 60 fps is 885 million.
 // shortcut: placed between those two, not measured on a 5K display; move it once somebody has.
 const MAX_OUTPUT_PIXELS_PER_SECOND = 600e6;
+// Until the frame rate is known, a scaler that could be too slow is left out.
+const ASSUMED_FPS = 60;
 
 // Shaders that failed the HDR luminance check are listed here and dropped for HDR sources only.
 // Every mode is still to be checked against the 2% luminance target; until then nothing is excluded.
@@ -314,9 +316,9 @@ function planUpscaling(input) {
       } else {
         const lumaInfo = SHADER_FILES[lumaKey];
         const fit = Math.min(ow / vw, oh / vh);
-        const outputRate = vw * vh * fit * fit * (Number(video.fps) || 0);
+        const outputRate = vw * vh * fit * fit * (Number(video.fps) || ASSUMED_FPS);
 
-        // Only the default gives way: a scaler the user chose stays, and so does an unknown frame rate.
+        // Only the default gives way: a scaler the user chose stays.
         const isDefault = !isLowRes && lumaKey === MODE_SCALERS.liveActionHd;
         if (!isDefault || outputRate <= MAX_OUTPUT_PIXELS_PER_SECOND) shaders.push(lumaKey);
 

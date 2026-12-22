@@ -319,7 +319,8 @@ test("the default HD scaler is left out above the output pixel budget", () => {
   assert.deepEqual(shaders(1920, 1080, 5120, 2880, 60), ["CfL_Prediction"]);
   assert.deepEqual(shaders(3840, 2160, 5120, 2880, 59.94), ["CfL_Prediction"]);
   assert.deepEqual(shaders(1920, 1080, 3420, 2224, 60), full, "the built-in panel, measured without drops");
-  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 0), full, "an unknown frame rate");
+  assert.deepEqual(shaders(1920, 1080, 5120, 2880, 0), ["CfL_Prediction"], "an unknown frame rate counts as 60");
+  assert.deepEqual(shaders(1920, 1080, 3420, 2224, 0), full, "an unknown frame rate on the built-in panel");
   assert.deepEqual(shaders(1920, 1080, 5120, 2880, 60, "ravu-lite-ar-r4"), ["CfL_Prediction", "ravu-lite-ar-r4"]);
 });
 

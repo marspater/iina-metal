@@ -97,9 +97,17 @@ ok("opening a file does not undo force-window=immediate",
   !/forceWindow, "yes"/.test(core) && /forceWindow, "immediate"[^]*?asyncCommand\(\.loadfile/.test(core));
 const openMain = body(core, "private func openMainWindow(");
 ok("opening a file does not wait for the video output, and nothing sent for it can be overtaken",
-  /setStringAsync\(MPVOption\.Window\.forceWindow, "immediate"[^]*?asyncCommand\(\.loadfile[^]*?playlistAppendAsync/.test(openMain) &&
+  /setStringAsync\(MPVOption\.Window\.forceWindow, "immediate"[^]*?asyncCommand\(\.loadfile[^]*?pendingAppends = rest\[\.\.\.\]\s*sendPendingAppends\(\)/.test(openMain) &&
   !/forceWindow/.test(body(core, "func initVideo()")) &&
   /asyncCommand\(\.stop/.test(core) && !/\bcommand\(\.stop/.test(core));
+const mpvSourceForAppends = src.read("iina/MPVController.swift") || "";
+ok("a large folder is sent in parts, and what mpv refuses is kept",
+  /while appendsInFlight < 500, let url = pendingAppends\.first,\s*mpv\.playlistAppendAsync\([^{]*\{\s*pendingAppends\.removeFirst\(\)\s*appendsInFlight \+= 1/.test(core) &&
+  /appendsInFlight -= 1\s*sendPendingAppends\(\)/.test(body(core, "func playlistAppendFinished()")) &&
+  /UserData\.playlistAppend \{\s*DispatchQueue\.main\.async \{ self\.player\.playlistAppendFinished\(\)/.test(mpvSourceForAppends) &&
+  /pendingAppends = \[\]/.test(body(core, "func stop()")));
+ok("the mini player's clock is refreshed once the player is in music mode",
+  /isInMiniPlayer = true\s*refreshSyncUITimer\(\)/.test(mini));
 ok("a stop that arrives before mpv began to load still ends in idle",
   /UserData\.stop \{\s*DispatchQueue\.main\.async \{ self\.player\.stopFinished\(\)/.test(src.read("iina/MPVController.swift") || "") &&
   /\.stopping, mpv\.getFlag\(MPVProperty\.idleActive\),\s*mpv\.getString\(MPVProperty\.path\) == nil[^]*?idleActiveChanged\(\)/.test(body(core, "func stopFinished()")));

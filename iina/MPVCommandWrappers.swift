@@ -16,8 +16,8 @@ extension MPVController {
   }
 
   /// Adds the item after the asynchronous commands already sent, such as the `loadfile` that starts the playlist.
-  func playlistAppendAsync(_ path: String) {
-    asyncCommand(.loadfile, args: [path, "append"], replyUserdata: 0, level: .verbose)
+  func playlistAppendAsync(_ path: String) -> Bool {
+    asyncCommand(.loadfile, args: [path, "append"], replyUserdata: UserData.playlistAppend, level: .verbose)
   }
 
   func playlistMove(_ from: Int, to: Int) {

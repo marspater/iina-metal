@@ -135,6 +135,7 @@ class MPVController: NSObject {
   struct UserData {
     static let screenshot: UInt64 = 1000000
     static let stop: UInt64 = 1000001
+    static let playlistAppend: UInt64 = 1000002
     static let firstPluginObserver: UInt64 = 2000000
   }
 
@@ -906,9 +907,11 @@ class MPVController: NSObject {
     return mpv_command_string(mpv, rawString)
   }
 
+  /// - Returns: Whether mpv took the command. If not, no reply follows.
+  @discardableResult
   func asyncCommand(_ command: MPVCommand, args: [String?] = [], checkError: Bool = true,
-                    replyUserdata: UInt64, level: Logger.Level = .debug) {
-    guard mpv != nil else { return }
+                    replyUserdata: UInt64, level: Logger.Level = .debug) -> Bool {
+    guard mpv != nil else { return false }
     log("Asynchronously run command: \(command.rawValue) \(args.compactMap{$0}.joined(separator: " "))",
         level: level)
     var cargs = makeCArgs(command, args).map { $0.flatMap { UnsafePointer<CChar>(strdup($0)) } }
@@ -923,6 +926,7 @@ class MPVController: NSObject {
     if checkError {
       logCommandError(command, returnValue)
     }
+    return returnValue >= 0
   }
 
   /// mpv refuses some commands in some states, such as `seek` while a file loads. That is no reason to quit.
@@ -1428,6 +1432,9 @@ class MPVController: NSObject {
       } else if event.pointee.error < 0 {
         log("Asynchronous command failed: \(String(cString: mpv_error_string(event.pointee.error)))", level: .error)
       }
+      if reply == MPVController.UserData.playlistAppend {
+        DispatchQueue.main.async { self.player.playlistAppendFinished() }
+      }
 
     case MPV_EVENT_SET_PROPERTY_REPLY:
       if event.pointee.error < 0 {
@@ -1789,7 +1796,9 @@ class MPVController: NSObject {
     DispatchQueue.main.async { [self] in
       let eventName = EventController.Name("mpv.\(name).changed")
       if player.events.hasListener(for: eventName) {
-        player.events.emit(eventName, data: data)
+        // The app watches some properties without asking for their value, but a plugin expects it.
+        let withoutValue = observeProperties[name] == MPV_FORMAT_NONE
+        player.events.emit(eventName, data: withoutValue ? getNode(name) ?? NSNull() : data)
       }
     }
   }

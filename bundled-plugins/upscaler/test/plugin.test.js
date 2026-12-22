@@ -33,6 +33,7 @@ function createHost(options = {}) {
     options.preferences || {},
   );
   const timers = [];
+  const intervals = [];
   // mpv can refuse a command while it rebuilds its filters; `failRemoves` / `failAppends` make the
   // first N shader removals or appends fail so those paths are exercised.
   let failRemoves = options.failRemoves || 0;
@@ -185,7 +186,7 @@ function createHost(options = {}) {
     iina,
     require: (file) => require(path.join(PLUGIN_ROOT, file)),
     setTimeout: (fn) => timers.push(fn),
-    setInterval: () => 0,
+    setInterval: (fn) => intervals.push(fn),
     clearTimeout: () => {},
     clearInterval: () => {},
   };
@@ -215,6 +216,10 @@ function createHost(options = {}) {
     },
     flush() {
       while (timers.length > 0) timers.shift()();
+    },
+    tick() {
+      intervals.forEach((fn) => fn());
+      this.flush();
     },
     emit(name) {
       events[name]();
@@ -454,6 +459,37 @@ test("a chain mpv keeps refusing is retried a few times and then left alone", ()
   host.emit("iina.window-resized");
   host.emit("iina.window-resized");
   assert.equal(host.appended().length, attempts, "the refused chain stops re-running itself");
+});
+
+test("a chain another script reordered is put back in order", () => {
+  const host = createHost();
+  host.start();
+  const planned = host.properties["glsl-shaders"].slice();
+  assert.equal(planned.length, 2);
+  host.properties["glsl-shaders"].reverse();
+  host.events["sidebar:toggleAutoOnly"]();
+  host.flush();
+  assert.deepEqual(host.properties["glsl-shaders"], planned);
+});
+
+test("the measured frame rate replaces a wrong or missing one from the container", () => {
+  const onLargeScreen = { "osd-width": 5120, "osd-height": 2880 };
+  const names = (host) => shaderNames(host.properties["glsl-shaders"]);
+  const cases = [
+    [1000, 24, ["CfL_Prediction.glsl"], ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]],
+    [undefined, 24, ["CfL_Prediction.glsl"], ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"]],
+    [1, 60, ["CfL_Prediction.glsl", "ravu-zoom-ar-r3.hook"], ["CfL_Prediction.glsl"]],
+  ];
+  for (const [container, measured, first, then] of cases) {
+    const host = createHost({ video: Object.assign({ "container-fps": container }, onLargeScreen) });
+    host.start();
+    assert.deepEqual(names(host), first, `container says ${container}`);
+    host.tick();
+    assert.deepEqual(names(host), first, "nothing measured yet");
+    host.setVideo({ "estimated-vf-fps": measured });
+    host.tick();
+    assert.deepEqual(names(host), then, `measured ${measured}`);
+  }
 });
 
 test("an inherited chroma scaler comes back when the plugin is switched off", () => {

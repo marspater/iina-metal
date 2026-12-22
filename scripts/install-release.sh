@@ -95,12 +95,16 @@ target="$destination/$name"
 
 # A running copy holds the old bundle open; replacing it underneath is how you get a broken install
 # that looks fine until the next launch.
-running="$(ps -axww -o pid=,command= | grep -F "$target/Contents/MacOS/" | grep -v grep | head -3)"
-if [[ -n "$running" ]]; then
-  say "install-release: this copy is running:" >&2
-  say "$running" >&2
-  refuse "quit it before installing over it"
-fi
+refuse_if_running() {
+  local running
+  running="$(ps -axww -o pid=,command= | grep -F "$target/Contents/MacOS/" | grep -v grep | head -3)"
+  if [[ -n "$running" ]]; then
+    say "install-release: this copy is running:" >&2
+    say "$running" >&2
+    refuse "quit it before installing over it"
+  fi
+}
+refuse_if_running
 say "running: none"
 
 mkdir -p "$destination" || refuse "cannot create $destination"
@@ -124,6 +128,7 @@ rm -rf "$staging"
 ditto "$app" "$staging" || refuse "copying $app into $destination failed"
 codesign --verify --deep --strict "$staging" 2>/dev/null ||
   refuse "the copy at $staging does not verify; nothing was installed"
+refuse_if_running  # it may have been opened during the copy
 
 if [[ -d "$target" ]]; then
   # A hidden name beside the target keeps the move on one volume; it only lives until the install ends.

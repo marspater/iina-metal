@@ -92,11 +92,15 @@ class JavascriptPolyfill {
 
 fileprivate let requirePolyfill = """
 require = (() => {
-  const cache = {};
+  const cache = new Map();
   return function (file) {
     const path = __require__(file, true);
     if (!path) return undefined;
-    return cache[path] || (cache[path] = __require__(file, false));
+    if (cache.has(path)) return cache.get(path);
+    const exports = __require__(file, false);
+    // A file that failed to load is tried again next time.
+    if (exports !== undefined) cache.set(path, exports);
+    return exports;
   };
 })();
 """

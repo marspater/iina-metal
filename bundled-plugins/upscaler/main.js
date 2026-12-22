@@ -184,6 +184,9 @@
       return null;
     }
 
+    // The container's frame rate can be wrong. mpv measures the real one once some frames have played.
+    const measuredFps = safeGetMpvNumber("estimated-vf-fps");
+
     return {
       width: Math.round(width),
       height: Math.round(height),
@@ -194,7 +197,8 @@
       gamma: safeGetMpvString("video-params/gamma"),
       primaries: safeGetMpvString("video-params/primaries"),
       sigPeak: safeGetMpvNumber("video-params/sig-peak"),
-      fps: safeGetMpvNumber("container-fps"),
+      fps: measuredFps || safeGetMpvNumber("container-fps"),
+      fpsMeasured: measuredFps > 0,
     };
   }
 
@@ -318,8 +322,9 @@
       lastPlanSig = "";
 
       // The next file often needs the same chain. Taking it out and putting it back would show a frame without it.
-      const inPlace = chain.length === ownedShaderPaths.length &&
-        chain.every((entry, i) => entry.path === ownedShaderPaths[i] && listed.includes(entry.path));
+      const ownedInList = listed.filter((p) => ownedSet.has(p));
+      const inPlace = chain.length === ownedShaderPaths.length && chain.length === ownedInList.length &&
+        chain.every((entry, i) => entry.path === ownedInList[i]);
 
       // List etiquette: remove ONLY our own previously appended shaders, then append ours.
       const removedAll = inPlace || removeOwnedShaders();
@@ -468,11 +473,17 @@
     applyPlan(false);
   }
 
+  function everyTwoSeconds() {
+    syncPreferencesFromSettings();
+    // The plan for the first frame had to trust the container's frame rate.
+    if (state.video && !state.video.fpsMeasured && safeGetMpvNumber("estimated-vf-fps") > 0) scheduleUpdate(false);
+  }
+
   // The player is reused for the next file after its window closed; teardown ended the timers.
   function reopenWindow() {
     if (!windowClosed) return;
     windowClosed = false;
-    if (prefTimer === null) prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+    if (prefTimer === null) prefTimer = setInterval(everyTwoSeconds, 2000);
   }
 
   function initializePlugin() {
@@ -567,7 +578,7 @@
       iinaEvent.on("mpv.osd-height.changed", () => scheduleUpdate(false));
 
       scheduleUpdate(true);
-      prefTimer = setInterval(syncPreferencesFromSettings, 2000);
+      prefTimer = setInterval(everyTwoSeconds, 2000);
     });
 
     const stop = () => {

@@ -613,7 +613,26 @@ class PlayerCore: NSObject {
     info.justOpenedFile = true
     info.state = .loading
     mpv.asyncCommand(.loadfile, args: [path], replyUserdata: 0, level: .verbose)
-    rest.forEach { mpv.playlistAppendAsync($0.isFileURL ? $0.path : $0.absoluteString) }
+    pendingAppends = rest[...]
+    sendPendingAppends()
+  }
+
+  /// The files to follow the opened one that mpv does not have yet, and how many it has not replied to.
+  private var pendingAppends: ArraySlice<URL> = []
+  private var appendsInFlight = 0
+
+  /// mpv refuses asynchronous commands once 1000 replies are due, so a large folder goes in parts.
+  private func sendPendingAppends() {
+    while appendsInFlight < 500, let url = pendingAppends.first,
+          mpv.playlistAppendAsync(url.isFileURL ? url.path : url.absoluteString) {
+      pendingAppends.removeFirst()
+      appendsInFlight += 1
+    }
+  }
+
+  func playlistAppendFinished() {
+    appendsInFlight -= 1
+    sendPendingAppends()
   }
 
   static func loadKeyBindings() {
@@ -834,7 +853,6 @@ class PlayerCore: NSObject {
     let _ = miniPlayer.window
 
     miniPlayer.updateTitle()
-    refreshSyncUITimer()
     let playlistView = mainWindow.sidebars.playlistView
     // force initialize the view
     let _ = playlistView.view
@@ -868,6 +886,7 @@ class PlayerCore: NSObject {
     }
 
     isInMiniPlayer = true
+    refreshSyncUITimer()
 
     // restore layout
     if needRestoreLayout {
@@ -990,6 +1009,7 @@ class PlayerCore: NSObject {
   func stop() {
     guard info.state != .shutDown else { return }
     openRequest += 1  // a file still waiting for its volume was meant for what is being closed
+    pendingAppends = []
     savePlaybackPosition()
 
     // The player may already be stopped in which case the state must not be set to stopping.

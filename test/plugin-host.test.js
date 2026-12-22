@@ -69,12 +69,20 @@ const polyfill = (poly.match(/let requirePolyfill = """\n([^]*?)\n"""/) || [])[1
     __require__: (file, resolveOnly) => {
       if (file === "../../out.js") return undefined;
       const path = "/root/" + file.replace("./", "");
-      return resolveOnly ? path : (loads.push(path), { path });
+      if (resolveOnly) return path;
+      loads.push(path);
+      return { "/root/no.js": false, "/root/zero.js": 0, "/root/empty.js": "", "/root/broken.js": undefined, "/root/a.js": { path } }[path];
     },
   });
   js.runInContext(polyfill, scope);
   ok("require loads a file once, however its path is spelled",
     js.runInContext(`require("a.js") === require("./a.js") && require("../../out.js") === undefined`, scope) && loads.length === 1);
+  loads.length = 0;
+  ok("a module that exports false, 0 or an empty string is loaded once too",
+    js.runInContext(`[["no.js", false], ["zero.js", 0], ["empty.js", ""]].every(([f, v]) => require(f) === v && require(f) === v)`, scope) && loads.length === 3);
+  loads.length = 0;
+  ok("a module that failed to load is tried again",
+    js.runInContext(`require("broken.js") === undefined && require("broken.js") === undefined`, scope) && loads.length === 2);
 }
 ok("a property set on iina.core does not throw in strict mode", /set\(obj, prop, value\) \{[^}]*return true \}/.test(read("JavascriptAPICore.swift")));
 ok("setUIVisibility(false) hides the interface", /disableUI = !visible/.test(read("JavascriptAPICore.swift")));
@@ -88,6 +96,10 @@ const controller = read("MPVController.swift");
 ok("a property is observed for plugins in its own format, once",
   /mpv_unobserve_property\(mpv, id\)[^]*?mpv_observe_property\(mpv, id, property, MPV_FORMAT_NODE\)/.test(controller) &&
   /case MPV_FORMAT_NODE:\s*data = /.test(controller));
+ok("a property the app watches without its value still reaches plugins with it, and only once",
+  /observeProperties\[property\] == nil else \{ return \}/.test(controller) &&
+  /withoutValue = observeProperties\[name\] == MPV_FORMAT_NONE\s*player\.events\.emit\(eventName, data: withoutValue \? getNode\(name\) \?\? NSNull\(\) : data\)/.test(controller) &&
+  (controller.match(/events\.emit\(eventName, data:/g) || []).length === 1);
 ok("the plugins' observers are removed on both ways out", (controller.match(/^    unobserveProperties\(\)/gm) || []).length === 2);
 
 ok("a preference is checked before it is encoded, NaN included",
