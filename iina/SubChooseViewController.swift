@@ -39,7 +39,7 @@ class SubChooseViewController: NSViewController {
       self.context = context
       subtitles = subs
       userDoneAction = { subs in
-        resolver.fulfill(subs as! [S])
+        resolver.fulfill(subs.compactMap { $0 as? S })
       }
       userCanceledAction = {
         resolver.reject(OnlineSubtitle.CommonError.canceled)
