@@ -26,8 +26,9 @@ const planner = require(path.join(PLUGINS, "upscaler", "planner.js"));
 // this fork is the plugin's, entry by entry.
 const appSources = sources.at(process.env.IINA_SOURCE_REF);
 const appWriters = appSources
-  // The observe-table entry (MPV_FORMAT_NONE) is the one allowed mention outside MPVOption: it reads, never writes.
-  .find(/\bglslShaders\b(?!\s*:\s*MPV_FORMAT_NONE)/g, appSources.swiftFiles())
+  // Outside MPVOption the only allowed mentions are reads: the observe-table entry (MPV_FORMAT_NONE) and a
+  // `getNode` of the list, which the diagnostics view shows.
+  .find(/(?<!\bgetNode\(MPVOption\.GPURendererOptions\.)\bglslShaders\b(?!\s*:\s*MPV_FORMAT_NONE)/g, appSources.swiftFiles())
   .filter((hit) => !hit.file.endsWith("iina/MPVOption.swift"))
   .map((hit) => hit.file + ":" + hit.line);
 check("the app never writes glsl-shaders itself", appWriters, []);

@@ -639,7 +639,7 @@ class MainWindowController: PlayerWindowController {
       // is moved to a new screen such as when the window is on an external display and that display
       // is disconnected. In legacy full screen mode IINA is responsible for adjusting the window's
       // frame.
-      guard fsState.isFullscreen, Preference.bool(for: .useLegacyFullScreen) else { return }
+      guard case .fullscreen(legacy: true, _) = fsState else { return }
       setWindowFrameForLegacyFullScreen()
     }
 
@@ -1696,6 +1696,10 @@ class MainWindowController: PlayerWindowController {
 
     window.setFrame(frame, display: true, animate: false)
 
+    // This runs again after a display change, and the strip of the old screen must not stay.
+    cameraHousingWindow?.orderOut(self)
+    cameraHousingWindow = nil
+
     if unusable > 0 {
       // Force black background in camera housing. Cannot extend the window frame
       // to cover the area because window background is white in light theme.
@@ -2006,7 +2010,7 @@ class MainWindowController: PlayerWindowController {
       // This problem has been reported to Apple as:
       // "setTitleWithRepresentedFilename throws NSInvalidArgumentException: NSNextStepFrame _displayName"
       // Feedback number FB9789129
-      if Preference.bool(for: .useLegacyFullScreen) {
+      if window?.styleMask.contains(.titled) == false {
         window?.title = player.info.currentURL?.lastPathComponent ?? ""
       } else {
         window?.setTitleWithRepresentedFilename(player.info.currentURL?.path ?? "")

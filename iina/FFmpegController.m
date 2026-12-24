@@ -211,6 +211,10 @@ return -1;\
   int64_t duration = av_rescale_q(pFormatCtx->duration, AV_TIME_BASE_Q, pVideoStream->time_base);
   double interval = duration / (double)self.thumbnailCount;
   double timebaseDouble = av_q2d(pVideoStream->time_base);
+  // mpv counts from the start of the container, which can be before the video stream's, and either can be missing.
+  double startSeconds = pFormatCtx->start_time == AV_NOPTS_VALUE ? 0 : pFormatCtx->start_time / (double)AV_TIME_BASE;
+  int64_t streamStart = pVideoStream->start_time != AV_NOPTS_VALUE ? pVideoStream->start_time :
+    av_rescale_q((int64_t)(startSeconds * AV_TIME_BASE), AV_TIME_BASE_Q, pVideoStream->time_base);
   AVPacket packet;
 
   // For each preview point
@@ -218,7 +222,7 @@ return -1;\
     // The player has moved on to another file, whose thumbnails wait for this to return.
     if (isCancelled()) { return -1; }
 
-    int64_t seek_pos = interval * i + pVideoStream->start_time;
+    int64_t seek_pos = interval * i + streamStart;
 
     avcodec_flush_buffers(pCodecCtx);
 
@@ -284,7 +288,7 @@ return -1;\
                         width:pFrameRGB->width
                        height:pFrameRGB->height
                         index:i
-                     realTime:(pFrame->best_effort_timestamp * timebaseDouble)
+                     realTime:(pFrame->best_effort_timestamp * timebaseDouble - startSeconds)
                       forFile:file];
           break;
         }
@@ -296,7 +300,8 @@ return -1;\
   }
 
   // LOG_DEBUG(@"Thumbnails generated.");
-  return 0;
+  // Not one decoded frame is a failure, which must not be cached.
+  return _thumbnails.count > 0 ? 0 : -1;
   } @finally {
     // Each of these accepts a NULL pointer.
     sws_freeContext(sws_ctx);

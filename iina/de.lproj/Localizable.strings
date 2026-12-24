@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Größe nicht ändern";
 "settings.$DuplicateCurrentSet" = "Aktuelles Set… duplizieren";
 "settings.$FailedToLoadThePage" = "Fehler beim Laden der Seite.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Schriftart";
 "settings.$GetBrowserExtensionsForIINA" = "Browser-Erweiterung herunterladen";
 "settings.$GetPlugins" = "Plugins… laden";

@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Ne pas redimensionner";
 "settings.$DuplicateCurrentSet" = "Dupliquer l’ensemble actuel…";
 "settings.$FailedToLoadThePage" = "Échec du chargement de la page.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Police de caractères";
 "settings.$GetBrowserExtensionsForIINA" = "Téléchargez les extensions navigateur pour IINA";
 "settings.$GetPlugins" = "Obtenir les plugins…";

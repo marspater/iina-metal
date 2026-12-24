@@ -61,7 +61,6 @@ struct AppData {
   static let ytdlHelpLink = "https://github.com/rg3/youtube-dl/blob/master/README.md#readme"
   static let assrtRegisterLink = "https://secure.assrt.net/user/register.xml?redir=http%3A%2F%2Fassrt.net%2Fusercp.php"
   static let chromeExtensionLink = "https://chrome.google.com/webstore/detail/open-in-iina/pdnojahnhpgmdhjdhgphgdcecehkbhfo"
-  static let firefoxExtensionLink = "https://addons.mozilla.org/addon/open-in-iina-x"
   static let toneMappingHelpLink = "https://en.wikipedia.org/wiki/Tone_mapping"
   static let disableAnimationsHelpLink = "https://developer.apple.com/design/human-interface-guidelines/accessibility#Cognitive"
   static let mpvManualLink = "https://mpv.io/manual/stable"

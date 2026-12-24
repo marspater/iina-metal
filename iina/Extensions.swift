@@ -538,7 +538,8 @@ extension Data {
   }
   
   func saveToFolder(_ url: URL, filename: String) -> URL? {
-    let fileUrl = url.appendingPathComponent(filename)
+    // The name comes from a subtitle server, and a slash in it would name a folder.
+    let fileUrl = url.appendingPathComponent(filename.replacingOccurrences(of: "/", with: "_"))
     do {
       try self.write(to: fileUrl)
     } catch {

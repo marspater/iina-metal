@@ -117,13 +117,27 @@ if let dashIndex = userArgs.firstIndex(of: "--") {
   }
 }
 
-userArgs = userArgs.map { arg in
-  if !arg.hasPrefix("-"),
-    !Regex.url.matches(arg),
-    let encodedFilePath = arg.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-    let fileURL = URL(string: encodedFilePath, relativeTo: currentDirURL),
-    FileManager.default.fileExists(atPath: fileURL.path) {
-    return fileURL.path
+// The app skips the argument after a single-dash option (`-AppleLanguages "(pl)"`), so that is no file.
+var isOptionValue = false
+var openCount = 0
+var missingCount = 0
+
+userArgs = userArgs.compactMap { arg -> String? in
+  let wasValue = isOptionValue
+  isOptionValue = arg.count > 1 && arg.hasPrefix("-") && !arg.hasPrefix("--") && arg != "-w"
+  if !wasValue, !arg.hasPrefix("-") {
+    // An existing file wins over the URL pattern: a relative name may contain a colon.
+    let fileURL = URL(fileURLWithPath: arg, relativeTo: currentDirURL)
+    if FileManager.default.fileExists(atPath: fileURL.path) {
+      openCount += 1
+      return fileURL.path
+    }
+    guard Regex.url.matches(arg) else {
+      missingCount += 1
+      FileHandle.standardError.write(Data("iina-cli: no such file: \(arg)\n".utf8))
+      return nil
+    }
+    openCount += 1
   } else if arg == "-w" {
     return "--separate-windows"
   }
@@ -131,6 +145,10 @@ userArgs = userArgs.map { arg in
     keepRunning = true
   }
   return arg
+}
+
+if missingCount > 0, openCount == 0, !isStdin {
+  exit(EX_NOINPUT)
 }
 
 // Handle stdin
@@ -182,4 +200,6 @@ let signalSources = [SIGTERM, SIGINT].map { sig in
 
 if isStdin || keepRunning {
   task.waitUntilExit()
+  // The player's own status; a signal is reported the way a shell does.
+  exit(task.terminationReason == .uncaughtSignal ? 128 + task.terminationStatus : task.terminationStatus)
 }

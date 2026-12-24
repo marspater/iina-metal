@@ -520,14 +520,12 @@ extension PluginListView {
 
   @objc func uninstallAction(_ sender: NSMenuItem) {
     guard let currentPlugin = sender.representedObject as? JavascriptPlugin else { return }
-    Utility.quickAskPanel("plugin_uninstall", titleArgs: [currentPlugin.name], sheetWindow: view.window!) { response in
-      if response == .alertFirstButtonReturn {
-        currentPlugin.enabled = false
-        currentPlugin.remove()
-        PluginListView.pluginHasUpdate[currentPlugin.identifier] = nil
-        self.tableView.reloadData()
-        self.showUpdateCount()
-      }
+    Task { @MainActor in
+      // The manager also records the removal, so a bundled plugin does not come back.
+      guard await page.pluginManager.uninstall(currentPlugin) else { return }
+      PluginListView.pluginHasUpdate[currentPlugin.identifier] = nil
+      self.tableView.reloadData()
+      self.showUpdateCount()
     }
   }
 
@@ -696,6 +694,13 @@ fileprivate class PluginDetailsWindow: NSWindow {
     webView.loadFileURL(prefURL, allowingReadAccessTo: plugin.root)
   }
 
+  /// The About page is HTML, and everything it shows about the plugin comes from its Info.json.
+  private func escapeHTML(_ text: String) -> String {
+    return [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"), ("'", "&#39;")].reduce(text) {
+      $0.replacingOccurrences(of: $1.0, with: $1.1)
+    }
+  }
+
   private func generateAboutPage() {
     func entry(_ key: String, _ value: String) -> String {
       return """
@@ -705,11 +710,12 @@ fileprivate class PluginDetailsWindow: NSWindow {
     }
 
     func a(_ url: String) -> String {
+      let url = escapeHTML(url)
       return "<a href='\(url)'>\(url)</a></div>"
     }
 
-    var body = entry(ui.localized(.text_Identifier), plugin.identifier) +
-    entry(ui.localized(.text_Author), plugin.authorName)
+    var body = entry(ui.localized(.text_Identifier), escapeHTML(plugin.identifier)) +
+    entry(ui.localized(.text_Author), escapeHTML(plugin.authorName))
 
     if let url = plugin.authorURL, !url.isEmpty {
       body += entry(ui.localized(.text_Website), a(url))
@@ -722,18 +728,22 @@ fileprivate class PluginDetailsWindow: NSWindow {
     if let subProviders = plugin.subProviders {
       body += entry(
         "Registered Subtitle Providers",
-        subProviders.map { $0["name"] ?? "?" }.joined(separator: "<br>")
+        subProviders.map { escapeHTML($0["name"] ?? "?") }.joined(separator: "<br>")
       )
     }
 
-    let permissions = plugin.localizedPermissions(newLine: "<br>")
+    var permissions = plugin.localizedPermissions()
+    if let webPages = plugin.localizedWebPagesDisclosure() {
+      permissions.append(webPages)
+    }
+    permissions.append(JavascriptPlugin.localizedHistoryDisclosure())
     body += entry(
       "Permissions",
-      permissions.isEmpty ? NSLocalizedString("quicksetting.item_none", comment: "") :
-        permissions.map {
-          "<div class='perm \($0.isDangerous ? "dangerous" : "")'><b>\($0.name)</b><br>\($0.desc)</div>"
-        }.joined()
-  )
+      permissions.map {
+        let desc = escapeHTML($0.desc).replacingOccurrences(of: "\n", with: "<br>")
+        return "<div class='perm \($0.isDangerous ? "dangerous" : "")'><b>\(escapeHTML($0.name))</b><br>\(desc)</div>"
+      }.joined()
+    )
 
     webView.loadHTMLString(generateHTML(body: body), baseURL: nil)
   }
@@ -757,7 +767,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>\(plugin.name)</title>
+        <title>\(escapeHTML(plugin.name))</title>
     </head>
     <body>\(body)</body>
     </html>
@@ -843,7 +853,14 @@ extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
           let prefName = data[0] as? String else { return }
 
     if name == "set" {
-      plugin.preferences[prefName] = data[1]
+      // null removes the key; a value a plist cannot hold would stop every later save
+      if data[1] is NSNull {
+        plugin.preferences[prefName] = nil
+      } else if PropertyListSerialization.propertyList(data[1], isValidFor: .xml) {
+        plugin.preferences[prefName] = data[1]
+      } else {
+        Logger.log("JS:\(plugin.name) Preference page: the value of \(prefName) cannot be saved", level: .error)
+      }
     } else if name == "get" {
       var value: Any? = nil
       if let v = plugin.preferences[prefName] {

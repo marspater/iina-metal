@@ -154,6 +154,11 @@ class JavascriptAPIStandaloneWindow: JavascriptAPI, JavascriptAPIStandaloneWindo
     let h = h.isNumber ? CGFloat(h.toDouble()) : nil
     let x = x.isNumber ? CGFloat(x.toDouble()) : nil
     let y = y.isNumber ? CGFloat(y.toDouble()) : nil
+    // AppKit raises on NaN, infinity and a frame outside the Int32 range
+    guard [w, h, x, y].compactMap({ $0 }).allSatisfy({ abs($0) <= 1e9 }), w ?? 1 > 0, h ?? 1 > 0 else {
+      log("standaloneWindow.setFrame: Invalid frame", level: .error)
+      return
+    }
     Utility.executeOnMainThread {
       let window = pluginInstance.standaloneWindow;
       let rect = NSRect(x: x ?? window.frame.origin.x,

@@ -1004,7 +1004,6 @@
 "settings.$DoNotResize" = "不調整大小";
 "settings.$DuplicateCurrentSet" = "複製當前設定…";
 "settings.$FailedToLoadThePage" = "頁面讀取失敗";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "字體";
 "settings.$GetBrowserExtensionsForIINA" = "取得 IINA 的瀏覽器擴充功能";
 "settings.$GetPlugins" = "獲取插件…";

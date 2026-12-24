@@ -1,5 +1,6 @@
 #!/bin/bash
-# Static acceptance gate for the fork.
+# Acceptance gate for the fork that needs no player. It reads the sources, and it also runs
+# test/run.js, whose suites compile and run parts of the app where swiftc exists.
 #
 # Everything in the plan's acceptance matrix that can be checked without a player: the repo-level
 # suites, the source and linkage bans, and the bundle layout of a built app. The rows that need a

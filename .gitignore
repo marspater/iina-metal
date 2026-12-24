@@ -105,9 +105,6 @@ temp/
 # FileMerge backup
 *.orig
 
-browser/Firefox_Open_In_IINA/*
-!browser/Firefox_Open_In_IINA/manifest.json
-
 *.dylib
 *.so
 

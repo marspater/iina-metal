@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Yeniden boyutlandırma";
 "settings.$DuplicateCurrentSet" = "Geçerli kümeyi çoğalt…";
 "settings.$FailedToLoadThePage" = "Sayfa yüklenemedi.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Font";
 "settings.$GetBrowserExtensionsForIINA" = "IINA Tarayıcı Eklentisi’ni Edin";
 "settings.$GetPlugins" = "Eklentiler Al…";

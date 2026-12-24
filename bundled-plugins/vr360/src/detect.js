@@ -23,10 +23,8 @@
 /** Strip a URL down to its file name, without query string or extension. */
 function basename(url) {
   var s = String(url == null ? "" : url);
-  var cut = s.indexOf("#");
-  if (cut >= 0) s = s.slice(0, cut);
-  cut = s.indexOf("?");
-  if (cut >= 0) s = s.slice(0, cut);
+  // Only a web address has a query or fragment: in a file name "#" and "?" are ordinary characters.
+  if (/^https?:/i.test(s)) s = s.split(/[?#]/)[0];
   var slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
   if (slash >= 0) s = s.slice(slash + 1);
   try {

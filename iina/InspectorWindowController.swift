@@ -162,7 +162,7 @@ extension InspectorWindowController: NSToolbarDelegate {
 
   func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
     let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-    let labelKeys = ["tab_general", "tab_tracks", "tab_file", "tab_status"]
+    let labelKeys = ["tab_general", "tab_tracks", "tab_file", "tab_status", "tab_diagnostics"]
     let labels = labelKeys.map { ui.localized($0) }
     let segmentedControl = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: self, action: #selector(toolbarSegmentChanged(_:)))
     segmentedControl.selectedSegment = 0
@@ -180,6 +180,7 @@ class InspectorTabController: NSTabViewController {
     addTabViewItem(NSTabViewItem(viewController: TracksVC()))
     addTabViewItem(NSTabViewItem(viewController: FileVC()))
     addTabViewItem(NSTabViewItem(viewController: StatusVC()))
+    addTabViewItem(NSTabViewItem(viewController: DiagnosticsVC()))
   }
 }
 
@@ -988,5 +989,86 @@ class StatusVC: NSViewController, NSTableViewDelegate, NSTableViewDataSource, In
       // calling `reloadData(forRowIndexes:)` will get the same result but much more efficiently
       watchTableView.reloadData(forRowIndexes: IndexSet(0..<watchTableView.numberOfRows), columnIndexes: IndexSet(0..<watchTableView.numberOfColumns))
     }
+  }
+}
+
+// MARK: - Diagnostics text
+
+/// The text of the Diagnostics tab. It is pasted into bug reports, so it stays English and names no media file or folder.
+func playbackDiagnosticsText(read: (String) -> String?, shaders: [String], layer: String?,
+                             headroom: (current: Double, potential: Double)?) -> String {
+  func value(_ name: String) -> String {
+    let value = read(name) ?? ""
+    return value.isEmpty ? "n/a" : value
+  }
+  func colors(_ params: String) -> String {
+    ["primaries", "gamma", "sig-peak"].map { "\($0) \(value("\(params)/\($0)"))" }.joined(separator: ", ")
+  }
+  let room = headroom.map { String(format: "%.2f now, %.2f potential", $0.current, $0.potential) } ?? "n/a"
+  let names = shaders.map { ($0 as NSString).lastPathComponent }
+  return """
+    Video driver: \(value(MPVProperty.currentVo))
+    Video context: \(value(MPVProperty.currentGpuContext))
+    Audio driver: \(value(MPVProperty.currentAo))
+    Hardware decoder: \(value(MPVProperty.hwdecCurrent))
+    Video source: \(colors(MPVProperty.videoParams))
+    HDR target: \(colors(MPVProperty.videoTargetParams))
+    Video layer: \(layer ?? "n/a")
+    EDR headroom: \(room)
+    Dropped frames (output): \(value(MPVProperty.frameDropCount))
+    Dropped frames (decoder): \(value(MPVProperty.decoderFrameDropCount))
+    Delayed frames: \(value(MPVProperty.voDelayedFrameCount))
+    Mistimed frames: \(value(MPVProperty.mistimedFrameCount))
+    Output FPS: \(value(MPVProperty.estimatedVfFps))
+    Display FPS: \(value(MPVProperty.displayFps))
+    Shaders: \(names.isEmpty ? "none" : names.joined(separator: ", "))
+    """
+}
+
+// MARK: - Diagnostics tab
+
+class DiagnosticsVC: NSViewController, InspectorTabUpdating {
+  private let text = CommonField(style: .value)
+
+  override func loadView() {
+    let view = NSView()
+    self.view = view
+
+    text.maximumNumberOfLines = 0
+    text.lineBreakMode = .byWordWrapping
+    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    view.addSubview(text)
+    text.padding(topPadding, leadingPadding, trailingPadding)
+
+    let copyButton = NSButton(title: ui.localized("copy_diagnostics"), target: self, action: #selector(copyDiagnostics))
+    copyButton.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(copyButton)
+    copyButton.spacing(saperatorPadding, to: text)
+    copyButton.leadingAnchor.constraint(equalTo: text.leadingAnchor).isActive = true
+  }
+
+  func updateInfo(dynamic: Bool) {
+    DispatchQueue.main.async { [self] in
+      guard info.state.active, let controller = player.mpv else { return }
+      let window = player.mainWindow.loaded ? player.mainWindow : nil
+      let layer = window.map { window -> String in
+        let layer = window.videoView.videoLayer
+        let name = (layer.colorspace?.name as String?) ?? "unnamed colorspace"
+        return "\(name), EDR \(layer.wantsExtendedDynamicRangeContent ? "on" : "off")"
+      }
+      let headroom = window?.window?.screen.map {
+        (current: Double($0.maximumExtendedDynamicRangeColorComponentValue),
+         potential: Double($0.maximumPotentialExtendedDynamicRangeColorComponentValue))
+      }
+      let shaders = (controller.getNode(MPVOption.GPURendererOptions.glslShaders) as? [Any?])?.compactMap { $0 as? String }
+      let report = playbackDiagnosticsText(read: controller.getString, shaders: shaders ?? [], layer: layer, headroom: headroom)
+      // Setting the same text again would clear a selection the user is making.
+      if text.stringValue != report { text.stringValue = report }
+    }
+  }
+
+  @objc private func copyDiagnostics() {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text.stringValue, forType: .string)
   }
 }

@@ -293,19 +293,14 @@ fileprivate class BrowserExtensionView: SettingsAccessory.Base {
     super.init()
 
     let chromeBtn = linkButton(.text_Chrome, #selector(extChromeBtnAction))
-    let firefoxBtn = linkButton(.text_Firefox, #selector(extFirefoxBtnAction))
     let safariBtn = linkButton(.text_Safari, #selector(extSafariBtnAction), ["safari"])
-    let stackView = ui.hStack(safariBtn, chromeBtn, firefoxBtn)
+    let stackView = ui.hStack(safariBtn, chromeBtn)
     view.addSubview(stackView)
     stackView.padding(.top(0), .bottom(16), .leading(SettingsSubList.indent), .trailing(8))
   }
 
   @objc func extChromeBtnAction(_ sender: Any) {
     NSWorkspace.shared.open([URL(string: AppData.chromeExtensionLink)!], withApplicationAt: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") ?? NSWorkspace.shared.urlForApplication(toOpen: URL(string: "http://")!)!, configuration: NSWorkspace.OpenConfiguration())
-  }
-
-  @objc func extFirefoxBtnAction(_ sender: Any) {
-    NSWorkspace.shared.open([URL(string: AppData.firefoxExtensionLink)!], withApplicationAt: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.mozilla.firefox") ?? NSWorkspace.shared.urlForApplication(toOpen: URL(string: "http://")!)!, configuration: NSWorkspace.OpenConfiguration())
   }
 
   @objc func extSafariBtnAction() {

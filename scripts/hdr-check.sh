@@ -28,6 +28,9 @@
 # The layer's own state comes from the `layer-state:` line the app writes to its log, and for
 # standalone mpv from mpv's own layer log, which this script captures to a file per run.
 #
+# Only builds under HDR_CHECK_LAUNCH_ROOT are launched (default: ~/Projects/iina-metal/wt/app/hdr).
+# Set it to check any other checkout, for example HDR_CHECK_LAUNCH_ROOT="$PWD/.build".
+#
 # usage: scripts/hdr-check.sh [options]
 #   --app <path>      IINA Metal.app (default: $IINA_APP, else the .build of the checkout this script
 #                     lives in)
@@ -38,7 +41,9 @@
 #                     render list, see UPSCALER_SHADERS)
 #   --check-shaders   run the shader-name proof row 16 relies on and exit; no window, no lock
 #   --ui              also drive Picture in Picture and the mini player through the menus
-#   --endurance       include the 20 minute drop-count run (bench lock, battery power)
+#   --endurance       include the 20 minute drop-count run (bench lock, battery power):
+#                     scripts/lock.sh bench scripts/hdr-check.sh --only endurance --endurance
+#                     HDR_CHECK_ENDURANCE_SECONDS shortens it, for exercising the row itself
 #   --keep            keep the session directory
 #
 # Exit status: 0 every check that ran passed, 1 any failed, 2 the setup is unusable.
@@ -67,7 +72,7 @@ while [[ $# -gt 0 ]]; do
     --check-shaders) check_shaders=1; shift ;;
     --ui) ui=1; shift ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -824,9 +829,32 @@ def main():
                 readings["audio"] = player.audio
                 print(json.dumps(readings))
             elif action == "hold":
+                # Plays for the asked time and counts. A loop is a seek and mpv zeroes both counters on
+                # one, so they are summed from samples: a value that fell is a fresh count.
+                player.command("set_property", "loop-file", "inf")
+                duration = player.get("duration")
+                names = ("frame-drop-count", "vo-delayed-frame-count")
+                last = {name: player.get(name) for name in names}
+                total = dict(last)
+                position = player.get("time-pos")
+                played = 0.0
                 end = time.time() + seconds
                 while time.time() < end:
-                    time.sleep(0.5)
+                    time.sleep(1.0)
+                    # A property can be unavailable for a moment at a loop; the next sample covers it.
+                    # A player that is gone falls short of the time, and of vo-passes.
+                    for name in names:
+                        value = player.try_get(name)
+                        if value is not None:
+                            total[name] += value - last[name] if value >= last[name] else value
+                            last[name] = value
+                    now = player.try_get("time-pos")
+                    if now is not None:
+                        played += now - position if now >= position else duration - position + now
+                        position = now
+                total["vo-passes"] = player.try_get("vo-passes", timeout=5)
+                total["video-target-params"] = player.try_get("video-target-params", timeout=5)
+                emit({"props": total, "played": int(played), "log_path": player.log})
         except Exception as error:
             stderr = "player error: %s" % error
             sys.stderr.write(stderr + "\n")
@@ -834,7 +862,7 @@ def main():
             tail = player.quit()
             if tail.strip():
                 sys.stderr.write(tail)
-        if action in ("probe", "screenshot") and stderr:
+        if action in ("probe", "screenshot", "hold") and stderr:
             sys.exit(1)
     elif action == "playlist":
         rest = sys.argv[2:]
@@ -1738,24 +1766,34 @@ check_endurance() {  # row 17
     skipping "hdr10-4k endurance run (pass --endurance; needs the bench lock and battery power)"
     return
   fi
-  local json="$run/endurance.json"
-  "$(dirname "$0")/lock.sh" --prio 2 bench bash -c \
-    "python3 '$run/player.py' probe '$binary' '$run/endurance.mpvlog' '$media/hdr10-4k.mp4' --mpv-length=1200 > '$json'" \
-    2>"$run/endurance.err"
-  local drops delayed
-  read -r drops delayed <<<"$(python3 -c '
+  local json="$run/endurance.json" seconds="${HDR_CHECK_ENDURANCE_SECONDS:-1200}"
+  local label="hdr10-4k for $seconds seconds"
+  # lock.sh refuses to nest, so the bench lock has to be the one this script was started under.
+  if ! grep -qs "^${IINA_LOCK_HELD:-none} " "$root/scratch/locks/bench.lock"; then
+    no "$label: needs the bench lock (scripts/lock.sh bench scripts/hdr-check.sh --only endurance --endurance)"
+    return
+  fi
+  if ! player hold "$binary" "$run/endurance.mpvlog" "$seconds" "$media/hdr10-4k.mp4" \
+    >"$json" 2>"$run/endurance.err"; then
+    no "$label: the player failed ($(grep -m1 'player error' "$run/endurance.err" || tail -n 1 "$run/endurance.err"))"
+    return
+  fi
+  local drops delayed played gamma
+  read -r drops delayed played gamma <<<"$(python3 -c '
 import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception:
-    print("- -"); raise SystemExit
-print(d["props"].get("frame-drop-count"), d["props"].get("vo-delayed-frame-count"))
+d = json.load(open(sys.argv[1]))
+p = d["props"]
+print(p["frame-drop-count"], p["vo-delayed-frame-count"], d["played"],
+      (p.get("video-target-params") or {}).get("gamma", "?"))
 ' "$json")"
   note "      a cold shader cache drops frames while pipelines compile; say whether this run was cold or warm"
-  if [[ "$drops" == "0" && "$delayed" == "0" ]]; then
-    ok "hdr10-4k for 20 minutes on battery: no dropped and no delayed frames"
+  local result="$label: ${played:-0} s played, target ${gamma:-?}, ${drops:--} dropped, ${delayed:--} delayed"
+  if [[ -z "$(passes_of "$json")" ]]; then
+    no "$result, and no vo-passes to prove what was measured"
+  elif [[ "$drops" == "0" && "$delayed" == "0" && "$gamma" == "pq" && "$played" -ge $((seconds * 95 / 100)) ]]; then
+    ok "$result"
   else
-    no "hdr10-4k for 20 minutes: $drops dropped, $delayed delayed"
+    no "$result"
   fi
 }
 

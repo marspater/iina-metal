@@ -1003,7 +1003,6 @@
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Nie udało się załadować strony.";
-"settings.$Firefox" = "Mozilla Firefox";
 "settings.$Font" = "Czcionka";
 "settings.$GetBrowserExtensionsForIINA" = "Zdobądź rozszerzenie przeglądarki dla IINA";
 "settings.$GetPlugins" = "Get Plugins…";

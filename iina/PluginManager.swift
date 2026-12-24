@@ -64,9 +64,9 @@ class PluginManager {
         return (.cancelled, nil)
       }
 
-      // Alert the user if the update adds permissions or changes the allowed domains.
+      // Alert the user if the update adds permissions or changes the allowed domains. Dropping them all adds nothing.
       var permissionCleared = newPlugin.permissions.subtracting(plugin.permissions).isEmpty &&
-        newPlugin.domainList == plugin.domainList
+        (newPlugin.domainList == plugin.domainList || newPlugin.domainList.isEmpty)
       if (!permissionCleared) {
         permissionCleared = await showPermissionsSheet(forPlugin: newPlugin, previousPlugin: plugin)
       }
@@ -117,6 +117,8 @@ class PluginManager {
         message = String(format: str, err)
       case .cannotLoadPlugin:
         message = NSLocalizedString("plugin.install_error.cannot_load", comment: "")
+      case .linkedPlugin:
+        message = UIHelper.string("plugin.install_error.linked")
       }
     } else {
       message = error.localizedDescription
@@ -132,11 +134,17 @@ class PluginManager {
 
   @MainActor
   private func install(_ plugin: JavascriptPlugin) async -> Result {
-    if !plugin.permissions.isEmpty {
-      guard await showPermissionsSheet(forPlugin: plugin) else {
-        plugin.remove()
-        return .cancelled
-      }
+    // A linked development plugin is the user's own checkout: it is not replaced, and a copy beside it
+    // would share its identifier.
+    guard !JavascriptPlugin.plugins.contains(where: { $0.isExternal && $0.identifier == plugin.identifier }) else {
+      plugin.remove()
+      handleInstallationError(JavascriptPlugin.PluginError.linkedPlugin)
+      return .cancelled
+    }
+    // Shown for every plugin: each can read the viewing history, permissions or not.
+    guard await showPermissionsSheet(forPlugin: plugin) else {
+      plugin.remove()
+      return .cancelled
     }
     // check whether a duplicate plugin exists, if yes, replace
     if let pos = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == plugin.identifier }) {
@@ -152,11 +160,14 @@ class PluginManager {
       plugin.normalizePath()
       JavascriptPlugin.plugins.insert(plugin, at: pos)
       plugin.enabled = true
+      UserDefaults.standard.removeObject(forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
       return .reinstalled
     } else {
       plugin.normalizePath()
       JavascriptPlugin.plugins.append(plugin)
       plugin.enabled = true
+      // Installed again by hand: a bundled plugin receives its upgrades again.
+      UserDefaults.standard.removeObject(forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
       return .installed
     }
   }

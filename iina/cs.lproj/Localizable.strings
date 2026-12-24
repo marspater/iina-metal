@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Neměnit velikost";
 "settings.$DuplicateCurrentSet" = "Duplikovat aktuální sadu…";
 "settings.$FailedToLoadThePage" = "Nepodařilo se načíst stránku.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Písmo";
 "settings.$GetBrowserExtensionsForIINA" = "Získat rozšíření IINA pro prohlížeč";
 "settings.$GetPlugins" = "Získat plug-iny…";

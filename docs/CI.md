@@ -4,17 +4,18 @@
 branch. It runs the part of the fork's acceptance gate that needs neither the dependency drop nor a
 window, and it skips the rest by name rather than reporting a green result for work it did not do.
 
-## The three jobs
+## The four jobs
 
 | Job | Runs on | What it proves |
 | --- | --- | --- |
-| `static gate` | `ubuntu-latest` | `scripts/verify.sh --source-only`: the OpenGL, CGL, CVDisplayLink and CoreDisplay bans in `iina/`, the absence of those frameworks in `project.pbxproj`, the two bundled plugin directories, the node suites (`node test/run.js`, 14 listed today), and the script rows of the gate (13 rows in `--source-only` today; the count moves whenever a row is added, so read it from the script output) |
+| `source gate` | `ubuntu-latest` | `scripts/verify.sh --source-only`: the OpenGL, CGL, CVDisplayLink and CoreDisplay bans in `iina/`, the absence of those frameworks in `project.pbxproj`, the two bundled plugin directories, the node suites (`node test/run.js`; the ones that compile Swift skip here) and the script rows of the gate (read the counts from the script output) |
+| `Swift-backed suites (macOS)` | `xcode-27` | `node test/run.js` on a Mac, so the suites that need `swiftc` or the macOS tools run. Whatever still skips is listed in the job summary. It does not depend on the source gate, and a queue for a Mac runner does not hold that gate up |
 | `run on macOS 26 (needs the dependency drop)` | `macos-26` | the app built by the previous job, unpacked on a macOS 26 arm64 runner (Xcode 26.x images, macOS SDK up to 26.5): every bundled Mach-O has `minos` 26.0 or lower (`vtool -show-build`), every `Contents/Frameworks` dylib loads with `dlopen`, `iina-cli --help` runs, and the app process stays up 8 seconds. It does not prove rendering |
 | `build and bundle gate (needs the dependency drop)` | `xcode-27` | the `xcodebuild` Debug build of `IINA Metal.app`, the deprecation ceiling read from that build log, and the gate's bundle rows: linkage, `Contents/Frameworks` dependencies, the Vulkan ICD manifest and its `library_path`, the plugin packages, `codesign --verify --deep --strict` |
 
 The deployment target is 26.0 (`Configs/Fork.xcconfig`), but the code needs the macOS 27 SDK to
 compile and no hosted macOS 26 image carries Xcode 27, so the build runs on `xcode-27` and the
-result is run on `macos-26`. `static gate` is the job that runs today. `build` and `run on macOS 26` are skipped unless a dependency drop is published
+result is run on `macos-26`. `source gate` and the macOS suites run today. `build` and `run on macOS 26` are skipped unless a dependency drop is published
 for it, because this fork links its own libmpv and FFmpeg built on KosmicKrisp and a stock runner
 has no way to obtain that drop or build one ([BUILD.md](BUILD.md) §2). A skipped job is visible in
 the checks list as skipped; it is not a pass.
@@ -22,18 +23,28 @@ the checks list as skipped; it is not a pass.
 ## Turning on the build job
 
 The drop is a directory of `lib/` and `vulkan/` produced by `package.sh` in the dependency repo
-([BUILD.md](BUILD.md) §2). Publish it as one archive (a tar or a zip — the step unpacks either) whose
-root holds a `drop/` directory containing `lib/` and `vulkan/`, then set two repository variables:
+([BUILD.md](BUILD.md) §2). In that repo, after `package.sh`:
 
 ```console
-gh variable set IINA_METAL_DEPS_URL --body "<https URL of the archive>"
-gh variable set IINA_METAL_DEPS_SHA256 --body "<sha256 of the archive>"
+./archive-drop.sh
 ```
 
-The hash is checked when it is set, and the step warns in the job log when it is not. Release
-assets of a private repository are not reachable with `GITHUB_TOKEN` from a workflow without a
-token that can read them, so the URL has to be something the runner can fetch directly. Variables,
-not secrets: neither value is a credential.
+It checks `drop/` against its `MANIFEST.txt`, packs it into
+`output/iina-metal-drop-<build date>.tar.gz` with `drop/` at the root, prints the sha256, and prints
+the three commands that publish it, filled in. It runs none of them:
+
+```console
+gh release create drop-<stamp> "<archive>" -R marspater/iina-metal-deps \
+  --title "Dependency drop <stamp>" --notes "sha256 <sha256>"
+gh variable set IINA_METAL_DEPS_URL -R marspater/iina-metal \
+  --body "https://github.com/marspater/iina-metal-deps/releases/download/drop-<stamp>/iina-metal-drop-<stamp>.tar.gz"
+gh variable set IINA_METAL_DEPS_SHA256 -R marspater/iina-metal --body "<sha256>"
+```
+
+The CI step also accepts a zip. The hash is checked when it is set, and the step warns in the job log
+when it is not. Both repositories are public, so the runner fetches the release asset directly; an
+asset of a private repository would need a token. Variables, not secrets: neither value is a
+credential.
 
 ## What CI does not cover
 
@@ -54,7 +65,7 @@ not secrets: neither value is a credential.
 ## Running the same gate by hand
 
 ```console
-scripts/verify.sh --source-only                      # what the static job runs
+scripts/verify.sh --source-only                      # what the source gate runs
 scripts/verify.sh --app "<path>/IINA Metal.app" --build-log build.log
 ```
 

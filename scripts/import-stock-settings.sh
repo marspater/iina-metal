@@ -88,6 +88,13 @@ if [[ ! -d "$source_support" && ! -f "$HOME/Library/Preferences/$source_bundle_i
   exit 1
 fi
 
+# A running app writes its own preferences and history over the imported ones when it quits.
+if ! $dry_run && command -v lsappinfo >/dev/null &&
+  [[ -n "$(lsappinfo find bundleID="$target_bundle_id")" ]]; then
+  echo "import-stock-settings: $target_bundle_id is running; quit it first" >&2
+  exit 1
+fi
+
 echo "import-stock-settings: $source_bundle_id -> $target_bundle_id"
 
 run mkdir -p "$target_support"

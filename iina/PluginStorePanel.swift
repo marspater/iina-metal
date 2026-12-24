@@ -129,6 +129,8 @@ struct PluginStoreView: View {
   }
 
   private func installFromURL(_ string: String) {
+    // Return in the text field arrives here without passing the button's disabled state.
+    guard !inputURLInvalid, !isInstalling else { return }
     isInstalling = true
     Task { @MainActor in
       let prevCount = JavascriptPlugin.plugins.count

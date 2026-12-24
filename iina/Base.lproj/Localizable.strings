@@ -26,6 +26,7 @@
 "about.title" = "About";
 "about.license" = "License";
 "about.contributors" = "Contributors";
+"about.contributors_failed" = "Could not load the contributor list.";
 "about.credits" = "Credits";
 "about.crowdin" = "IINA localization is powered by Crowdin.";
 
@@ -55,6 +56,8 @@
 "inspector.tab_tracks" = "Tracks";
 "inspector.tab_file" = "File";
 "inspector.tab_status" = "Status";
+"inspector.tab_diagnostics" = "Diagnostics";
+"inspector.copy_diagnostics" = "Copy Diagnostics";
 "inspector.segment_general" = "General";
 "inspector.segment_tracks" = "Tracks";
 "inspector.segment_file" = "File";
@@ -461,7 +464,7 @@
 "alert.plugin_no_update" = "No update found.";
 "alert.plugin_update_found.title" = "Update found for %@";
 "alert.plugin_update_found.message" = "The latest version is %@. You have %@. Would you like to update?";
-"alert.plugin_permission" = "This plugin requires the following permissions. Please review them before proceeding.";
+"alert.plugin_permission" = "Review what this plugin can access before installing it.";
 "alert.plugin_permission_added" = "This update requires additional permissions. Please review them before proceeding.";
 
 "playlist.total_length" = "%@ in total";
@@ -573,6 +576,10 @@
 "permissions.video-overlay.desc" = "This plugin can render additional content on the top of the video.";
 "permissions.file-system.name" = "Access the file system";
 "permissions.file-system.desc" = "This plugin can read or write files on your disk, which may include sensitive information. It can also execute other programs or applications that can harm your computer. So be sure to verify the source.";
+"permissions.viewing-history.name" = "Viewing History";
+"permissions.viewing-history.desc" = "Like every plugin, it can read your playback history and recently opened files.";
+"permissions.web-pages.name" = "Web Pages";
+"permissions.web-pages.desc" = "Its web views can load pages from these websites:";
 
 "plugin.install" = "Install";
 "plugin.local" = "Installed locally";
@@ -583,6 +590,7 @@
 "plugin.install_error.cannot_download" = "Failed to download the plugin.\n\nOutput:%@\n";
 "plugin.install_error.cannot_unpackage" = "Failed to unpackage the plugin.\n\nOutput:%@\n";
 "plugin.install_error.cannot_load" = "IINA cannot load this plugin. It might be in the wrong format.";
+"plugin.install_error.linked" = "A linked development copy of this plugin is installed. Remove its link from the plugins folder first.";
 "plugin.updating" = "Downloading update…";
 
 // Log window
@@ -1043,7 +1051,6 @@
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Failed to load the page.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Font";
 "settings.$GetBrowserExtensionsForIINA" = "Get Browser Extensions for IINA";
 "settings.$GetPlugins" = "Get Plugins…";

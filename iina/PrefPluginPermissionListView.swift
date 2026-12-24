@@ -22,16 +22,25 @@ class PrefPluginPermissionListView: NSStackView {
     views.forEach { removeView($0) }
 
     var permissions: Set<JavascriptPlugin.Permission>
+    var showWebPages = true
     if let previous = previousPlugin {
       permissions = plugin.permissions.subtracting(previous.permissions)
-      if plugin.domainList != previous.domainList {
+      showWebPages = plugin.domainList != previous.domainList
+      if showWebPages && plugin.permissions.contains(.networkRequest) {
         permissions.insert(.networkRequest)
       }
     } else {
       permissions = plugin.permissions
     }
 
-    let localized = plugin.localizedPermissions(permissions)
+    var localized = plugin.localizedPermissions(permissions)
+    if showWebPages, let webPages = plugin.localizedWebPagesDisclosure() {
+      localized.append(webPages)
+    }
+    // Not something an update adds.
+    if previousPlugin == nil {
+      localized.append(JavascriptPlugin.localizedHistoryDisclosure())
+    }
 
     for p in localized {
       let vc = PrefPluginPermissionView(name: p.name, desc: p.desc, isDangerous: p.isDangerous)

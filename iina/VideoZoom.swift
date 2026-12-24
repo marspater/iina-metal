@@ -148,8 +148,19 @@ class VideoZoomController {
   func reset() {
     isPinching = false
     guard isOwn else { return }
-    placement = original
-    apply()
+    // A zoom we did not send is the one saved for the file that just loaded: taking ours back would overwrite it.
+    let mpv = mainWindow.player.mpv!
+    if sentZooms.includes(mpv.getDouble(MPVOption.Video.videoZoom)) {
+      placement = original
+      apply()
+    } else {
+      // A file saved without a pan has still got ours, which goes back.
+      for (option, ours, before) in [(MPVOption.Video.videoPanX, placement.pan.x, original.pan.x),
+                                     (MPVOption.Video.videoPanY, placement.pan.y, original.pan.y)]
+        where abs(mpv.getDouble(option) - ours) < 1e-4 {
+        mpv.setStringAsync(option, "\(before)", level: .verbose)
+      }
+    }
     release()
   }
 

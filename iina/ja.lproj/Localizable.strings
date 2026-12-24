@@ -1003,7 +1003,6 @@
 "settings.$DoNotResize" = "サイズを変更しない";
 "settings.$DuplicateCurrentSet" = "現在の設定を複製…";
 "settings.$FailedToLoadThePage" = "ページを読み込みできませんでした。";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "フォント";
 "settings.$GetBrowserExtensionsForIINA" = "IINAのブラウザ拡張機能を使う";
 "settings.$GetPlugins" = "プラグインを取得…";

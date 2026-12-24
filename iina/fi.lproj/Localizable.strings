@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Failed to load the page.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Fontti";
 "settings.$GetBrowserExtensionsForIINA" = "Hanki selainlaajennukset IINAlle";
 "settings.$GetPlugins" = "Get Plugins…";

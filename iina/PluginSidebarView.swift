@@ -37,10 +37,4 @@ class PluginSidebarView: WKWebView, WKNavigationDelegate {
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
     decisionHandler(pluginInstance?.canNavigate(to: navigationAction.request.url) == true ? .allow : .cancel)
   }
-
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!){
-    if let wc = window?.windowController as? PlayerWindowController {
-      wc.player.events.emit(.pluginOverlayLoaded)
-    }
-  }
 }

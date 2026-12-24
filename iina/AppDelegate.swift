@@ -86,7 +86,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   // MARK: - Logs
-  private let observedPrefKeys: [Preference.Key] = [.logLevel, .thumbnailWidth]
+  private let observedPrefKeys: [Preference.Key] = [.logLevel, .thumbnailWidth, .useMediaKeys]
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
     guard let keyPath, let change else { return }
@@ -98,6 +98,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
     case Preference.Key.thumbnailWidth.rawValue:
       ThumbnailCache.clearThumbnailCache()
+    case Preference.Key.useMediaKeys.rawValue:
+      NowPlayingInfoManager.shared.updateInfo(withTitle: true)
 
     default:
       return
@@ -862,13 +864,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     if !isReady {
       getReady()
     }
-    // if launched from command line, should ignore openFile once
+    var paths = pendingFilesForOpenFile
+    pendingFilesForOpenFile.removeAll()
+    // A launch from the command line may deliver its own files here, which are opened already. It may also not, so only
+    // those are dropped, once.
     if shouldIgnoreOpenFile {
       shouldIgnoreOpenFile = false
-      return
+      let folder = FileManager.default.currentDirectoryPath as NSString
+      let full = { (path: String) -> String in
+        (((path as NSString).isAbsolutePath ? path : folder.appendingPathComponent(path)) as NSString).standardizingPath
+      }
+      let given = Set(commandLineStatus.filenames.map(full))
+      paths.removeAll { given.contains(full($0)) }
+      if paths.isEmpty { return }
     }
-    let paths = pendingFilesForOpenFile
-    pendingFilesForOpenFile.removeAll()
     Utility.whenVolumesRespond(to: paths) {
       let urls = paths.map { URL(fileURLWithPath: $0) }
 
@@ -984,34 +993,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return
       }
 
-      // new_window
+      // enqueue
+      let enqueue = queryDict["enqueue"] == "1" && !PlayerCore.lastActive.info.$playlist.withLock { $0.isEmpty }
+
+      // new_window: what is added to a playlist stays in its player, with its options and presentation
       let player: PlayerCore
-      if let newWindowValue = queryDict["new_window"], newWindowValue == "1" {
+      if enqueue {
+        player = PlayerCore.lastActive
+      } else if queryDict["new_window"] == "1" {
         player = PlayerCore.newPlayerCore
       } else {
         player = PlayerCore.activeOrNew
       }
 
-      // enqueue
-      let playlistEmpty = PlayerCore.lastActive.info.$playlist.withLock { $0.isEmpty }
-      if let enqueueValue = queryDict["enqueue"], enqueueValue == "1", !playlistEmpty {
-        PlayerCore.lastActive.appendToPlaylist(urlValue)
-        PlayerCore.lastActive.postNotification(.iinaPlaylistChanged)
-        PlayerCore.lastActive.sendOSD(.addToPlaylist(1))
-      } else {
-        player.openURLString(urlValue)
-      }
-
-      // presentation options
-      if let fsValue = queryDict["full_screen"], fsValue == "1" {
-        // full_screen
-        player.mpv.setFlag(MPVOption.Window.fullscreen, true)
-      } else if let pipValue = queryDict["pip"], pipValue == "1" {
-        // pip
-        player.mainWindow.enterPIP()
-      }
-
-      // mpv options
+      // mpv options, for this file only
+      var options: [String] = []
       for query in queries {
         if query.name.hasPrefix("mpv_") {
           let mpvOptionName = String(query.name.dropFirst(4))
@@ -1021,8 +1017,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
           }
           guard let mpvOptionValue = query.value else { continue }
           Logger.log("Setting \(mpvOptionName) to \(mpvOptionValue)")
-          player.mpv.setString(mpvOptionName, mpvOptionValue)
+          // With its length in bytes in front, mpv takes a value as it is, commas and all.
+          options.append("\(mpvOptionName)=%\(mpvOptionValue.utf8.count)%\(mpvOptionValue)")
         }
+      }
+      let fileOptions = options.isEmpty ? nil : options.joined(separator: ",")
+
+      if enqueue {
+        player.appendToPlaylist(urlValue, options: fileOptions)
+        player.sendOSD(.addToPlaylist(1))
+      } else {
+        player.openURLString(urlValue, options: fileOptions)
+      }
+
+      // presentation options
+      if let fsValue = queryDict["full_screen"], fsValue == "1" {
+        // full_screen
+        player.mpv.setFlag(MPVOption.Window.fullscreen, true)
+      } else if let pipValue = queryDict["pip"], pipValue == "1" {
+        // pip
+        player.mainWindow.enterPIP()
       }
 
       Logger.log("Finished URL scheme handling")
@@ -1369,8 +1383,10 @@ struct CommandLineStatus {
     mpvArguments.removeAll()
     iinaArguments.removeAll()
     for arg in args {
-      let splitted = arg.dropFirst(2).split(separator: "=", maxSplits: 1)
-      guard let first = splitted.first else { continue }  // a bare "--"
+      // `--mpv-x=` sets x to nothing, so the empty part after the "=" is kept.
+      let splitted = arg.dropFirst(2).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+      guard let first = splitted.first else { continue }
+      if first.isEmpty { continue }  // a bare "--"
       let name = String(first)
       if (name.hasPrefix("mpv-")) {
         // mpv args
@@ -1437,7 +1453,7 @@ class RemoteCommandController {
   /// The `RemoteCommandController` singleton object.
   static let shared = RemoteCommandController()
 
-  static var useSystemMediaControl: Bool = Preference.bool(for: .useMediaKeys)
+  static var useSystemMediaControl: Bool { Preference.bool(for: .useMediaKeys) }
 
   /// Remote commands supported by IINA.
   private let commands: [MPRemoteCommand]

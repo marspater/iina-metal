@@ -338,6 +338,7 @@ class PlayerCore: NSObject {
 
   /// What goes on the playlist after `pendingUrl`.
   private var pendingRest: [URL] = []
+  private var pendingOptions: String?
 
   let playerNumber: Int
 
@@ -427,7 +428,7 @@ class PlayerCore: NSObject {
 
   // MARK: - Control
 
-  private func open(_ url: URL?, shouldAutoLoad: Bool = false, followedBy rest: [URL] = []) {
+  private func open(_ url: URL?, shouldAutoLoad: Bool = false, followedBy rest: [URL] = [], options: String? = nil) {
     guard let url else {
       log("empty file path or url", level: .error)
       return
@@ -441,6 +442,8 @@ class PlayerCore: NSObject {
       pendingAutoLoad = shouldAutoLoad
       pendingUrl = url
       pendingRest = rest
+      pendingOptions = options
+      editsForPendingOpen = []
       return
     }
     let isNetwork = !url.isFileURL || url.pathExtension.starts(with: "m3u")
@@ -452,6 +455,8 @@ class PlayerCore: NSObject {
       pendingAutoLoad = shouldAutoLoad
       pendingUrl = url
       pendingRest = rest
+      pendingOptions = options
+      editsForPendingOpen = []
       currentWindow.close()
       return
     }
@@ -461,7 +466,7 @@ class PlayerCore: NSObject {
     }
     info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
     let path = url.isFileURL ? url.path : url.absoluteString
-    openMainWindow(path: path, url: url, isNetwork: isNetwork, followedBy: rest)
+    openMainWindow(path: path, url: url, isNetwork: isNetwork, followedBy: rest, options: options)
   }
 
   /**
@@ -472,7 +477,7 @@ class PlayerCore: NSObject {
    count of playable files.
    */
   @discardableResult
-  func openURLs(_ urls: [URL], shouldAutoLoad autoLoad: Bool = true) -> Int? {
+  func openURLs(_ urls: [URL], shouldAutoLoad autoLoad: Bool = true, options: String? = nil) -> Int? {
     guard !urls.isEmpty else { return 0 }
     openRequest += 1
     let urls = Utility.resolveURLs(urls)
@@ -485,7 +490,7 @@ class PlayerCore: NSObject {
       if isBDFolder(url)
           || Utility.playlistFileExt.contains(url.absoluteString.lowercasedPathExtension) {
         info.shouldAutoLoadFiles = false
-        open(url)
+        open(url, options: options)
         return nil
       }
     }
@@ -505,7 +510,7 @@ class PlayerCore: NSObject {
     }
 
     // open the first file and add the remaining to playlist
-    open(playableFiles[0], followedBy: Array(playableFiles.dropFirst()))
+    open(playableFiles[0], followedBy: Array(playableFiles.dropFirst()), options: options)
 
     // refresh playlist
     postNotification(.iinaPlaylistChanged)
@@ -529,25 +534,35 @@ class PlayerCore: NSObject {
     }
   }
 
-  func openURL(_ url: URL, shouldAutoLoad: Bool = true) {
-    openURLsWhenReady([url], shouldAutoLoad: shouldAutoLoad)
+  func openURL(_ url: URL, shouldAutoLoad: Bool = true, options: String? = nil) {
+    openURLsWhenReady([url], shouldAutoLoad: shouldAutoLoad, options: options)
   }
 
   /// Opens the files once the volumes that hold them have answered.
-  func openURLsWhenReady(_ urls: [URL], shouldAutoLoad: Bool = true) {
+  func openURLsWhenReady(_ urls: [URL], shouldAutoLoad: Bool = true, options: String? = nil) {
     Utility.whenVolumesRespond(to: urls, then: ifStillWanted { [self] in
-      openURLs(urls, shouldAutoLoad: shouldAutoLoad)
+      guard urls.count == 1, urls[0].isFileURL, urls[0].hasDirectoryPath, !isBDFolder(urls[0]) else {
+        openURLs(urls, shouldAutoLoad: shouldAutoLoad, options: options)
+        return
+      }
+      // A link can name a folder as large as the disk, which must not be listed on the main thread.
+      var files: [URL] = []
+      let openListed = ifStillWanted { [self] in _ = openURLs(files, shouldAutoLoad: shouldAutoLoad, options: options) }
+      DispatchQueue.global(qos: .userInitiated).async {
+        files = self.getPlayableFiles(in: Utility.resolveURLs(urls))
+        DispatchQueue.main.async(execute: openListed)
+      }
     })
   }
 
-  func openURLString(_ str: String) {
+  func openURLString(_ str: String, options: String? = nil) {
     if str == "-" {
-      openMainWindow(path: str, url: URL(string: "stdin")!, isNetwork: false)
+      openMainWindow(path: str, url: URL(string: "stdin")!, isNetwork: false, options: options)
       return
     }
     if str.first == "/" {
       Utility.whenVolumesRespond(to: [str], then: ifStillWanted { [self] in
-        openURLs([URL(fileURLWithPath: str)])
+        openURLsWhenReady([URL(fileURLWithPath: str)], options: options)
       })
     } else {
       // The URL initializer percent encodes characters itself on every macOS version this app runs
@@ -556,7 +571,7 @@ class PlayerCore: NSObject {
         log("Cannot parse url for \(str)", level: .error)
         return
       }
-      openURL(url)
+      openURL(url, options: options)
     }
   }
 
@@ -572,7 +587,8 @@ class PlayerCore: NSObject {
   ///   - url: URL of the media to open.
   ///   - isNetwork: Whether the media must be streamed over the network.
   ///   - rest: What goes on the playlist after the media.
-  private func openMainWindow(path: String, url: URL, isNetwork: Bool, followedBy rest: [URL] = []) {
+  private func openMainWindow(path: String, url: URL, isNetwork: Bool, followedBy rest: [URL] = [],
+                              options: String? = nil) {
     log("Opening \(path) in main window")
     info.currentURL = url
     info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
@@ -623,8 +639,15 @@ class PlayerCore: NSObject {
     info.justOpenedFile = true
     editsAfterAppends = []
     isClearPending = false
+    swap(&editsAfterAppends, &editsForPendingOpen)  // what was added while this file waited
+    pendingUrl = nil  // or an open that never came to its turn would hold back every later edit
     info.state = .loading
-    mpv.asyncCommand(.loadfile, args: [path], replyUserdata: 0, level: .verbose)
+    // The load counts as one of the appends: an edit made before mpv has it would overtake it and be replaced.
+    // Options given to `loadfile` hold for that file only. -1 is the index it takes before them.
+    let args = options.map { [path, "replace", "-1", $0] } ?? [path]
+    if mpv.asyncCommand(.loadfile, args: args, replyUserdata: MPVController.UserData.playlistAppend, level: .verbose) {
+      appendsInFlight += 1
+    }
     pendingAppends = rest[...]
     sendPendingAppends()
   }
@@ -634,10 +657,14 @@ class PlayerCore: NSObject {
   private var appendsInFlight = 0
   private var editsAfterAppends: [() -> Void] = []
   private var isClearPending = false
+  /// Additions made while the file they follow still waits for the stop to finish.
+  private var editsForPendingOpen: [() -> Void] = []
 
   /// Runs an edit that goes by the position of entries at once, or when mpv has all the files that were opened: a
   /// synchronous command can overtake the ones still adding them.
   func afterPendingAppends(_ edit: @escaping () -> Void) {
+    // With a file waiting to be opened the playlist there now is about to go: the edit is for the one that follows.
+    if pendingUrl != nil { return editsForPendingOpen.append(edit) }
     guard appendsInFlight > 0 || !pendingAppends.isEmpty else { return edit() }
     editsAfterAppends.append(edit)
   }
@@ -869,7 +896,7 @@ class PlayerCore: NSObject {
 
     // The call to orderOut handles being in full screen mode if using the AppKit supplied full
     // screen mode, but if legacy full screen mode is being used then IINA needs to handle it.
-    if mainWindow.fsState.isFullscreen, Preference.bool(for: .useLegacyFullScreen) {
+    if case .fullscreen(legacy: true, _) = mainWindow.fsState {
       mainWindow.toggleWindowFullScreen()
     }
     mainWindow.videoZoom.reset()
@@ -1596,7 +1623,7 @@ class PlayerCore: NSObject {
   }
 
   /// - Parameter silent: For the background task that looks for more files, which has nothing to do with the edits on main.
-  func appendToPlaylist(_ path: String, silent: Bool = false) {
+  func appendToPlaylist(_ path: String, silent: Bool = false, options: String? = nil) {
     guard !silent else {
       mpv.playlistAppend(path)
       info.isShuffled = false
@@ -1604,7 +1631,11 @@ class PlayerCore: NSObject {
     }
     // Behind a clear that is still waiting, or that would take this entry away too.
     afterPendingAppends { [self] in
-      mpv.playlistAppend(path)
+      if let options {
+        mpv.command(.loadfile, args: [path, "append", "-1", options], level: .verbose)
+      } else {
+        mpv.playlistAppend(path)
+      }
       info.isShuffled = false
       postNotification(.iinaPlaylistChanged)
     }
@@ -1652,6 +1683,7 @@ class PlayerCore: NSObject {
     }
     // Files still being added go to the end, so a position holds without waiting for them, and so do the positions the
     // caller uses next. Only a playlist about to be replaced or cleared would take the new entries with it.
+    if pendingUrl != nil { return afterPendingAppends(add) }
     if index >= 0, info.state != .loading, !isClearPending { add() } else { afterPendingAppends(add) }
   }
 
@@ -1674,6 +1706,7 @@ class PlayerCore: NSObject {
 
   func clearPlaylist() {
     // What was asked for before must not come back after it.
+    editsForPendingOpen = []
     pendingAppends = []
     editsAfterAppends = []
     isClearPending = true
@@ -2106,6 +2139,7 @@ class PlayerCore: NSObject {
     if info.state.active {
       log("Write watch later config")
       mpv.command(.writeWatchLaterConfig, level: .verbose)
+      if let url = info.currentURL { HistoryController.shared.refreshProgress(url, ignorePathInWatchLaterConfig) }
     }
     if let url = info.currentURL {
       syncPositionIfNeeded()
@@ -2478,7 +2512,8 @@ class PlayerCore: NSObject {
     }
     receivedEndFileWhileLoading = false
     // close the window if stopped
-    if info.state.loaded ||  // stopped by mpv
+    // Not with a file waiting: that is opened below, and the queued close would stop it.
+    if pendingUrl == nil, info.state.loaded ||  // stopped by mpv
         (info.state == .stopping && (currentWindow?.isVisible ?? false)) {  // user sent stop command
       DispatchQueue.main.async {
         self.currentController.close()
@@ -2497,7 +2532,7 @@ class PlayerCore: NSObject {
       if let pendingUrl {
         self.pendingUrl = nil
         log("Processing pending open")
-        open(pendingUrl, shouldAutoLoad: pendingAutoLoad, followedBy: pendingRest)
+        open(pendingUrl, shouldAutoLoad: pendingAutoLoad, followedBy: pendingRest, options: pendingOptions)
       }
     }
   }
