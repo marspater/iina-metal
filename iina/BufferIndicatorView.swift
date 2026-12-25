@@ -35,7 +35,7 @@ class BufferIndicatorView: TranslucentView {
     stackView.orientation = .vertical
     stackView.alignment = .centerX
     stackView.spacing = 4
-    stackView.size(width: 150)
+    stackView.widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
 
     let container = NSView()
     container.addSubview(stackView)

@@ -2662,6 +2662,10 @@ class PlayerCore: NSObject {
         self.pendingUrl = nil
         log("Processing pending open")
         open(pendingUrl, shouldAutoLoad: pendingAutoLoad, followedBy: pendingRest, options: pendingOptions)
+      } else if mainWindow.loaded, !mpv.getFlag(MPVProperty.voConfigured) {
+        // mpv's output is gone, but the layer this pooled player keeps still holds its drawables. The next
+        // swapchain sets the size again.
+        mainWindow.videoView.videoLayer.drawableSize = CGSize(width: 1, height: 1)
       }
     }
   }

@@ -255,7 +255,7 @@ class OSCController {
     }
     [leftArrowButton, rightArrowButton].enumerated().forEach { index, button in
       let key = index == 0 ? keys.left : keys.right
-      let label = NSLocalizedString(key, comment: key)
+      let label = UIHelper.string(key)
       button?.toolTip = label
       button?.setAccessibilityLabel(label)
     }

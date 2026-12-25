@@ -608,9 +608,10 @@ class MPVController: NSObject {
 
     // - Network / cache settings
 
+    // `auto` leaves local files without the read-ahead cache. mpv still caches network streams and volumes.
     setUserOption(PK.enableCache, type: .other, forName: MPVOption.Cache.cache,
                   verboseIfDefault: true) { key in
-      return Preference.bool(for: key) ? "yes" : "no"
+      return Preference.bool(for: key) ? "auto" : "no"
     }
 
     setUserOption(PK.cachePauseInitial, type: .bool, forName: MPVOption.Cache.cachePauseInitial,

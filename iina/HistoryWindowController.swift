@@ -122,7 +122,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     let emptyHistoryLabel = NSTextField(labelWithString: UIHelper.shared.localized("history_window.no_history"))
     emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-    emptyHistoryLabel.textColor = .tertiaryLabelColor
+    emptyHistoryLabel.textColor = .secondaryLabelColor
     window.contentView?.addSubview(emptyHistoryLabel)
     emptyHistoryLabel.center(with: scrollView)
     self.emptyHistoryLabel = emptyHistoryLabel

@@ -202,6 +202,13 @@ fileprivate class SButton: NSButton {
     updateAppearance()
   }
 
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    effectiveAppearance.applyAppearanceFor {
+      layer?.borderColor = NSColor.tertiaryLabelColor.cgColor
+    }
+  }
+
   override func frame(forAlignmentRect alignmentRect: NSRect) -> NSRect {
     return alignmentRect
   }

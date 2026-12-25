@@ -62,14 +62,19 @@ const CALL_SITES = [
   ["iina/MainMenuActions.swift", "panel.save_playlist"],
   ["iina/MainMenuActions.swift", "sidebar.load_external_subtitle"],
   ["iina/SettingsItem.swift", "panel.choose_path"],
+  // These pass a key chosen at run time, so the site is named by the variable that holds it.
+  ["iina/OSCView.swift", "the arrow button names", "UIHelper.string(key)"],
+  ["iina/DurationDisplayTextField.swift", "the time label names", "UIHelper.string(labelKey)"],
+  ["iina/PlayerWindowController.swift", "osc.play and osc.pause", 'UIHelper.string(paused ? "osc.play" : "osc.pause")'],
+  ["iina/SidebarPlaylistPane.swift", "the loop button value", "UIHelper.string(stateKey)"],
 ];
-for (const [file, key] of CALL_SITES) {
+for (const [file, key, call = 'UIHelper.shared.localized("' + key + '")'] of CALL_SITES) {
   const text = src.read(file) || "";
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = call.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   match(
     `${file} reads ${key} through the helper that falls back`,
     text,
-    new RegExp('UIHelper\\.shared\\.localized\\("' + escaped + '"\\)'),
+    new RegExp(escaped),
     "a plain NSLocalizedString here returns the key itself when the locale has no translation"
   );
 }

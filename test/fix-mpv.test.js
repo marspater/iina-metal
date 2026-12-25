@@ -281,6 +281,31 @@ ${EMIT}
   if (said) check("PB-16: a closed controller is freed and observes nothing", said, { afterRemoval: 0, freed: true });
 }
 
+// R3a: the cache setting leaves what gets a cache to mpv, which gives one to network streams and volumes only.
+{
+  const transformer = between(controller, "    setUserOption(PK.enableCache,", "    setUserOption(PK.cachePauseInitial,");
+  const said = run("cache option", `import Foundation
+enum MPVOption { enum Cache { static let cache = "cache" } }
+enum PK { static let enableCache = "enableCache" }
+enum Preference {
+  static var on = false
+  static func bool(for key: String) -> Bool { on }
+}
+var said: [String] = []
+enum Kind { case other }
+func setUserOption(_ key: String, type: Kind, forName name: String, verboseIfDefault: Bool,
+                   transformer: (String) -> String?) {
+  for on in [true, false] {
+    Preference.on = on
+    said.append(name + "=" + (transformer(key) ?? "unset"))
+  }
+}
+${transformer}
+${EMIT}
+`);
+  if (said) check("R3a: the setting on is cache=auto, off is cache=no", said, ["cache=auto", "cache=no"]);
+}
+
 // HUNT-2: the last window closes while a file is on its way.
 {
   const said = run("quit after last window", `import Foundation

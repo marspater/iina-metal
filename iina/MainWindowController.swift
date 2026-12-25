@@ -2670,7 +2670,9 @@ class MainWindowController: PlayerWindowController {
         speedValueIndex = speeds / 2
       }
 
-      if sender.intValue == 0 { // Released
+      if sender.intValue == 0 && maxPressure == 0 { // No press came first: VoiceOver or the keyboard
+        speedValueIndex = max(speedValueIndex - 1, 0)
+      } else if sender.intValue == 0 { // Released
         if maxPressure == 1 &&
           (speedValueIndex < speeds / 2 - 1 ||
           Date().timeIntervalSince(lastClick) < minimumPressDuration) { // Single click ended, 2x speed
@@ -2713,7 +2715,9 @@ class MainWindowController: PlayerWindowController {
         speedValueIndex = speeds / 2
       }
 
-      if sender.intValue == 0 { // Released
+      if sender.intValue == 0 && maxPressure == 0 { // No press came first: VoiceOver or the keyboard
+        speedValueIndex = min(speedValueIndex + 1, speeds - 1)
+      } else if sender.intValue == 0 { // Released
         if maxPressure == 1 &&
           (speedValueIndex > speeds / 2 + 1 ||
           Date().timeIntervalSince(lastClick) < minimumPressDuration) { // Single click ended

@@ -321,7 +321,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         enabledSwitch.action = #selector(enabledSwitchAction)
 
         versionLabel = NSTextField(labelWithString: plugin.version)
-        versionLabel.textColor = .tertiaryLabelColor
+        versionLabel.textColor = .secondaryLabelColor
         versionLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
 
         updateBtn = NSButton()
@@ -335,7 +335,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 
         devLabel = NSTextField(labelWithString: "DEV")
         devLabel.isHidden = !plugin.isExternal
-        devLabel.textColor = .black
+        devLabel.textColor = .textBackgroundColor
         devLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize * 0.8, weight: .bold)
         devLabel.drawsBackground = true
         devLabel.backgroundColor = .systemIndigo

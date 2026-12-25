@@ -878,7 +878,7 @@ extension SettingsWindow: NSToolbarDelegate {
       let button = NSButton(image: .sf("info.circle")!,
                             target: self,
                             action: #selector(showMoreInfo))
-      button.setAccessibilityLabel(label)
+      button.setIconLabel(label)
       item.label = label
       item.paletteLabel = label
       item.view = button

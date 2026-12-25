@@ -201,7 +201,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     case .file: "playlist.loop_file"
     case .playlist: "playlist.loop_playlist"
     }
-    loopBtn.setAccessibilityValue(NSLocalizedString(stateKey, comment: stateKey))
+    loopBtn.setAccessibilityValue(UIHelper.string(stateKey))
   }
 
   func updateShuffleBtnStatus() {

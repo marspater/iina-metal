@@ -626,4 +626,37 @@ for _ in 0..<2 {
 check("a later analysis replaces the overlay", c.mainWindow.videoViewContainer.subviews.count == 1)
 `);
 
+run("arrow buttons at speed", `import Foundation
+${report}
+class NSButton { var intValue: Int32; init(_ value: Int32 = 0) { intValue = value } }
+enum AppData { static let availableSpeedValues: [Double] = [0.25, 0.5, 1, 2, 4] }
+class Controller {
+  enum ArrowButtonAction { case speed, playlist, seek }
+  var arrowBtnFunction = ArrowButtonAction.speed
+  var maxPressure: Int32 = 0
+  var oldIndex = 2
+  var lastClick = Date()
+  var speedValueIndex = 2
+  var minimumPressDuration: TimeInterval = 60
+  var speed = 1.0
+  func arrowButtonAction(left: Bool) { speed = AppData.availableSpeedValues[speedValueIndex] }
+${decl("MainWindowController.swift", "func leftButtonAction(")}
+${decl("MainWindowController.swift", "func rightButtonAction(")}
+}
+let c = Controller()
+// Accessibility sends the action once, with no press before it.
+c.leftButtonAction(NSButton()); check("one press on Slower is one step down", c.speed == 0.5)
+c.leftButtonAction(NSButton()); c.leftButtonAction(NSButton()); check("and stops at the slowest speed", c.speed == 0.25)
+c.speedValueIndex = 2
+c.rightButtonAction(NSButton()); check("one press on Faster is one step up", c.speed == 2)
+c.rightButtonAction(NSButton()); c.rightButtonAction(NSButton()); check("and stops at the fastest speed", c.speed == 4)
+c.leftButtonAction(NSButton()); check("Slower from a fast speed goes below normal", c.speed == 0.5)
+// A mouse sends the press (1) and then the release (0).
+c.speedValueIndex = 2
+c.rightButtonAction(NSButton(1)); c.rightButtonAction(NSButton()); check("a click still keeps one step", c.speed == 2)
+c.speedValueIndex = 2
+c.minimumPressDuration = 0
+c.leftButtonAction(NSButton(1)); c.leftButtonAction(NSButton()); check("a long press still goes back to 1x", c.speed == 1)
+`);
+
 finish("WINDOW FIX CHECKS");

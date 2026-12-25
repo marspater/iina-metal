@@ -678,7 +678,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     guard loaded else { return }
     playButton.image = .sf(paused ? "play.fill" : "pause.fill", withConfiguration: .playIconConfig)
     // The glyph is the only state the button shows; keep its name in step with what a press does.
-    playButton.setIconLabel(NSLocalizedString(paused ? "osc.play" : "osc.pause", comment: "play_pause"))
+    playButton.setIconLabel(UIHelper.string(paused ? "osc.play" : "osc.pause"))
   }
 
   /** This method will not set `isOntop`! */

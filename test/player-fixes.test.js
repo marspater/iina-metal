@@ -155,6 +155,22 @@ for (key, own) in [("ownFailure", true), ("otherFailure", false)] {
   spin()
   said[key] = [window.failed, Utility.alerts.count]
 }
+
+// a stopped player lets go of its drawables, but not from under a video output or a file that waits
+var drawables: [Int] = []
+// plain, with a video output still up, with a file waiting, with a window never loaded
+for (video, pending, loaded) in [(false, false, true), (true, false, true), (false, true, true), (false, false, false)] {
+  Utility.slowVolume = false
+  p = PlayerCore()
+  p.info.state = .stopping
+  if pending { p.openURL(a) }
+  p.mpv.videoConfigured = video
+  p.mainWindow.loaded = loaded
+  p.idleActiveChanged()
+  drawables.append(Int(p.mainWindow.videoView.videoLayer.drawableSize.width))
+  spin()
+}
+said["drawables"] = drawables
 `;
 
 const program = `import Foundation
@@ -219,7 +235,7 @@ struct MPVOption {
   struct Window { static let forceWindow = "force-window", fullscreen = "fullscreen" }
   struct WatchLater { static let savePositionOnQuit = "save-position-on-quit" }
 }
-struct MPVProperty {
+struct MPVProperty { static let voConfigured = "vo-configured";
   static let playlistPath = "playlist-path", path = "path", playlistPlayingPos = "playlist-playing-pos", playlistCount = "playlist-count"
 }
 struct MPVHook { static let onLoad = MPVHook() }
@@ -321,7 +337,8 @@ final class MPVController {
   func playlistAppendAsync(_ path: String) -> Bool {
     asyncCommand(.loadfile, args: [path, "append"], replyUserdata: UserData.playlistAppend)
   }
-  func getFlag(_ name: String) -> Bool { false }
+  var videoConfigured = false
+  func getFlag(_ name: String) -> Bool { name == MPVProperty.voConfigured && videoConfigured }
   func setFlag(_ name: String, _ value: Bool, level: Logger.Level = .debug) {}
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) {
     if name.hasPrefix("file-local-options/") {
@@ -347,6 +364,9 @@ final class Controller {
   var window: Window? = Window()
   let interactiveMode = InteractiveMode()
   var pendingShow = false
+  var loaded = true
+  final class VideoView { final class Layer { var drawableSize = CGSize(width: 100, height: 100) }; let videoLayer = Layer() }
+  let videoView = VideoView()
   func close() { window?.close() }
   func enterPIP() {}
   var playerCore: PlayerCore?
@@ -903,6 +923,7 @@ function behaviour() {
   check("B12: what is added right after opening follows the file", said.append, ["a.mkv", "b.mkv", "c.mkv"]);
   check("B12: and so does what is added while the file waits for a stop", said.afterStop, ["a.mkv", "b.mkv"]);
   check("B7: the window is not closed when a file is waiting", said.closed, 0);
+  check("R1: a player that goes idle shrinks the drawables its layer keeps", said.drawables, [1, 100, 100, 100]);
   check("B11: a link sets no option on the player", [said.global, said.queuedGlobal], [0, 0]);
   check("B11: its options go with its file, each value with its length", said.fileOptions,
     "start=%3%300,sub-font=%4%A, b,term-playing-msg=%16%iina-request-T:0");

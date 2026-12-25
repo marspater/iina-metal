@@ -174,7 +174,7 @@ class InitialWindowController: NSWindowController {
     let emptyHistoryLabel = NSTextField(labelWithString: ui.localized("no_history"))
     emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-    emptyHistoryLabel.textColor = .tertiaryLabelColor
+    emptyHistoryLabel.textColor = .secondaryLabelColor
     mainView.addSubview(emptyHistoryLabel)
     emptyHistoryLabel.center(with: scrollView)
     self.emptyHistoryLabel = emptyHistoryLabel
