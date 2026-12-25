@@ -262,6 +262,12 @@ errors = 0
 let done = await manager.uninstall(stuck)
 try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Utility.pluginsURL.path)
 print("a failed unlink is not an uninstall=\\(!done && errors == 1 && JavascriptPlugin.plugins == [stuck] && stuck.enabled && exists(stuckLink))")
+// the links cannot even be listed: not an uninstall either
+try! files.setAttributes([.posixPermissions: 0o300], ofItemAtPath: Utility.pluginsURL.path)
+errors = 0
+let blind = await manager.uninstall(stuck)
+try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Utility.pluginsURL.path)
+print("links that cannot be listed are not an uninstall=\\(!blind && errors == 1 && JavascriptPlugin.plugins == [stuck] && stuck.enabled && exists(stuckLink))")
 
 // A real folder carrying the development extension is the source itself.
 let inPlace = fresh("dev.inplace", "plugins/inplace.iinaplugin-dev", external: true)
@@ -292,6 +298,7 @@ print("a development folder that is not a link is kept=\\(inPlace.intact)")
     "an update replaces a plugin it cannot delete",
     "unlinking takes every plugin of that folder",
     "a failed unlink is not an uninstall",
+    "links that cannot be listed are not an uninstall",
     "a development folder that is not a link is kept",
   ]
 );

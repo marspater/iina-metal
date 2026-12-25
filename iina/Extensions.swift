@@ -547,9 +547,12 @@ extension Data {
   }
   
   func saveToFolder(_ url: URL, filename: String) -> URL? {
-    // The name comes from a subtitle server, and a slash in it would name a folder. A division slash looks like one
-    // and keeps "en/sub.srt" apart from "en_sub.srt".
-    let fileUrl = url.appendingPathComponent(filename.replacingOccurrences(of: "/", with: "∕"))
+    // The name comes from a subtitle server, and a slash in it would name a folder. A division slash looks like one.
+    // The names that have one already, or the mark for that, are marked, so no two names become the same file.
+    let name = filename.replacingOccurrences(of: "⧸", with: "⧸⧸")
+      .replacingOccurrences(of: "∕", with: "⧸∕")
+      .replacingOccurrences(of: "/", with: "∕")
+    let fileUrl = url.appendingPathComponent(name)
     do {
       try self.write(to: fileUrl)
     } catch {

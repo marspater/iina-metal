@@ -553,28 +553,32 @@ class JavascriptPlugin: NSObject {
 
   /// The links in the plugins folder that load a development plugin.
   var developmentLinks: [URL] {
-    guard isExternal else { return [] }
-    let fileManager = FileManager.default
-    let entries = (try? fileManager.contentsOfDirectory(at: Utility.pluginsURL, includingPropertiesForKeys: nil)) ?? []
-    return entries.filter {
-      $0.pathExtension == "iinaplugin-dev" &&
-        (try? fileManager.destinationOfSymbolicLink(atPath: $0.path)) != nil &&
-        $0.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
+    get throws {
+      guard isExternal else { return [] }
+      let fileManager = FileManager.default
+      return try fileManager.contentsOfDirectory(at: Utility.pluginsURL, includingPropertiesForKeys: nil).filter {
+        $0.pathExtension == "iinaplugin-dev" &&
+          (try? fileManager.destinationOfSymbolicLink(atPath: $0.path)) != nil &&
+          $0.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
+      }
     }
   }
 
   /// Deletes what loads the plugin at launch. False, after saying so, when some of it stays on disk.
   func deleteFiles() -> Bool {
     // A linked development plugin's root is the user's own source folder: only the link to it goes.
-    for url in isExternal ? developmentLinks : [root] {
-      do {
-        try FileManager.default.removeItem(at: url)
-      } catch CocoaError.fileNoSuchFile {
-      } catch {
-        Logger.log("Cannot delete \(url.path): \(error)", level: .error)
-        Utility.showAlert("error_deleting_file")
-        return false
+    do {
+      for url in isExternal ? try developmentLinks : [root] {
+        do {
+          try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {}
       }
+    } catch CocoaError.fileReadNoSuchFile {
+      // No plugins folder, so no link in it.
+    } catch {
+      Logger.log("Cannot delete the plugin at \(root.path): \(error)", level: .error)
+      Utility.showAlert("error_deleting_file")
+      return false
     }
     return true
   }

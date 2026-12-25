@@ -410,7 +410,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
       actionMenu.addItem(withTitle: ui.localized(.text_Uninstall), image: ["trash"],
                          action: #selector(uninstallAction),
                          // A development folder that is not a link has nothing the app may delete.
-                         target: plugin.isExternal && plugin.developmentLinks.isEmpty ? nil : listView, obj: plugin)
+                         target: plugin.isExternal && (try? plugin.developmentLinks)?.isEmpty == true ? nil : listView, obj: plugin)
       actionMenu.addItem(withTitle: ui.localized(.text_ShowInFinder), image: ["folder"],
                          action: #selector(showPluginInFinderAction), target: listView, obj: plugin)
       actionMenu.popUp(at: sender)
