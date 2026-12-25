@@ -41,6 +41,11 @@ gh variable set IINA_METAL_DEPS_URL -R marspater/iina-metal \
 gh variable set IINA_METAL_DEPS_SHA256 -R marspater/iina-metal --body "<sha256>"
 ```
 
+The drop built from the pinned sources on 25 December 2026, not yet published, is
+`iina-metal-drop-20261225-011412.tar.gz`, sha256
+`33e8fd518342dc85305190cfa735b9eb40bf48453e567e656dda300fc3f6899d`. A rebuild gives another hash, so
+take the archive and its sha256 from the same run.
+
 The CI step also accepts a zip. The hash is checked when it is set, and the step warns in the job log
 when it is not. Both repositories are public, so the runner fetches the release asset directly; an
 asset of a private repository would need a token. Variables, not secrets: neither value is a
