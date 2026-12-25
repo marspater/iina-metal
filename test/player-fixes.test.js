@@ -442,6 +442,17 @@ spin()
 p.mpv.drain()
 said["emptyFolder"] = names(p)
 
+// queued behind a file that never comes, on a player with nothing open: the queued link is opened, not only listed
+Utility.slowVolume = false
+PlayerCore.lastActive = PlayerCore()
+p = PlayerCore.lastActive
+p.openURL(empty)
+AppDelegate.shared.link("iina://open?url=/c.mkv&enqueue=1")
+p.addToPlaylist(paths: ["/d.mkv"])
+spin()
+p.mpv.drain()
+said["behindNothing"] = [p.info.state == .loading] + names(p) as [Any]
+
 // another file replaces the waiting one: what was added for the first does not follow the second
 Utility.slowVolume = true
 p = PlayerCore()
@@ -547,6 +558,9 @@ said["notAnEntry"] = p.mpv.playEntry(of: nil)
 p.info.playlist = ["x"]
 AppDelegate.shared.link("iina://open?url=file:///m.m3u&enqueue=1&mpv_start=9")
 said["queuedEntry"] = p.mpv.playEntry(of: "/m.m3u")
+p.appendToPlaylist("file:///m.m3u")
+p.mpv.drain()
+said["queuedAgain"] = p.mpv.playEntry(of: "/m.m3u")
 p.info.state = .playing
 p.openURL(URL(fileURLWithPath: "/l.m3u"))
 p.idleActiveChanged()
@@ -621,6 +635,9 @@ function behaviour() {
   check("B12: what is added while a folder is listed follows its files", said.folder, [true, "a.mkv", "b.mkv", "c.mkv"]);
   check("B12: and what is added while a volume answers follows the file", said.remote, ["a.mkv", "b.mkv", "c.mkv"]);
   check("B12: an empty folder leaves what was added on the playlist there is", said.emptyFolder, ["a.mkv", "b.mkv"]);
+  check("B12: a link queued behind a file that never comes is played by an idle player", said.behindNothing,
+    [true, "c.mkv", "d.mkv"]);
+  check("B11: a playlist added again without options has none", said.queuedAgain, {});
   check("B12: what was added for a replaced file goes with it", said.replaced, ["z.mkv"]);
   check("B12: a volume that never answers does not hold edits back for good", said.neverAnswered, ["a.mkv", "b.mkv"]);
   check("B12: Clear Playlist while a volume answers clears the list on screen, and the opened files stay",

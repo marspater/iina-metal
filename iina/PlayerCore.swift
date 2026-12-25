@@ -572,7 +572,7 @@ class PlayerCore: NSObject {
     guard !isOpening else { return }
     let held = editsForPendingOpen
     editsForPendingOpen = []
-    held.forEach(afterPendingAppends)
+    held.forEach(afterPendingOpen)  // one of them may open a file, which the rest then follow
   }
 
   func openURL(_ url: URL, shouldAutoLoad: Bool = true, options: [(String, String)] = []) {
@@ -1708,11 +1708,14 @@ class PlayerCore: NSObject {
       return
     }
     // Behind a clear that is still waiting, or that would take this entry away too.
+    let isAfterOpen = isOpening
     afterPendingOpen { [self] in
+      // The file this was to follow did not come and nothing else is open: appending would not play it.
+      if isAfterOpen, !isOpening, !info.state.active { return openURLString(path, options: options) }
+      keepOptions(options, forPlaylist: path)  // none takes back what an earlier add of the same list asked for
       if options.isEmpty {
         mpv.playlistAppend(path)
       } else {
-        keepOptions(options, forPlaylist: path)
         mpv.command(.loadfile, args: [path, "append", "-1", Self.fileOptions(options)], level: .verbose)
       }
       info.isShuffled = false
