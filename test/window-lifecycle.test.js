@@ -68,7 +68,7 @@ ok("subtitles are not looked for on a remote volume, next to the video or in a s
 // volume first, in the background.
 const before = (file, func, call) => {
   const body = src.functionBody(src.read(file) || "", "func " + func) || "";
-  const guard = body.indexOf("whenVolumesRespond(");
+  const guard = body.search(/whenVolumes(Respond|Answer)\(/);
   return guard >= 0 && guard < body.indexOf(call);
 };
 ok("every way to open a file waits for its volume in the background", [
@@ -89,7 +89,7 @@ ok("every way to open a file waits for its volume in the background", [
   }));
 ok("a network address is not checked as a local path",
   /whenVolumesRespond\(to: urls\.filter\(\\\.isFileURL\)/.test(src.read("iina/Utility.swift") || "") &&
-  /whenVolumesRespond\(to: urls,/.test(src.functionBody(src.read("iina/PlayerCore.swift") || "", "func openURLsWhenReady(") || ""));
+  /whenVolumesAnswer\(urls\.filter\(\\\.isFileURL\)\.map\(\\\.path\)\)/.test(src.functionBody(src.read("iina/PlayerCore.swift") || "", "func openURLsWhenReady(") || ""));
 ok("the title of a remote file does not make AppKit read it",
   /isRemoteFile \{[\s\S]*?representedURL = nil/.test(src.functionBody(src.read("iina/MainWindowController.swift") || "", "override func updateTitle()") || "") &&
   /isRemoteFile \? url\.lastPathComponent/.test(src.functionBody(src.read("iina/Titlebar.swift") || "", "func updateTitle()") || ""));
@@ -171,10 +171,10 @@ ok("a sender learns that its message is gone, however that happens",
   /else \{\s*onDismiss\?\(\)\s*return/.test(body(win, "func displayOSD(")) && /replacedOnDismiss\?\(\)/.test(body(win, "func displayOSD(")) &&
   /osdOnDismiss = nil\s*onDismiss\?\(\)/.test(body(win, "func hideOSD()")) && /if isShowingPersistentOSD \{ hideOSD\(\) \}\s*player\.stop\(\)/.test(willClose));
 ok("edits by position wait for the files still being added, and end with them",
-  /playlistInsert\(path, index: index \+ offset\)[^]*if index >= 0, info\.state != \.loading, !isClearPending \{ add\(\) \} else \{ afterPendingAppends\(add\) \}/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
+  /playlistInsert\(path, index: index \+ offset\)[^]*if index >= 0, !isOpening, info\.state != \.loading, !isClearPending \{ add\(\) \} else \{ afterPendingOpen\(add\) \}/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
   /guard appendsInFlight == 0, pendingAppends\.isEmpty else \{ return \}[^]*edits\.forEach/.test(body(core, "func playlistAppendFinished()")) &&
   /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*isClearPending = true\s*afterPendingAppends \{[^]*isClearPending = false[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
-  /guard !silent[^]*?return\s*\}[^]*afterPendingAppends/.test(body(core, "func appendToPlaylist(")) &&
+  /guard !silent[^]*?return\s*\}[^]*afterPendingOpen/.test(body(core, "func appendToPlaylist(")) && /else \{ afterPendingAppends\(add\) \}/.test(body(core, "private func afterPendingOpen(")) &&
   [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]\s*isClearPending = false/.test(text)));
 ok("the media keys go to a player that still plays when the last active one is closed",
   /case \.idle:[^]*?updateInfo\(withTitle: PlayerCore\.replaceLastActive\(player\)\)/.test(info) &&

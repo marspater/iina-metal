@@ -5,7 +5,7 @@
 // synchronous ones at once, which is the order the real one gives them.
 //
 //   node test/player-fixes.test.js
-//   IINA_SOURCE_REF=HEAD node test/player-fixes.test.js   (the sources before the fixes)
+//   IINA_SOURCE_REF=95f5fdc2 node test/player-fixes.test.js   (the sources before a fix)
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -21,6 +21,8 @@ const app = read("AppDelegate.swift");
 const dragging = read("DraggingDetect.swift");
 const zoom = read("VideoZoom.swift");
 const main = read("MainWindowController.swift");
+const playlistApi = read("JavascriptAPIPlaylist.swift");
+const nowPlaying = read("NowPlayingInfoManager.swift");
 
 /** A declaration from its signature to its closing brace. Empty when it is not there, which fails to compile. */
 function decl(text, signature) {
@@ -31,7 +33,13 @@ function decl(text, signature) {
   return "";
 }
 
+/** The same, or `stub` for a revision that has no such declaration yet, so that its checks fail one by one. */
+const optional = (text, signature, stub = "") => (text.includes(signature) ? decl(text, signature) : stub);
+
 const program = `import Foundation
+#if canImport(JavaScriptCore)
+import JavaScriptCore
+#endif
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
@@ -66,19 +74,48 @@ struct Utility {
   static func isOnRemoteVolume(_ path: String) -> Bool { false }
   static func mpvWatchLaterMd5(_ url: URL, _ ignorePath: Bool) -> String { "" }
   static func resolveURLs(_ urls: [URL]) -> [URL] { urls }
-  static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) { body() }
-  static func whenVolumesRespond(to urls: [URL], then body: @escaping () -> Void) { body() }
+  static var slowVolume = false
+  static var waiting: [() -> Void] = []
+  static func answer() { while !waiting.isEmpty { waiting.removeFirst()() } }
+  static func whenVolumesRespond(to paths: [String], then body: @escaping () -> Void) {
+    if slowVolume && !paths.isEmpty { waiting.append(body) } else { body() }
+  }
+  static func whenVolumesRespond(to urls: [URL], then body: @escaping () -> Void) {
+    whenVolumesRespond(to: urls.filter(\\.isFileURL).map(\\.path), then: body)
+  }
   static func showAlert(_ key: String) {}
 }
 struct MPVOption {
   struct PlaybackControl { static let pause = "pause" }
   struct Window { static let forceWindow = "force-window", fullscreen = "fullscreen" }
+  struct WatchLater { static let savePositionOnQuit = "save-position-on-quit" }
 }
-enum MPVCommand { case loadfile }
+struct MPVProperty { static let playlistPath = "playlist-path" }
+struct MPVHook { static let onLoad = MPVHook() }
+struct MPVHookValue {
+  let block: (@escaping () -> Void) -> Void
+  init(withBlock block: @escaping (@escaping () -> Void) -> Void) { self.block = block }
+}
+enum MPVCommand { case loadfile, stop, playlistClear }
 struct AppData { static let safeMPVOptions: Set<String> = ["start", "sub-font"] }
 
 final class MPVController {
-  struct UserData { static let playlistAppend: UInt64 = 1 }
+  struct UserData { static let playlistAppend: UInt64 = 1, stop: UInt64 = 2 }
+  var hooks: [MPVHookValue] = []
+  var playlistPath: String?
+  var fileLocal: [String: String] = [:]
+  var stops = 0
+  func addHook(_ name: MPVHook, priority: Int32 = 0, hook: MPVHookValue) { hooks.append(hook) }
+  func getString(_ name: String) -> String? { name == MPVProperty.playlistPath ? playlistPath : nil }
+  /// What mpv does when it comes to an entry of a playlist: the hooks run, with nothing carried over from the
+  /// playlist's own options.
+  func playEntry(of list: String?) -> [String: String] {
+    playlistPath = list
+    fileLocal = [:]
+    hooks.forEach { $0.block({}) }
+    return fileLocal
+  }
+  func asyncCommand(_ command: MPVCommand, replyUserdata: UInt64, level: Logger.Level = .debug) { stops += 1 }
   unowned var player: PlayerCore!
   var mpv: Int? = 1
   var queued: [([String], UInt64)] = []
@@ -91,7 +128,9 @@ final class MPVController {
     if mode == "insert-at" { playlist.insert(args[0], at: min(Int(args[2])!, playlist.count)) } else { playlist.append(args[0]) }
     if mode != "insert-at", args.count > 3 { options[args[0]] = args[3] }
   }
-  func command(_ command: MPVCommand, args: [String], level: Logger.Level = .debug) { load(args) }
+  func command(_ command: MPVCommand, args: [String] = [], level: Logger.Level = .debug) {
+    if command == .playlistClear { playlist = [] } else { load(args) }
+  }
   @discardableResult
   func asyncCommand(_ command: MPVCommand, args: [String], replyUserdata: UInt64, level: Logger.Level = .debug) -> Bool {
     queued.append((args, replyUserdata))
@@ -112,7 +151,11 @@ final class MPVController {
   func getFlag(_ name: String) -> Bool { false }
   func setFlag(_ name: String, _ value: Bool, level: Logger.Level = .debug) {}
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) {
-    if name != MPVOption.Window.forceWindow { global[name] = value }
+    if name.hasPrefix("file-local-options/") {
+      fileLocal[String(name.dropFirst("file-local-options/".count))] = value
+    } else if name != MPVOption.Window.forceWindow {
+      global[name] = value
+    }
   }
   func setStringAsync(_ name: String, _ value: String, level: Logger.Level = .debug) {}
 }
@@ -120,7 +163,8 @@ final class MPVController {
 final class Window {
   var isVisible = true
   var closed = 0
-  func close() { closed += 1 }
+  var onClose: () -> Void = {}
+  func close() { closed += 1; isVisible = false; onClose() }
 }
 final class Controller {
   var window: Window? = Window()
@@ -137,6 +181,7 @@ final class PlaybackInfo {
   var isShuffled = false, thumbnailsReady = false, justOpenedFile = false
   var currentURL: URL?
   var mpvMd5 = ""
+  @Atomic var matchedSubs: [String] = []
   var audioTracks: [Int] = [], chapters: [Int] = [], subTracks: [Int] = [], videoTracks: [Int] = [], thumbnails: [Int] = []
   var videoDuration: Double?, videoHeight: Int?, videoPosition: Double?, videoWidth: Int?
 }
@@ -157,14 +202,23 @@ final class PlayerCore {
   var pendingUrl: URL?
   var pendingRest: [URL] = []
   var pendingAutoLoad = false
-  var pendingOptions: String?
   var pendingAppends: ArraySlice<URL> = []
   var appendsInFlight = 0
   var editsAfterAppends: [() -> Void] = []
   var editsForPendingOpen: [() -> Void] = []
+  var waitingRequest: Int?
+  var playlistOptions: [String: [(String, String)]] = [:]
+  var hasPlaylistOptionsHook = false
+  var backgroundTaskInUse = false
+  func stopBackgroundTask() {}
+  func savePlaybackPosition() {}
+  func refreshSyncUITimer() {}
   var isClearPending = false
   @Atomic var backgroundQueueTicket = 0
-  init() { mpv.player = self }
+  init() {
+    mpv.player = self
+    mainWindow.window!.onClose = { [unowned self] in stop() }
+  }
   func log(_ message: String, level: Logger.Level = .debug) {}
   func postNotification(_ name: Notification.Name) {}
   func sendOSD(_ message: OSD) {}
@@ -173,6 +227,7 @@ final class PlayerCore {
 
 ${[
   "private func open(_ url: URL?",
+  "func stop() {",
   "func openURLs(_ urls: [URL], shouldAutoLoad",
   "private func ifStillWanted(",
   "func openURL(_ url: URL",
@@ -184,8 +239,21 @@ ${[
   "func playlistAppendFinished(",
   "func addToPlaylist(",
   "func appendToPlaylist(",
+  "func clearPlaylist(",
   "func idleActiveChanged(",
 ].map((signature) => decl(core, signature)).join("\n")}
+${core.includes("var pendingOptions: [") ? "var pendingOptions: [(String, String)] = []" : "var pendingOptions: String?"}
+${[
+  "private func usesLoadingWindow(",
+  "private var isOpenWaiting",
+  "private func newOpenRequest(",
+  "private func whenVolumesAnswer(",
+  "private func releaseHeldEdits(",
+  "private func afterPendingOpen(",
+  "private static func fileOptions(",
+  "private func keepOptions(",
+].map((signature) => optional(core, signature)).join("\n")}
+${optional(core, "var isOpening: Bool", "var isOpening: Bool { false }")}
 ${decl(dragging, "func getPlayableFiles(")}
 ${decl(dragging, "func isBDFolder(")}
 }
@@ -210,11 +278,25 @@ final class AppDelegate {
 ${decl(app, "func handleOpenFile(")}
 ${decl(app, "private func parsePendingURL(")}
   func link(_ url: String) { parsePendingURL(url) }
+${optional(app, "private func stopExpectingCommandLineFiles(", "func stopExpectingCommandLineFiles() {}")}
+  func launched() { stopExpectingCommandLineFiles() }
 }
 extension PlayerCore {
   static var opened: [String] = []
   static func openURLs(_ urls: [URL]) -> Int? { opened += urls.map(\\.path); return urls.count }
 }
+
+#if canImport(JavaScriptCore)
+final class PlaylistApi {
+  var player: PlayerCore?
+  init(_ player: PlayerCore) { self.player = player }
+  func shouldOpenURL(_ path: String) -> String? { path }
+  func log(_ message: String, level: Logger.Level = .debug) {}
+${decl(playlistApi, "private func isPlaying(")}
+${optional(playlistApi, "func add(_ url: JSValue, _ at: JSValue) -> Any {",
+  "func add(_ url: JSValue, _ at: JSValue) -> Any { false }")}
+}
+#endif
 
 struct RemoteCommandController {
   ${(app.match(/static var useSystemMediaControl[^\n]*/) || [""])[0]}
@@ -301,6 +383,185 @@ for (name, delivers) in [("delivered", true), ("notDelivered", false)] {
   said[name] = PlayerCore.opened
 }
 
+// stopped, then a network address: the player window makes way for the loading one, and the new file is not stopped
+p = PlayerCore()
+p.info.state = .stopping
+p.openURL(URL(string: "https://example.com/v.mkv")!)
+p.idleActiveChanged()
+spin()
+said["network"] = [p.mainWindow.window!.closed, p.mpv.queued.count, p.mpv.stops]
+p = PlayerCore()
+p.info.state = .stopping
+p.openURL(a)
+p.idleActiveChanged()
+spin()
+said["local"] = p.mainWindow.window!.closed
+
+// B12: added while a folder is being listed, by an idle player's plugin and by a link
+func names(_ p: PlayerCore) -> [String] { p.mpv.playlist.map { ($0 as NSString).lastPathComponent } }
+PlayerCore.lastActive = PlayerCore()
+p = PlayerCore.lastActive
+p.openURL(URL(fileURLWithPath: dir + "/", isDirectory: true))
+#if canImport(JavaScriptCore)
+let js = JSContext()!
+let taken = PlaylistApi(p).add(JSValue(object: "/b.mkv", in: js), JSValue(undefinedIn: js)!) as! Bool
+#else
+let taken = true  // no JavaScript here: the addition is made as the plugin API makes it
+p.addToPlaylist(paths: ["/b.mkv"])
+#endif
+AppDelegate.shared.link("iina://open?url=/c.mkv&enqueue=1")
+spin()
+p.mpv.drain()
+said["folder"] = [taken] + names(p) as [Any]
+
+// the same for a file on a volume that is slow to answer
+Utility.slowVolume = true
+p = PlayerCore()
+p.openURL(URL(fileURLWithPath: "/old.mkv"))
+Utility.answer()
+p.mpv.drain()
+p.info.state = .playing
+p.openURL(a)
+p.addToPlaylist(paths: ["/b.mkv"])
+p.appendToPlaylist("/c.mkv")
+Utility.answer()
+p.mpv.drain()
+said["remote"] = names(p)
+
+// an empty folder opens nothing: what was held goes to the playlist there is
+let empty = URL(fileURLWithPath: dir + "-empty", isDirectory: true)
+try! FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+Utility.slowVolume = false
+p = PlayerCore()
+p.openURL(a)
+p.mpv.drain()
+p.info.state = .playing
+p.openURL(empty)
+p.addToPlaylist(paths: ["/b.mkv"])
+spin()
+p.mpv.drain()
+said["emptyFolder"] = names(p)
+
+// another file replaces the waiting one: what was added for the first does not follow the second
+Utility.slowVolume = true
+p = PlayerCore()
+p.openURL(a)
+p.addToPlaylist(paths: ["/b.mkv"])
+p.openURL(URL(fileURLWithPath: "/z.mkv"))
+Utility.answer()
+p.mpv.drain()
+said["replaced"] = names(p)
+
+// a volume that never answers must not hold back edits for good
+p = PlayerCore()
+p.openURL(a)
+Utility.answer()
+p.mpv.drain()
+p.info.state = .playing
+p.openURL(URL(fileURLWithPath: "/never.mkv"))
+p.addToPlaylist(paths: ["/b.mkv"])
+RunLoop.main.run(until: Date().addingTimeInterval(11.5))
+Utility.waiting = []
+Utility.slowVolume = false
+p.mpv.drain()
+said["neverAnswered"] = names(p)
+
+// Clear Playlist while a volume answers is for the list on screen, not for the files on their way
+p = PlayerCore()
+p.openURL(URL(fileURLWithPath: "/old.mkv"))
+p.mpv.drain()
+p.info.state = .playing
+Utility.slowVolume = true
+p.openURLsWhenReady(["a", "b", "c"].map { URL(fileURLWithPath: dir + "/\\($0).mkv") })
+p.clearPlaylist()
+let cleared = names(p)
+Utility.answer()
+p.mpv.drain()
+said["clearWaiting"] = [cleared, names(p)]
+
+// stopped while a volume answers: what was added for that file does not follow the next one
+p = PlayerCore()
+p.openURL(a)
+p.addToPlaylist(paths: ["/b.mkv"])
+p.stop()
+p.openURL(URL(fileURLWithPath: "/z.mkv"))
+Utility.answer()
+p.mpv.drain()
+said["stoppedWaiting"] = names(p)
+
+// the loading window takes over while another file waits for its volume: that file is still wanted
+p = PlayerCore()
+p.info.state = .stopping
+p.openURL(URL(string: "https://example.com/v.mkv")!)
+p.openURL(a)
+p.idleActiveChanged()
+Utility.answer()
+p.mpv.drain()
+said["waitingBehindNetwork"] = names(p)
+
+// an index past the end of the list on screen is for the list on its way
+p = PlayerCore()
+p.openURL(a)
+#if canImport(JavaScriptCore)
+let placed = PlaylistApi(p).add(JSValue(object: "/b.mkv", in: js), JSValue(int32: 5, in: js)) as! Bool
+#else
+let placed = true
+p.addToPlaylist(paths: ["/b.mkv"], at: 5)
+#endif
+Utility.answer()
+p.mpv.drain()
+said["index"] = [placed] + names(p) as [Any]
+
+// a volume answers while the player is stopping, or has to make way for the loading window: what was added stays
+for (key, file, state) in [("answeredStopping", a, PlayerState.stopping),
+                           ("answeredPlaylist", URL(fileURLWithPath: "/l.m3u"), PlayerState.playing)] {
+  p = PlayerCore()
+  p.openURL(file)
+  p.addToPlaylist(paths: ["/b.mkv"])
+  p.info.state = state
+  Utility.answer()
+  p.idleActiveChanged()
+  p.mpv.drain()
+  said[key] = names(p)
+}
+Utility.slowVolume = false
+
+// another file replaces one that waits for the stop: what was added for the first goes with it
+p = PlayerCore()
+p.info.state = .stopping
+p.openURL(a)
+p.addToPlaylist(paths: ["/b.mkv"])
+p.openURL(URL(fileURLWithPath: "/z.mkv"))
+p.idleActiveChanged()
+p.mpv.drain()
+said["replacedStopping"] = names(p)
+
+// the options of a link reach the entries of the playlist it names, and only those
+PlayerCore.lastActive = PlayerCore()
+p = PlayerCore.lastActive
+AppDelegate.shared.link("iina://open?url=/l.m3u&mpv_start=5&mpv_sub-font=A,%20b")
+p.mpv.drain()
+said["entry"] = p.mpv.playEntry(of: "/l.m3u")
+said["otherEntry"] = p.mpv.playEntry(of: "/other.m3u")
+said["notAnEntry"] = p.mpv.playEntry(of: nil)
+p.info.playlist = ["x"]
+AppDelegate.shared.link("iina://open?url=file:///m.m3u&enqueue=1&mpv_start=9")
+said["queuedEntry"] = p.mpv.playEntry(of: "/m.m3u")
+p.info.state = .playing
+p.openURL(URL(fileURLWithPath: "/l.m3u"))
+p.idleActiveChanged()
+p.mpv.drain()
+said["reopened"] = p.mpv.playEntry(of: "/l.m3u")
+
+// B10: AppKit never delivered the command line's files, and much later the Finder opens one of them
+PlayerCore.opened = []
+AppDelegate.shared.shouldIgnoreOpenFile = true
+AppDelegate.shared.commandLineStatus.filenames = [a.path]
+AppDelegate.shared.launched()
+RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+AppDelegate.shared.deliver([a.path])
+said["later"] = PlayerCore.opened.map { ($0 as NSString).lastPathComponent }
+
 // B19
 var line = CommandLineStatus()
 line.parseArguments(["--mpv-x=", "--mpv-y", "--mpv-z=1=2", "--"])
@@ -327,6 +588,7 @@ print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: 
 `;
 
 function behaviour() {
+  if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, program);
   if (spawnSync("/usr/bin/xcrun", ["-f", "swiftc"]).status !== 0) return skip("player behaviour", "no swiftc");
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "player-fixes-"));
   process.on("exit", () => fs.rmSync(work, { recursive: true, force: true }));
@@ -353,6 +615,28 @@ function behaviour() {
   check("B20: and its files are opened once listed", said.listed, ["a.mkv"]);
   check("B10: the files of the command line are not opened again", said.delivered, ["/next.mkv"]);
   check("B10: and the next file is not swallowed when they never arrive", said.notDelivered, ["/next.mkv"]);
+  check("B10: nor is one of the command line's own files, opened later", said.later, ["a.mkv"]);
+  check("stop, then a network address: the player window goes, and the new file is loaded and not stopped", said.network, [1, 1, 0]);
+  check("stop, then a local file: it opens in the window there is", said.local, 0);
+  check("B12: what is added while a folder is listed follows its files", said.folder, [true, "a.mkv", "b.mkv", "c.mkv"]);
+  check("B12: and what is added while a volume answers follows the file", said.remote, ["a.mkv", "b.mkv", "c.mkv"]);
+  check("B12: an empty folder leaves what was added on the playlist there is", said.emptyFolder, ["a.mkv", "b.mkv"]);
+  check("B12: what was added for a replaced file goes with it", said.replaced, ["z.mkv"]);
+  check("B12: a volume that never answers does not hold edits back for good", said.neverAnswered, ["a.mkv", "b.mkv"]);
+  check("B12: Clear Playlist while a volume answers clears the list on screen, and the opened files stay",
+    said.clearWaiting, [[], ["a.mkv", "b.mkv", "c.mkv"]]);
+  check("B12: what was added for a file that was stopped while waiting goes with it", said.stoppedWaiting, ["z.mkv"]);
+  check("stop, then a network address: a file still waiting for its volume is still opened",
+    said.waitingBehindNetwork, ["a.mkv"]);
+  check("B12: an index past the list on screen is taken for the list on its way", said.index, [true, "a.mkv", "b.mkv"]);
+  check("B12: a volume answering while the player stops keeps what was added", said.answeredStopping, ["a.mkv", "b.mkv"]);
+  check("B12: and so does a playlist that waits for the loading window", said.answeredPlaylist, ["l.m3u", "b.mkv"]);
+  check("B12: what was added for a file replaced while waiting for the stop goes with it", said.replacedStopping, ["z.mkv"]);
+  check("B11: a linked playlist's entries get its options", Object.entries(said.entry).sort(),
+    [["start", "5"], ["sub-font", "A, b"]]);
+  check("B11: and only its entries", [said.otherEntry, said.notAnEntry], [{}, {}]);
+  check("B11: also a playlist that was added to the playlist", said.queuedEntry, { start: "9" });
+  check("B11: opened again without them, it has none", said.reopened, {});
   check("B19: an empty value stays empty", said.args, [["x", ""], ["y", "yes"], ["z", "1=2"]]);
   check("N8: the media control setting is read when it is used", said.media, [true, false]);
   check("B21: a zoom saved for the new file is left alone", said.savedZoom, [false, true]);
@@ -361,22 +645,252 @@ function behaviour() {
 }
 behaviour();
 
-// What needs AppKit is read in the sources.
-const body = (text, signature) => src.functionBody(text, signature) || "";
-ok("B15: music mode leaves legacy full screen by the window's state",
-  /case \.fullscreen\(legacy: true, _\) = mainWindow\.fsState/.test(body(core, "func switchToMiniPlayer(")));
-ok("B15: a screen change moves only a window that is in legacy full screen",
-  /guard case \.fullscreen\(legacy: true, _\) = fsState else \{ return \}/.test(main));
-ok("B15: the title follows the window's style mask, not the setting",
-  /styleMask\.contains\(\.titled\) == false \{\s*window\?\.title =/.test(main));
-ok("B15: the strip over the camera housing is replaced, not piled up",
-  /cameraHousingWindow\?\.orderOut\(self\)[^]*if unusable > 0/.test(body(main, "private func setWindowFrameForLegacyFullScreen(")));
-ok("N8: a change of the setting starts or ends the Now Playing session",
-  /observedPrefKeys[^\n]*\.useMediaKeys/.test(app) &&
-  /case Preference\.Key\.useMediaKeys\.rawValue:\s*NowPlayingInfoManager\.shared\.updateInfo\(withTitle: true\)/.test(app) &&
-  /guard RemoteCommandController\.useSystemMediaControl, player\.info\.state\.active else \{\s*if isActive/
-    .test(read("NowPlayingInfoManager.swift")));
-ok("B18: saving the position refreshes the History progress",
-  /refreshProgress\(url, ignorePathInWatchLaterConfig\)/.test(body(core, "func savePlaybackPosition(")));
+/** Compiles one program and returns what it prints, or null with a failed check. */
+function run(name, source) {
+  if (spawnSync("/usr/bin/xcrun", ["-f", "swiftc"]).status !== 0) return skip(name, "no swiftc"), null;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "player-fixes-"));
+  process.on("exit", () => fs.rmSync(work, { recursive: true, force: true }));
+  // The name is also the defaults domain of a program that writes settings.
+  const binary = path.join(work, "iina-test-" + path.basename(work));
+  fs.writeFileSync(path.join(work, "main.swift"), source);
+  const built = spawnSync("/usr/bin/xcrun",
+    ["swiftc", "-suppress-warnings", "-swift-version", "5", "-o", binary, path.join(work, "main.swift")],
+    { encoding: "utf8" });
+  ok(name + ": compiles", built.status === 0, (built.stderr || "").slice(0, 1500));
+  if (built.status !== 0) return null;
+  const ran = spawnSync(binary, [], { encoding: "utf8", timeout: 30000 });
+  ok(name + ": runs to its end", ran.status === 0, (ran.stderr || "").slice(0, 600));
+  return ran.status === 0 ? JSON.parse(ran.stdout) : null;
+}
+
+/** From `from` up to `to`, both of which must be there. */
+function between(text, from, to) {
+  const start = text.indexOf(from);
+  const end = text.indexOf(to, start);
+  ok("the sources still have " + from.trim(), start >= 0 && end >= 0);
+  return text.slice(start, end);
+}
+
+const EMIT = `print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: .utf8)!)`;
+
+// B15: the window's mode decides, not the setting. Neither windows nor screens are real here.
+{
+  const said = run("legacy full screen", `import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+struct Preference {
+  enum Key { case useLegacyFullScreen, blackOutMonitor }
+  static var legacy = false
+  static func bool(for key: Key) -> Bool { key == .useLegacyFullScreen && legacy }
+}
+struct Logger {
+  enum Level { case verbose }
+  static func log(_ message: String, level: Level, subsystem: Int) {}
+}
+final class NSScreen {
+  static var main: NSScreen? = NSScreen()
+  static func logAll(subsystem: Int) {}
+  static func log(_ message: String, _ screen: NSScreen?, details: Bool, subsystem: Int) {}
+  let frame = NSRect(x: 0, y: 0, width: 100, height: 100)
+  struct Insets { var top = CGFloat(10) }
+  let safeAreaInsets = Insets()
+}
+final class NSWindow {
+  static var up: Set<ObjectIdentifier> = []
+  enum Level { case mainMenu }
+  enum Backing { case buffered }
+  struct StyleMask: OptionSet { let rawValue: Int; static let titled = StyleMask(rawValue: 1) }
+  struct Color { static let black = Color() }
+  enum ButtonType { case documentIconButton }
+  var styleMask = StyleMask.titled
+  var backgroundColor = Color()
+  var level = Level.mainMenu
+  var screen: NSScreen?
+  var title = "", representedURL: URL?, representedFile: String?
+  init(contentRect: NSRect = .zero, styleMask: StyleMask = [], backing: Backing = .buffered, defer: Bool = false,
+       screen: NSScreen? = nil) {}
+  func setFrame(_ frame: NSRect, display: Bool, animate: Bool = false) {}
+  func orderFront(_ sender: Any?) { NSWindow.up.insert(ObjectIdentifier(self)) }
+  func orderOut(_ sender: Any?) { NSWindow.up.remove(ObjectIdentifier(self)) }
+  func setTitleWithRepresentedFilename(_ path: String) { representedFile = path }
+  func standardWindowButton(_ type: ButtonType) -> Int? { nil }
+}
+enum FullScreenState: Equatable {
+  case windowed
+  case fullscreen(legacy: Bool, priorWindowedFrame: NSRect)
+  var isFullscreen: Bool { if case .fullscreen = self { return true }; return false }
+}
+let native = FullScreenState.fullscreen(legacy: false, priorWindowedFrame: .zero)
+let borderless = FullScreenState.fullscreen(legacy: true, priorWindowedFrame: .zero)
+
+final class Info {
+  var isNetworkResource = false, isRemoteFile = false
+  var currentURL: URL? = URL(fileURLWithPath: "/a.mkv")
+}
+final class Player { let info = Info(); func getMediaTitle() -> String { "" } }
+final class Buttons { func add(_ button: Int, _ state: () -> Visibility) {} }
+enum Visibility { case auto, alwaysShown }
+final class TitleBar { func updateTitle() {} }
+struct DisplayController { static let shared = DisplayController(); func addNewDisplays() {} }
+
+final class Main {
+  let window: NSWindow? = NSWindow()
+  var cameraHousingWindow: NSWindow?
+  var fsState = FullScreenState.windowed
+  let player = Player(), fadeableViews = Buttons(), subsystem = 0
+  let titleBarView: TitleBar? = TitleBar()
+  var framed = 0
+  var cachedScreens: [Int] = []
+  let screens: [Int] = []
+  func log(_ message: String) {}
+  func removeBlackWindow() {}
+  func blackOutOtherMonitors() {}
+${decl(main, "override func updateTitle()").replace("override ", "")}
+${decl(main, "private func setWindowFrameForLegacyFullScreen(").replace("private func setWindowFrameForLegacyFullScreen", "func housing")}
+  func setWindowFrameForLegacyFullScreen() { framed += 1 }
+  func screensChanged() {
+    let window = self.window!
+${between(main, "      guard screensChanged else { return }", "\n    }\n").replace("guard screensChanged else { return }", "")}
+  }
+}
+
+final class Switching {
+  struct Window { var fsState: FullScreenState; var toggled = 0; mutating func toggleWindowFullScreen() { toggled += 1 } }
+  var mainWindow: Window
+  init(_ state: FullScreenState) { mainWindow = Window(fsState: state) }
+  func leave() {
+${between(core, "    // The call to orderOut handles being in full screen", "    mainWindow.videoZoom.reset()\n    // The video view is about to move")}
+  }
+}
+
+var said: [String: Any] = [:]
+// the setting says one thing and the window is in the other
+said["toMiniPlayer"] = [(true, native), (false, borderless)].map { setting, state -> Int in
+  Preference.legacy = setting
+  let s = Switching(state)
+  s.leave()
+  return s.mainWindow.toggled
+}
+said["screenChange"] = [(true, native), (false, borderless)].map { setting, state -> Int in
+  Preference.legacy = setting
+  let m = Main()
+  m.fsState = state
+  m.screensChanged()
+  return m.framed
+}
+said["title"] = [(true, NSWindow.StyleMask.titled), (false, [])].map { setting, mask -> [String] in
+  Preference.legacy = setting
+  let m = Main()
+  m.window!.styleMask = mask
+  m.updateTitle()
+  return [m.window!.representedFile ?? "-", m.window!.title]
+}
+let m = Main()
+m.housing()
+m.housing()
+said["strips"] = NSWindow.up.count
+${EMIT}
+`);
+  if (said) {
+    check("B15: music mode leaves legacy full screen by the window's state", said.toMiniPlayer, [0, 1]);
+    check("B15: a screen change moves only a window that is in legacy full screen", said.screenChange, [0, 1]);
+    check("B15: the title follows the window's style mask, not the setting", said.title, [["/a.mkv", ""], ["-", "a.mkv"]]);
+    check("B15: the strip over the camera housing is replaced, not piled up", said.strips, 1);
+  }
+}
+
+// B18: saving the position tells History to read it again.
+{
+  const said = run("saved position", `import Foundation
+struct Logger { enum Level { case verbose } }
+struct MPVOption { struct WatchLater { static let savePositionOnQuit = "save" } }
+enum MPVCommand { case writeWatchLaterConfig }
+var events: [String] = []
+struct Mpv {
+  func getFlag(_ name: String) -> Bool { true }
+  func command(_ command: MPVCommand, level: Logger.Level) { events.append("written") }
+}
+struct State { var active = true }
+struct Seconds { let second: Double }
+final class Info {
+  var state = State()
+  var currentURL: URL? = URL(fileURLWithPath: "/films/a.mkv")
+  var videoDuration: Seconds?, videoPosition: Seconds?
+  func setCachedVideoDurationAndProgress(_ path: String, _ value: (duration: Double?, progress: Double?)) {}
+}
+final class HistoryController {
+  static let shared = HistoryController()
+  func refreshProgress(_ url: URL, _ ignorePath: Bool) { events.append("read " + url.lastPathComponent) }
+}
+final class Player {
+  let mpv = Mpv(), info = Info(), ignorePathInWatchLaterConfig = false
+  func log(_ message: String) {}
+  func syncPositionIfNeeded() {}
+${decl(core, "func savePlaybackPosition(")}
+}
+Player().savePlaybackPosition()
+let said = events
+${EMIT}
+`);
+  if (said) check("B18: History reads the progress after mpv has written it", said, ["written", "read a.mkv"]);
+}
+
+// N8: the app observes the media control setting, through the real defaults of this test program.
+if (process.platform !== "darwin") {
+  skip("media control setting", "needs key-value observing");
+} else {
+  const observed = between(app, "  private let observedPrefKeys", "\n");
+  const said = run("media control setting", `import Foundation
+struct Preference {
+  enum Key: String { case logLevel, thumbnailWidth, useMediaKeys }
+  static func bool(for key: Key) -> Bool { UserDefaults.standard.bool(forKey: key.rawValue) }
+}
+struct Logger { enum Level: Int { case debug; static var preferred = Level.debug } }
+struct ThumbnailCache { static func clearThumbnailCache() {} }
+extension Comparable { func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) } }
+final class RemoteCommandController {
+  static let shared = RemoteCommandController()
+  ${(app.match(/static var useSystemMediaControl[^\n]*/) || [""])[0]}
+  func disable() {}
+}
+struct MPNowPlayingInfoCenter {
+  enum State { case stopped }
+  final class Center { var nowPlayingInfo: [String: Any]?; var playbackState = State.stopped }
+  static let center = Center()
+  static func \`default\`() -> Center { center }
+}
+struct Active { var active = true }
+final class PlayerCore { static let lastActive = PlayerCore(); struct Info { let state = Active() }; let info = Info() }
+final class NowPlayingInfoManager {
+  static let shared = NowPlayingInfoManager()
+  var isActive = false
+  var url: URL?
+  func discardArtwork(_ url: URL) {}
+  func log(_ message: String) {}
+${between(nowPlaying, "  func updateInfo(withTitle", "    guard let currentURL = player.info.currentURL")}
+    isActive = true
+  }
+}
+final class Delegate: NSObject {
+${observed}
+${decl(app, "override func observeValue(")}
+  func observe() {
+${decl(app, "observedPrefKeys.forEach {")}
+  }
+}
+let delegate = Delegate()
+delegate.observe()
+var said: [Bool] = []
+for on in [true, false, true] {
+  UserDefaults.standard.set(on, forKey: "useMediaKeys")
+  RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+  said.append(NowPlayingInfoManager.shared.isActive)
+}
+UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
+${EMIT}
+`);
+  if (said) check("N8: a change of the media control setting starts and ends the session at once", said, [true, false, true]);
+}
 
 finish("PLAYER FIX CHECKS");

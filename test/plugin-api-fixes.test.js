@@ -191,6 +191,7 @@ class PlayerCore {
   class Info { var state = State.loading; @Locked var playlist: [Entry] = [] }
   var info = Info()
   var added: [Int] = []
+  var isOpening: Bool { false }
   func addToPlaylist(paths: [String], at: Int) { added.append(at) }
   func playlistRemove(_ index: Int) {}
   func playlistRemove(_ indices: IndexSet) {}

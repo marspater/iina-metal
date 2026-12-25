@@ -4,7 +4,7 @@
 // and keeps collapsed. The app's own code is compiled and run next to stand-ins for what it calls.
 //
 //   node test/history-fixes.test.js
-//   IINA_SOURCE_REF=HEAD node test/history-fixes.test.js    (the sources before the fixes)
+//   IINA_SOURCE_REF=95f5fdc2 node test/history-fixes.test.js    (the sources before a fix)
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -41,7 +41,7 @@ function run(name, main, files) {
   ok(name + ": compiles", built.status === 0, (built.stderr || "").slice(0, 600));
   if (built.status !== 0) return null;
   const said = spawnSync(path.join(dir, "run"), [dir], { encoding: "utf8", timeout: 30000 });
-  ok(name + ": runs to its end", said.status === 0, (said.stderr || "").slice(0, 600));
+  ok(name + ": runs to its end", said.status === 0, (said.stderr || said.signal || `exit ${said.status}`).slice(0, 600));
   return said.status === 0 ? JSON.parse(said.stdout) : null;
 }
 
@@ -89,7 +89,10 @@ extension Notification.Name {
   static let iinaHistoryUpdated = Notification.Name("updated")
   static let iinaHistoryTaskFinished = Notification.Name("finished")
 }
+/// Returns once everything asked of the controller so far is done. The empty removal goes last on its queue at a high
+/// priority, which also hurries what is ahead of it: at background priority a busy machine can leave it for minutes.
 func wait(_ controller: HistoryController) {
+  controller.remove([])
   repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while controller.tasksOutstanding != 0
 }
 func emit(_ value: [String: Any]) {
@@ -136,10 +139,52 @@ controller.add(movie, duration: 100, title: nil, false)
 wait(controller)
 watchLater["a.mkv"] = 55
 controller.refreshProgress(movie, false)
-RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+wait(controller)
 emit(["progress": controller.history.first?.mpvProgress?.second ?? 0])
 `, CONTROLLER);
   if (said) check("B18: progress is read again after the watch later file is written", said, { progress: 55 });
+}
+
+// The player and History together: what a replay that ends without a new watch later file leaves in the list.
+{
+  const core = read("PlayerCore.swift");
+  /** A declaration of PlayerCore, or nothing for a revision without it, so that the check fails and not the build. */
+  const member = (head) => {
+    const start = core.indexOf("  " + head);
+    if (start < 0) return "";
+    return core.slice(start, core.indexOf("\n  }\n", start) + 4);
+  };
+  const added = core.match(/\n {6}HistoryController\.shared\.add\(url,[^\n]*\n[^\n]*\n( {6}historyURL = url\n)?/);
+  ok("the sources still add a loaded file to History", !!added);
+  const said = run("replay to the end", STUBS + `
+enum State { case playing, loading, starting }
+struct Info { var state = State.playing; var shouldAutoLoadFiles = false }
+final class PlayerCore {
+  var info = Info()
+  var receivedEndFileWhileLoading = false
+  let ignorePathInWatchLaterConfig = false
+${core.includes("  private var historyURL") ? "  var historyURL: URL?" : ""}
+${member("func fileEnded(").replace("HistoryController.shared", "controller")}
+  func loaded(_ url: URL) {
+    let duration = VideoTime(100), titleToUse: String? = nil
+${added ? added[0].replace("HistoryController.shared", "controller") : ""}
+  }
+}
+let controller = HistoryController(plistFileURL: Utility.folder.appendingPathComponent("history.plist"))
+func progress() -> Any { controller.history.first?.mpvProgress?.second ?? NSNull() }
+watchLater["a.mkv"] = 30
+let player = PlayerCore()
+player.loaded(movie)
+wait(controller)
+watchLater = [:]  // mpv removes the file once it has resumed, and writes none at the end
+player.loaded(movie)
+wait(controller)
+let during = progress()
+player.fileEnded(false)
+wait(controller)
+emit(["during": during, "ended": progress()])
+`, CONTROLLER);
+  if (said) check("a replay keeps its progress while it plays, and ends with what is on disk", [said.during, said.ended], [30, null]);
 }
 
 // ---------------------------------------------------------------------------

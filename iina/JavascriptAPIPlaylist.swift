@@ -52,12 +52,13 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
   }
 
   func add(_ url: JSValue, _ at: JSValue) -> Any {
-    guard isPlaying() else { return false }
+    // A file on its way counts as playing: what is added now follows it.
+    guard player!.isOpening || isPlaying() else { return false }
     // an `Int` parameter would turn an omitted index into 0 instead of "append"
     let at = at.isUndefined || at.isNull ? -1 : Int(at.toInt32())
 
     let count = player!.info.$playlist.withLock { $0.count }
-    guard at < count else {
+    guard at < count || player!.isOpening else {
       log("playlist.add: Invalid index.", level: .error)
       return false
     }

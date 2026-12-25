@@ -472,6 +472,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       // check whether showing the welcome window after 0.1s
       Timer.scheduledTimer(timeInterval: TimeInterval(0.1), target: self, selector: #selector(self.checkForShowingInitialWindow), userInfo: nil, repeats: false)
     } else {
+      stopExpectingCommandLineFiles()
       Utility.whenVolumesRespond(to: commandLineStatus.filenames) { [self] in
         var lastPlayerCore: PlayerCore? = nil
         let getNewPlayerCore = { [self] () -> PlayerCore in
@@ -857,6 +858,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     return true
   }
 
+  /// AppKit delivers the files of the command line, if at all, while the app launches. An open that comes later is the
+  /// user's, also of one of those files.
+  private func stopExpectingCommandLineFiles() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+      if pendingFilesForOpenFile.isEmpty { shouldIgnoreOpenFile = false }
+    }
+  }
+
   /** Handle pending file paths if `application(_:openFile:)` not being called again in `OpenFileRepeatTime`. */
   @objc
   func handleOpenFile() {
@@ -994,7 +1003,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
 
       // enqueue
-      let enqueue = queryDict["enqueue"] == "1" && !PlayerCore.lastActive.info.$playlist.withLock { $0.isEmpty }
+      let enqueue = queryDict["enqueue"] == "1" &&
+        (PlayerCore.lastActive.isOpening || !PlayerCore.lastActive.info.$playlist.withLock { $0.isEmpty })
 
       // new_window: what is added to a playlist stays in its player, with its options and presentation
       let player: PlayerCore
@@ -1007,7 +1017,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
 
       // mpv options, for this file only
-      var options: [String] = []
+      var options: [(String, String)] = []
       for query in queries {
         if query.name.hasPrefix("mpv_") {
           let mpvOptionName = String(query.name.dropFirst(4))
@@ -1017,17 +1027,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
           }
           guard let mpvOptionValue = query.value else { continue }
           Logger.log("Setting \(mpvOptionName) to \(mpvOptionValue)")
-          // With its length in bytes in front, mpv takes a value as it is, commas and all.
-          options.append("\(mpvOptionName)=%\(mpvOptionValue.utf8.count)%\(mpvOptionValue)")
+          options.append((mpvOptionName, mpvOptionValue))
         }
       }
-      let fileOptions = options.isEmpty ? nil : options.joined(separator: ",")
-
       if enqueue {
-        player.appendToPlaylist(urlValue, options: fileOptions)
+        player.appendToPlaylist(urlValue, options: options)
         player.sendOSD(.addToPlaylist(1))
       } else {
-        player.openURLString(urlValue, options: fileOptions)
+        player.openURLString(urlValue, options: options)
       }
 
       // presentation options
