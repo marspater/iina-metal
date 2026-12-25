@@ -551,6 +551,18 @@ class JavascriptPlugin: NSObject {
     }
   }
 
+  /// The links in the plugins folder that load a development plugin.
+  var developmentLinks: [URL] {
+    guard isExternal else { return [] }
+    let fileManager = FileManager.default
+    let entries = (try? fileManager.contentsOfDirectory(at: Utility.pluginsURL, includingPropertiesForKeys: nil)) ?? []
+    return entries.filter {
+      $0.pathExtension == "iinaplugin-dev" &&
+        (try? fileManager.destinationOfSymbolicLink(atPath: $0.path)) != nil &&
+        $0.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
+    }
+  }
+
   @discardableResult
   func remove() -> Int? {
     unloadGlobalInstance()
@@ -558,9 +570,9 @@ class JavascriptPlugin: NSObject {
     if let pos {
       JavascriptPlugin.plugins.remove(at: pos)
     }
-    // A linked development plugin's root is the user's own source folder.
-    if !isExternal {
-      try? FileManager.default.removeItem(at: root)
+    // A linked development plugin's root is the user's own source folder: only the link to it goes.
+    for url in isExternal ? developmentLinks : [root] {
+      try? FileManager.default.removeItem(at: url)
     }
     return pos
   }

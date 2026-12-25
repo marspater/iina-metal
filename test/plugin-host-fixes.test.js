@@ -105,13 +105,21 @@ class PrefPluginPermissionListView {
   func setPlugin(_ plugin: JavascriptPlugin, onlyShowAddedFrom previous: JavascriptPlugin?) {}
 }
 enum Utility {
+  static let pluginsURL = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("plugins")
   static func quickConstraints(_ formats: [String], _ views: [String: Any]) {}
   static func showAlert(_ key: String, arguments: [CVarArg], sheetWindow: NSWindow) { errors += 1 }
 }
 enum UIHelper { static func string(_ key: String) -> String { key } }
+var asked = ""
+/// Whether the sheet for the last question has a title and a message: a missing key is shown as it is.
+func worded(_ language: String) -> Bool {
+  let file = ${JSON.stringify(path.join(src.root, "iina"))} + "/" + language + ".lproj/Localizable.strings"
+  let strings = NSDictionary(contentsOfFile: file) as? [String: String] ?? [:]
+  return ["title", "message"].allSatisfy { strings["alert." + asked + "." + $0] != nil }
+}
 struct Dialog { func show(in window: NSWindow) async -> Bool { true } }
 enum Dialogs {
-  static func ask(_ key: String, titleArgs: [CVarArg]? = nil, messageArgs: [CVarArg]? = nil) -> Dialog { Dialog() }
+  static func ask(_ key: String, titleArgs: [CVarArg]? = nil, messageArgs: [CVarArg]? = nil) -> Dialog { asked = key; return Dialog() }
   static func alert(_ key: String, style: NSAlert.Style) -> Dialog { Dialog() }
 }
 enum PlayerCore { static func reloadPluginForAll(_ plugin: JavascriptPlugin, forced: Bool = false) {} }
@@ -139,6 +147,7 @@ class JavascriptPlugin: NSObject {
   @discardableResult func normalizePath() -> Bool { true }
   func reloadGlobalInstance() {}
   func unloadGlobalInstance() {}
+  ${whole(plugin, "var developmentLinks: [URL]")}
   @discardableResult
   ${whole(plugin, "func remove() -> Int?")}
   ${whole(plugin, "func checkNewVersion()")}
@@ -198,6 +207,34 @@ let again = await install(fresh("a.c", "bare2"))
 print("a reinstall clears it too=\\(again == .reinstalled && UserDefaults.standard.values["DefaultPluginRemoved.a.c"] == nil)")
 _ = await manager.uninstall(JavascriptPlugin.plugins[0])
 print("uninstall records the removal=\\(UserDefaults.standard.values["DefaultPluginRemoved.a.c"] == true)")
+
+// What \`iina-plugin link\` makes: a .iinaplugin-dev symlink in the plugins folder, loaded from where it points.
+let files = FileManager.default
+try! files.createDirectory(at: Utility.pluginsURL, withIntermediateDirectories: true)
+func link(_ name: String, to folder: URL) -> URL {
+  let url = Utility.pluginsURL.appendingPathComponent(name + ".iinaplugin-dev")
+  try! files.createSymbolicLink(at: url, withDestinationURL: folder)
+  return url
+}
+func exists(_ url: URL) -> Bool { (try? files.attributesOfItem(atPath: url.path)) != nil }
+let dev = fresh("dev.gone", "source", external: true)
+let devLink = link("source", to: dev.root)
+let other = link("other", to: fresh("dev.other", "other-source", external: true).root)
+JavascriptPlugin.plugins = [dev]
+_ = await manager.uninstall(dev)
+print("uninstalling a linked plugin removes its link=\\(!exists(devLink))")
+print("and keeps its source folder=\\(dev.intact)")
+print("and leaves other links alone=\\(exists(other))")
+print("the question does not promise a deletion=\\(asked == "plugin_uninstall_linked")")
+print("the question has its text in Base=\\(worded("Base"))")
+print("the question has its text in en=\\(worded("en"))")
+print("unlinking records no removal=\\(UserDefaults.standard.values["DefaultPluginRemoved.dev.gone"] == nil)")
+
+// A real folder carrying the development extension is the source itself.
+let inPlace = fresh("dev.inplace", "plugins/inplace.iinaplugin-dev", external: true)
+JavascriptPlugin.plugins = [inPlace]
+_ = await manager.uninstall(inPlace)
+print("a development folder that is not a link is kept=\\(inPlace.intact)")
 `,
   [],
   [
@@ -212,13 +249,106 @@ print("uninstall records the removal=\\(UserDefaults.standard.values["DefaultPlu
     "installing again clears the removal record",
     "a reinstall clears it too",
     "uninstall records the removal",
+    "uninstalling a linked plugin removes its link",
+    "and keeps its source folder",
+    "and leaves other links alone",
+    "the question does not promise a deletion",
+    "the question has its text in Base",
+    "the question has its text in en",
+    "unlinking records no removal",
+    "a development folder that is not a link is kept",
   ]
 );
 
-ok(
-  "the Uninstall menu item goes through the path that records the removal",
-  /pluginManager\.uninstall\(/.test(whole(page, "@objc func uninstallAction(")),
-  whole(page, "@objc func uninstallAction(")
+// ---------------------------------------------------------------------------
+// The Uninstall menu item: the real menu and target/action, with the popup captured instead of shown
+// ---------------------------------------------------------------------------
+
+run(
+  "uninstall menu",
+  `
+import AppKit
+
+var shown: NSMenu!
+final class NSMenu: AppKit.NSMenu {
+  override class func popUpContextMenu(_ menu: AppKit.NSMenu, with event: NSEvent, for view: NSView) { shown = menu as? NSMenu }
+}
+extension AppKit.NSMenu {
+  ${whole(read("Extensions.swift"), "func addItem(withTitle string: String").replace(/if let image \{[\s\S]*?\n    \}\n/, "")}
+}
+struct App {
+  let currentEvent = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                        windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)
+}
+let NSApp = App()
+struct UI {
+  enum Key { case text_Uninstall, text_ShowInFinder }
+  func localized(_ key: Key) -> String { "\\(key)" }
+}
+let ui = UI()
+
+class JavascriptPlugin: NSObject {
+  var name = "p", identifier = "a.b", enabled = true
+  let isExternal: Bool, root: URL
+  init(external: Bool, root: URL) { isExternal = external; self.root = root }
+  ${whole(plugin, "var developmentLinks: [URL]")}
+  func remove() {}
+}
+class Manager {
+  var uninstalled: [JavascriptPlugin] = []
+  @MainActor func uninstall(_ plugin: JavascriptPlugin) async -> Bool { uninstalled.append(plugin); return true }
+}
+class Page { let pluginManager = Manager() }
+// Revisions that asked from the list itself.
+enum Utility {
+  static let pluginsURL = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("plugins")
+  static func quickAskPanel(_ key: String, titleArgs: [CVarArg], sheetWindow: NSWindow, callback: (NSApplication.ModalResponse) -> Void) {
+    callback(.alertFirstButtonReturn)
+  }
+}
+class View { let window: NSWindow? = NSWindow() }
+class Table { var reloads = 0; func reloadData() { reloads += 1 } }
+
+class PluginListView: NSObject {
+  class ItemView: NSObject {
+    var plugin: JavascriptPlugin!
+    var listView: PluginListView!
+    ${whole(page, "@objc func actionsBtnAction(")}
+  }
+  static var pluginHasUpdate: [String: Bool] = [:]
+  let page = Page(), tableView = Table(), view = View()
+  func showUpdateCount() {}
+  ${whole(page, "@objc func uninstallAction(")}
+  @objc func showPluginInFinderAction(_ sender: NSMenuItem) {}
+}
+let files = FileManager.default
+let source = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("source")
+let inPlace = Utility.pluginsURL.appendingPathComponent("inplace.iinaplugin-dev")
+for folder in [source, inPlace] { try! files.createDirectory(at: folder, withIntermediateDirectories: true) }
+try! files.createSymbolicLink(at: Utility.pluginsURL.appendingPathComponent("source.iinaplugin-dev"), withDestinationURL: source)
+
+@MainActor func choose(external: Bool, root: URL = source) async -> (enabled: Bool, managed: Bool, reloaded: Bool) {
+  let item = PluginListView.ItemView()
+  item.plugin = JavascriptPlugin(external: external, root: root.resolvingSymlinksInPath())
+  item.listView = PluginListView()
+  item.actionsBtnAction(NSButton())
+  shown.update()
+  let enabled = shown.items[0].isEnabled
+  shown.performActionForItem(at: 0)
+  for _ in 0..<50 where item.listView.tableView.reloads == 0 { try! await Task.sleep(nanoseconds: 10_000_000) }
+  return (enabled, item.listView.page.pluginManager.uninstalled == [item.plugin], item.listView.tableView.reloads == 1)
+}
+let installed = await choose(external: false)
+print("Uninstall goes through the manager=\\(installed.managed)")
+print("the list is reloaded=\\(installed.reloaded)")
+let linked = await choose(external: true)
+print("a linked plugin can be uninstalled=\\(linked.enabled && linked.managed)")
+let folder = await choose(external: true, root: inPlace)
+print("a development folder that is not a link cannot be=\\(!folder.enabled && !folder.managed)")
+`,
+  [],
+  ["Uninstall goes through the manager", "the list is reloaded", "a linked plugin can be uninstalled",
+   "a development folder that is not a link cannot be"]
 );
 
 // ---------------------------------------------------------------------------
@@ -409,8 +539,86 @@ print("dot segments and clone URLs are refused=\\(!bad.contains(where: accepts))
   ["owner/repo.name is accepted", "its URL is accepted", "the store accepts that URL", "an ordinary name still is", "dot segments and clone URLs are refused"]
 );
 
-const submit = whole(read("PluginStorePanel.swift"), "private func installFromURL(");
-ok("Return in the URL field is refused like the button", /guard !inputURLInvalid, !isInstalling else \{ return \}/.test(submit), submit);
-ok("a sidebar page load does not announce an overlay", !/pluginOverlayLoaded/.test(read("PluginSidebarView.swift")));
+// The URL field's submit handler. SwiftUI's @State becomes plain properties.
+const store = read("PluginStorePanel.swift");
+run(
+  "store URL field",
+  `
+import Foundation
+class JavascriptPlugin { static var plugins: [JavascriptPlugin] = [] }
+class Panel {
+  var installs: [String] = []
+  @MainActor func install(_ string: String) async { installs.append(string) }
+  func cancelOperation(_ sender: Any?) {}
+}
+@MainActor final class Store {
+  let panel = Panel()
+  var inputURL = ""
+  var isInstalling = false
+  ${whole(store, "var inputURLInvalid: Bool")}
+  ${whole(store, "private func installFromURL(").replace("private func", "func")}
+}
+
+@MainActor func submit(_ text: String, installing: Bool = false) async -> [String] {
+  let store = Store()
+  store.inputURL = text
+  store.isInstalling = installing
+  store.installFromURL(text)
+  try! await Task.sleep(nanoseconds: 50_000_000)
+  return store.panel.installs
+}
+let good = await submit("owner/repo")
+print("Return installs a repository=\\(good == ["owner/repo"])")
+let bad = await submit("not a repository")
+print("Return on an invalid URL does nothing=\\(bad.isEmpty)")
+let busy = await submit("owner/repo", installing: true)
+print("Return during an install does nothing=\\(busy.isEmpty)")
+`,
+  ["Regex.swift"],
+  ["Return installs a repository", "Return on an invalid URL does nothing", "Return during an install does nothing"]
+);
+
+// A real web view, in no window, loads a page under the view's own navigation delegate.
+run(
+  "sidebar load",
+  `
+import AppKit
+import WebKit
+
+var emitted: [String] = []
+var finished = false
+enum Event { case pluginOverlayLoaded }
+struct Events { func emit(_ event: Event) { emitted.append("\\(event)") } }
+class PlayerCore { let events = Events() }
+class PlayerWindowController: NSWindowController { let player = PlayerCore() }
+class JavascriptPluginInstance {
+  var apis: [String: Any]? = [:]
+  func canNavigate(to url: URL?) -> Bool { true }
+}
+enum JavascriptMessageHub { static let bridgeScript = "" }
+
+class Observer: NSObject, WKScriptMessageHandler {
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {}
+}
+
+let instance = JavascriptPluginInstance()
+instance.apis = ["sidebar": Observer()]
+let view = PluginSidebarView.create(pluginInstance: instance)
+// Never ordered in. Revisions that announced found the player through the view's window.
+let window = NSWindow()
+let controller = PlayerWindowController(window: window)
+window.windowController = controller
+window.contentView!.addSubview(view)
+view.loadHTMLString("<title>sidebar</title>", baseURL: nil)
+let deadline = Date().addingTimeInterval(20)
+while (view.title != "sidebar" || view.isLoading) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+// didFinish can be delivered after loading ends.
+RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+print("the page finished loading=\\(view.title == "sidebar")")
+print("a sidebar page load does not announce an overlay=\\(emitted.isEmpty)")
+`,
+  ["PluginSidebarView.swift"],
+  ["the page finished loading", "a sidebar page load does not announce an overlay"]
+);
 
 finish("PLUGIN HOST FIX CHECKS");

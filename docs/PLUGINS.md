@@ -45,8 +45,9 @@ disclosure only: nothing is newly refused.
   cannot hold is refused with a log message.
 - `input.onKeyDown`, `onKeyUp` and the mouse listeners replace the previous listener for the same key and event.
   Passing `null` instead of a function removes it.
-- A linked development plugin (`.iinaplugin-dev`) is never updated, reinstalled over or deleted by the app. Remove the
-  link to uninstall it.
+- A linked development plugin (`.iinaplugin-dev`) is never updated or reinstalled over, and the app never deletes its
+  source folder. Uninstall removes only the link in the plugins folder, and is unavailable for a development folder placed
+  there itself.
 - A sidebar page that finishes loading does not send `iina.plugin-overlay-loaded`.
 
 ## How they get into the app

@@ -362,6 +362,8 @@
 
 "alert.config.new.title" = "New Input Configuration";
 "alert.config.new.message" = "Please enter a name for the new configuration.";
+"alert.config.import_builtin.title" = "Name Used by a Built-in Set";
+"alert.config.import_builtin.message" = "The imported file has the same name as a built-in key binding set. Please enter a different name for it.";
 "alert.config.duplicate.title" = "Duplicate Configuration";
 "alert.config.duplicate.message" = "Please enter name for the duplicated configuration file.";
 "alert.config.file_existing.title" = "File Already Exists";
@@ -458,6 +460,8 @@
 
 "alert.plugin_uninstall.title" = "Are you sure to uninstall %@?";
 "alert.plugin_uninstall.message" = "The plugin will be deleted from your disk.";
+"alert.plugin_uninstall_linked.title" = "Are you sure to uninstall %@?";
+"alert.plugin_uninstall_linked.message" = "Only the link in the plugins folder will be removed. The plugin's source folder is kept.";
 "alert.plugin_reinstall.title" = "Plugin %@ already exists";
 "alert.plugin_reinstall.message" = "Do you want to reinstall the plugin?";
 "alert.duplicated_plugin_id" = "Duplicated plugin identifiers detected. Two or more plugins have the same identifier \"%@\". This may cause abnormal behaviors. Please find them in Settings - Plugins and report to their authors. If a plugin is installed locally, you can also manually change its identifier in the plugin's Info.json file.";

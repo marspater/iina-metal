@@ -202,13 +202,18 @@ class PluginManager {
 
   @MainActor
   func uninstall(_ plugin: JavascriptPlugin) async -> Bool {
-    guard await Dialogs.ask("plugin_uninstall", titleArgs: [plugin.name]).show(in: window) else {
+    // Uninstalling a linked plugin only removes its link, so the question says so.
+    let question = plugin.isExternal ? "plugin_uninstall_linked" : "plugin_uninstall"
+    guard await Dialogs.ask(question, titleArgs: [plugin.name]).show(in: window) else {
       return false
     }
     plugin.enabled = false
     plugin.remove()
-    // Remember the choice, so the install step does not bring a bundled default plugin back.
-    UserDefaults.standard.set(true, forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
+    // Remember the choice, so the install step does not bring a bundled default plugin back. Unlinking a development
+    // copy is not that choice.
+    if !plugin.isExternal {
+      UserDefaults.standard.set(true, forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
+    }
     return true
   }
 }

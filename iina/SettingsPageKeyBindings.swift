@@ -358,7 +358,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
       let name = url.deletingPathExtension().lastPathComponent
       // A built-in name would hide the imported set behind the built-in one, so ask for another
       if KC.defaultConfigs[name] != nil {
-        Utility.quickPromptPanel("config.new", validator: self.configNameValidator, sheetWindow: self.view.window, callback: importAs)
+        Utility.quickPromptPanel("config.import_builtin", validator: self.configNameValidator, sheetWindow: self.view.window, callback: importAs)
       } else {
         importAs(name)
       }

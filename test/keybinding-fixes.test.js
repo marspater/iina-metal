@@ -63,87 +63,189 @@ for c in cases { print(KeyBindingTranslator.readableCommand(fromAction: c)); ffl
   if (said !== null) check("B5: empty and bare commands return text", said.split("\n").slice(0, 4), ["", "no-osd", "set - ", "set pause yes no"]);
 }
 
-// B8: a locked set is never written and shows no edit buttons
+// B8: the real table and its real cells. A locked set shows no edit buttons, even in a reused cell, and is never written.
 {
-  const said = run("locked", `import Foundation
-class Button { var isHidden = false }
-class Editor { var editable = false; func isCurrentConfigEditable() -> Bool { editable } }
-class Cell {
-  let editor = Editor()
-  let editButton = Button(), removeButton = Button(), lockHelpButton = Button()
-  ${method(page, "selectionChanged")}
+  // The bindings and column the editor gives its table, cut out of its initializer
+  const from = page.indexOf("kbTableView.bind(.content");
+  const column = "kbTableView.addTableColumn(column)";
+  const wiring = page.slice(from, page.indexOf(column) + column.length);
+  ok("the sources still set up the table", from > 0 && wiring.endsWith(column));
+  const said = run("locked", `import AppKit
+class KeyMapping: NSObject {
+  var rawKey = "a"
+  var attributedKeyForDisplay: NSAttributedString { NSAttributedString(string: rawKey) }
+  var actionForDisplay = "quit"
+  static func generateInputConf(from: [KeyMapping]) -> String { "written" }
 }
-class KeyMapping { var rawKey = "a"
-  static func generateInputConf(from: [KeyMapping]) -> String { "written" } }
 enum KeyCodeHelper { static func escapeReservedMpvKeys(_ k: String) -> String { k } }
-enum Utility { static func showAlert(_ k: String, sheetWindow: Int?) {} }
-class Controller { var filterPredicate: NSPredicate?; var arrangedObjects: Any = [KeyMapping()]; var removed = 0
-  func remove(_ o: Any) { removed += 1 } }
-class ButtonWithObject { var object: KeyMapping? = KeyMapping() }
+enum Utility { static func showAlert(_ k: String, sheetWindow: NSWindow?) {} }
+enum Preference { enum Key { case displayKeyBindingRawValues }; static func bool(for: Key) -> Bool { false } }
+class UIHelper { static let shared = UIHelper(); func localized(_ k: String) -> String { k } }
 extension Notification.Name { static let iinaKeyBindingChanged = Notification.Name("c") }
-class ConfigEditor {
-  var editable = false
-  let mappingController = Controller()
+extension NSUserInterfaceItemIdentifier { static let columnID = NSUserInterfaceItemIdentifier("c") }
+extension CGFloat { static let itemCornerRadius: CGFloat = 4 }
+extension NSImage { static func sf(_ name: String) -> NSImage? { NSImage(size: NSSize(width: 8, height: 8)) } }
+struct Edges { static let vertical = Edges(); static func horizontal(_ v: CGFloat) -> Edges { Edges() } }
+enum Axis { case y }
+extension NSView {
+  func size(width: CGFloat? = nil, height: CGFloat? = nil) {}
+  @discardableResult func padding(_ e: Edges...) -> NSView { self }
+  @discardableResult func center(_ a: Axis, with: NSView?) -> NSView { self }
+}
+extension NSButton { func setIconLabel(_ s: String) { setAccessibilityLabel(s) } }
+extension Array { subscript(at i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
+class ConfigEditor: NSObject {
+  var editable = true
+  let mappingController = NSArrayController()
+  let kbTableView = NSTableView()
   var currentConfFilePath = CommandLine.arguments[1] + "/locked.conf"
-  let view = (window: Int?.none, ())
+  let view = NSView()
   func isCurrentConfigEditable() -> Bool { editable }
   func setKeybindingsForPlayerCore() {}
+  func setUp() {
+    ${wiring}
+  }
   ${method(page, "saveToConfFile")}
-  ${method(page, "removeKeyMappingAction")}
+  @objc fileprivate ${method(page, "removeKeyMappingAction")}
+  @objc func editKeyMappingAction(_ sender: AnyObject) {}
+  @objc func showHelpForLockedSetAction(_ sender: AnyObject) {}
 }
-let cell = Cell()
-cell.editor.editable = true
-cell.selectionChanged(true)
-cell.editor.editable = false
-cell.selectionChanged(true)
-print(cell.editButton.isHidden, cell.removeButton.isHidden, cell.lockHelpButton.isHidden)
+${func(page, "extension ConfigEditor: NSTableViewDelegate, NSMenuDelegate ")}
+${func(page, "fileprivate class KeyMappingCell: NSTableCellView ")}
+${func(page, "fileprivate class ButtonWithObject : NSButton ")}
+${func(page, "class RowView: NSTableRowView ")}
+
 let editor = ConfigEditor()
+editor.setUp()
+let table = editor.kbTableView
+// Never ordered front: it only gives the table a place to make its rows in
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [], backing: .buffered, defer: true)
+let scroll = NSScrollView(frame: window.contentView!.bounds)
+scroll.documentView = table
+window.contentView!.addSubview(scroll)
+
+fileprivate func selectedCell() -> KeyMappingCell {
+  table.layoutSubtreeIfNeeded()
+  _ = table.rowView(atRow: 0, makeIfNecessary: true)
+  let cell = table.view(atColumn: 0, row: 0, makeIfNecessary: true) as! KeyMappingCell
+  table.selectRowIndexes([0], byExtendingSelection: false)
+  return cell
+}
+func shown(_ cell: Any) {
+  let c = cell as! KeyMappingCell
+  print(!c.editButton.isHidden, !c.removeButton.isHidden, !c.lockHelpButton.isHidden)
+}
+func clickTrash(_ cell: Any) {
+  let button = (cell as! KeyMappingCell).removeButton!
+  _ = button.sendAction(button.action, to: button.target)
+}
+func state() { print(FileManager.default.fileExists(atPath: editor.currentConfFilePath), (editor.mappingController.arrangedObjects as! [Any]).count) }
+
+editor.mappingController.add(contentsOf: [KeyMapping()])
+editor.mappingController.setSelectionIndexes(IndexSet())
+fileprivate let first = selectedCell()
+shown(first)
+// The set changes to a locked one and the table asks for the row again, which hands back the cell it had
+editor.editable = false
+table.reloadData(forRowIndexes: [0], columnIndexes: [0])
+table.layoutSubtreeIfNeeded()
+fileprivate let second = table.view(atColumn: 0, row: 0, makeIfNecessary: true) as! KeyMappingCell
+print(first === second)
+shown(second)
 editor.saveToConfFile(Notification(name: .iinaKeyBindingChanged))
-editor.removeKeyMappingAction(ButtonWithObject())
-print(FileManager.default.fileExists(atPath: editor.currentConfFilePath), editor.mappingController.removed)
+clickTrash(second)
+state()
 editor.editable = true
 editor.saveToConfFile(Notification(name: .iinaKeyBindingChanged))
-editor.removeKeyMappingAction(ButtonWithObject())
-print(FileManager.default.fileExists(atPath: editor.currentConfFilePath), editor.mappingController.removed)
+clickTrash(second)
+state()
 `);
   if (said !== null) {
     const lines = said.split("\n");
-    check("B8: a reused cell hides edit and trash for a locked set", lines[0], "true true false");
-    check("B8: a locked set is neither written nor changed", lines[1], "false 0");
-    check("B8: an editable set still saves and removes", lines[2], "true 1");
+    check("B8: an editable set shows edit and trash", lines[0], "true true false");
+    check("B8: the table reuses the cell for the locked set", lines[1], "true");
+    check("B8: a reused cell hides edit and trash for a locked set", lines[2], "false false true");
+    check("B8: a locked set is neither written nor changed", lines[3], "false 1");
+    check("B8: an editable set still saves and removes", lines[4], "true 0");
   }
 }
 
-// B25: importing a set named like a built-in one asks for another name
+// B25: the import menu item, through the open panel's callback. A set named like a built-in one asks for
+// another name, and the prompt says why.
 {
-  const said = run("import", `import Foundation
-struct UI { func localized(_ k: String) -> String { k } }
+  const menu = func(page, "private func addConfBtnAction()")
+    .replace(/NSMenu\.popUpContextMenu\([^\n]*/, "shown = menu");
+  const tables = ["Base", "en"].map((l) => path.join(src.root, "iina", l + ".lproj", "Localizable.strings"));
+  const said = run("import", `import AppKit
+struct UI {
+  enum Key { case text_NewKeyBindingSet, text_CreateAnEmptySet, text_DuplicateCurrentSet, text_ImportAnExistingConfigFile, text_ShowTheConfigFileIn }
+  func localized(_ k: Key) -> String { "\\(k)" }
+  func localized(_ k: String) -> String { k }
+}
 let ui = UI()
+var prompts: [String] = []
+var panels: [(URL) -> Void] = []
+var asked = ""
 enum Utility {
   static var userInputConfDirURL = URL(fileURLWithPath: CommandLine.arguments[1])
-  static var picked = URL(fileURLWithPath: "/")
-  static func quickOpenPanel(title: String, chooseDir: Bool, sheetWindow: Int?, allowedFileTypes: [String], callback: @escaping (URL) -> Void) { callback(picked) }
-  static func quickPromptPanel(_ key: String, validator: ((String) -> Int)?, sheetWindow: Int?, callback: @escaping (String) -> Void) { callback("Renamed") }
-  static func showAlert(_ k: String, arguments: [String], sheetWindow: Int?) { print("alert") }
+  static func quickOpenPanel(title: String, chooseDir: Bool, sheetWindow: NSWindow?, allowedFileTypes: [String], callback: @escaping (URL) -> Void) {
+    asked = "\\(chooseDir) \\(allowedFileTypes)"
+    panels.append(callback)
+  }
+  static func quickPromptPanel(_ key: String, validator: ((String) -> Int)?, sheetWindow: NSWindow?, callback: @escaping (String) -> Void) { prompts.append(key); callback("Renamed") }
+  static func showAlert(_ k: String, arguments: [String], sheetWindow: NSWindow?) { print("alert") }
 }
 enum KC { static let defaultConfigs = ["IINA Default": "p"] }
-class ConfigEditor {
-  let view = (window: Int?.none, ())
+// The app's own shorthand (Extensions.swift)
+extension NSMenu {
+  func addItem(withTitle title: String, action: Selector?, target: AnyObject?) {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    item.target = target
+    addItem(item)
+  }
+}
+class ConfigEditor: NSObject {
+  let view = NSView()
+  var shown: NSMenu!
   let configNameValidator: (String) -> Int = { _ in 0 }
   func loadConfigFile(_ name: String) {
     print(name, FileManager.default.fileExists(atPath: Utility.userInputConfDirURL.appendingPathComponent(name + ".conf").path))
   }
-  ${method(page, "importConfigAction")}
+  @objc func newConfFileAction(_ sender: AnyObject) {}
+  @objc func duplicateConfFileAction(_ sender: AnyObject) {}
+  @objc func showConfFileAction(_ sender: AnyObject) {}
+  @objc ${menu}
+  @objc ${method(page, "importConfigAction")}
+  func chooseImport(_ url: URL) {
+    addConfBtnAction()
+    shown.performActionForItem(at: shown.indexOfItem(withTitle: "text_ImportAnExistingConfigFile"))
+    panels.removeLast()(url)
+  }
 }
 let source = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("source")
 try! FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+_ = NSApplication.shared
+let editor = ConfigEditor()
 for name in ["IINA Default", "Mine"] {
-  Utility.picked = source.appendingPathComponent(name + ".conf")
-  try! "q quit".write(to: Utility.picked, atomically: true, encoding: .utf8)
-  ConfigEditor().importConfigAction(0)
+  let url = source.appendingPathComponent(name + ".conf")
+  try! "q quit".write(to: url, atomically: true, encoding: .utf8)
+  editor.chooseImport(url)
+}
+print(asked)
+print(prompts.count)
+for table in ${JSON.stringify(tables)} {
+  let strings = NSDictionary(contentsOfFile: table) as! [String: String]
+  let message = prompts.first.flatMap { strings["alert." + $0 + ".message"] } ?? ""
+  let title = prompts.first.flatMap { strings["alert." + $0 + ".title"] } ?? ""
+  print(!title.isEmpty && message.contains("built-in"))
 }
 `);
-  if (said !== null) check("B25: a built-in name is replaced, others are kept", said.split("\n").slice(0, 2), ["Renamed true", "Mine true"]);
+  if (said !== null) {
+    const lines = said.split("\n");
+    check("B25: a built-in name is replaced, others are kept", lines.slice(0, 2), ["Renamed true", "Mine true"]);
+    check("B25: the panel asks for a .conf file, and only the clash prompts", lines.slice(2, 4), ['false ["conf"]', "1"]);
+    check("B25: the prompt says the name clashes with a built-in set, in Base and en", lines.slice(4, 6), ["true", "true"]);
+  }
 }
 
 // N8: the config tables are declared once
