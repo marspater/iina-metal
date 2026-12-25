@@ -290,6 +290,14 @@ class TouchBarPlaySlider: NSSlider {
     super.touchesEnded(with: event)
   }
 
+  override func touchesCancelled(with event: NSEvent) {
+    isTouching = false
+    if (wasPlayingBeforeTouching) {
+      playerCore.resume()
+    }
+    super.touchesCancelled(with: event)
+  }
+
   func resetCachedThumbnails() {
     (cell as! TouchBarPlaySliderCell).cachedThumbnailProgress = -1
   }

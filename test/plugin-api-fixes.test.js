@@ -362,8 +362,10 @@ func probe(_ port: UInt16) {
   for origin in [nil, "chrome-extension://abc", "http://example.com", "https://example.com", "http://localhost:8000", "null"] {
     let task = connect(port, origin: origin)
     print(origin ?? "none", isOpen(task) ? "accepted" : "refused")
-    task.cancel()
+    task.cancel(with: .normalClosure, reason: nil)
   }
+  Thread.sleep(forTimeInterval: 1)
+  DispatchQueue.main.sync { print("left", server.connections.count) }
   let task = connect(port, origin: nil)
   for message in [URLSessionWebSocketTask.Message.data(Data()), .string("")] { _ = send(task, message) }
   task.sendPing { _ in }
@@ -380,10 +382,11 @@ server.start()
 dispatchMain()
 `, ["WebSocketServer.swift"]);
   if (said) {
-    check("web pages are refused, programs and extensions connect", said.slice(0, -1), [
+    check("web pages are refused, programs and extensions connect", said.slice(0, -2), [
       "none accepted", "chrome-extension://abc accepted", "http://example.com refused",
       "https://example.com refused", "http://localhost:8000 refused", "null refused",
     ]);
+    check("UI-7: closed and refused connections are dropped", said[said.length - 2], "left 0");
     check("an empty message is delivered and does not silence the connection", said[said.length - 1], "received 0,0,5");
   }
 }

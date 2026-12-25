@@ -1133,6 +1133,18 @@ extension DispatchQueue {
 }
 #endif
 
+extension NSView {
+  /// Names the controls in this view that have no text of their own after the label shown beside them, for VoiceOver.
+  func nameControls(_ name: String) {
+    guard self is NSSwitch || self is NSPopUpButton || self is NSSlider || self is NSStepper || self is NSColorWell
+            || (self as? NSTextField)?.isEditable == true else {
+      subviews.forEach { $0.nameControls(name) }
+      return
+    }
+    if accessibilityLabel()?.isEmpty ?? true { setAccessibilityLabel(name) }
+  }
+}
+
 extension NSButton {
   /// Names a button that shows only an icon, for VoiceOver and for the tooltip.
   func setIconLabel(_ label: String) {

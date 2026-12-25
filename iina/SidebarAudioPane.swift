@@ -171,6 +171,7 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
   private lazy var audioEQSliders: [NSSlider] = {
     (0...9).map {
       let slider = NSSlider()
+      slider.setAccessibilityLabel(eqFrequencyLabels[$0])
       slider.controlSize = .mini
       slider.isVertical = true
       slider.minValue = -12
@@ -204,6 +205,7 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
     )
 
     self.eqPopUpButton = NSPopUpButton(frame: .zero)
+    eqPopUpButton.setAccessibilityLabel(ui.localized("sidebar.eq"))
     eqPopUpButton.translatesAutoresizingMaskIntoConstraints = false
     [
       ("save_eq", eqSaveMenuItemTag),

@@ -207,6 +207,56 @@ ${EMIT}
   }
 }
 
+// PB-6: every line of both logs goes through one filter.
+{
+  const logger = read("Logger.swift");
+  const said = run("log filter", `import Foundation
+${read("Lock.swift")}
+${read("Atomic.swift")}
+let logDirectory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+enum Logger {
+  ${["static func redacted(", "static func makeMPVLogPipe("].map((s) => decl(logger, s)).join("\n")}
+  ${between(logger, "@Atomic private static var mpvLogFile", "\n\n")}
+}
+var said: [String: Any] = [:]
+said["lines"] = [
+  "Track 2: external-filename=http://u:secret@host/a.srt?lang=en&sig=secret",
+  "Attempting to open URL: https://host/x#access_token=secret",
+  "'a.mkv?token=secret' (hevc)",
+  "Parsing iina://open?url=http%3A%2F%2Fu%3Asecret%40host",
+  "Set property: http-header-fields=\\"Cookie: secret\\" -> 1",
+  "Executing yt-dlp --no-playlist --password secret -- http://host/",
+  "Seek 1 = 2? yes & no: file:///a@b/c.mkv",
+].map(Logger.redacted)
+
+// two cores, each with a line that comes in two parts; the second ends without a line break
+let pipes = [Logger.makeMPVLogPipe(), Logger.makeMPVLogPipe()]
+let files = pipes.map { fopen("/dev/fd/\\($0.fileHandleForWriting.fileDescriptor)", "wb")! }
+pipes.forEach { try! $0.fileHandleForWriting.close() }
+fputs("one http://u:sec", files[0]); fflush(files[0]); usleep(50_000)
+fputs("ret@host/\\n", files[0]); fclose(files[0]); usleep(50_000)
+fputs("two é?t=secret", files[1]); fclose(files[1])
+let log = logDirectory.appendingPathComponent("mpv.log"), end = Date() + 5
+while Date() < end, pipes.contains(where: { $0.fileHandleForReading.readabilityHandler != nil }) { usleep(10_000) }
+said["file"] = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+${EMIT}
+`);
+  if (said) {
+    check("PB-6: the log filter hides logins, query values and option values", said.lines, [
+      "Track 2: external-filename=http://host/a.srt?lang=<hidden>&sig=<hidden>",
+      "Attempting to open URL: https://host/x#access_token=<hidden>",
+      "'a.mkv?token=<hidden>' (hevc)",
+      "Parsing iina://open?url=<hidden>",
+      "Set property: http-header-fields <hidden>",
+      "Executing yt-dlp --no-playlist --password <hidden>",
+      "Seek 1 = 2? yes & no: file:///a@b/c.mkv",
+    ]);
+    check("PB-6: mpv.log gets every line of every core through it", said.file, "one http://host/\ntwo é?t=<hidden>");
+  }
+  ok("PB-6: nothing is logged around the filter", /let message = redacted\(message\(\)\)/.test(logger)
+    && /logPipe[^]*?\/dev\/fd\/[^]*?MPVOption\.ProgramBehavior\.logFile, path/.test(controller));
+}
+
 // PB-6: the command line, in AppDelegate.
 {
   const said = run("command line log", `import Foundation

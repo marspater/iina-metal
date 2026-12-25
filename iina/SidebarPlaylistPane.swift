@@ -485,8 +485,8 @@ extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
       // Files on a remote volume are accepted before the volume has answered.
       var accepted = true
       Utility.whenVolumesRespond(to: paths) { [self] in
-        let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.map {
-          $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)!
+        let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.compactMap {
+          $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)
         }))
         accepted = playableFiles.count != 0
         guard accepted else { return }

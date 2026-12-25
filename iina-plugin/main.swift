@@ -249,10 +249,7 @@ func packPlugin(_ args: ArraySlice<String>) -> Bool {
     return false
   }
 
-  guard let pluginDir = resolvePluginDir(from: path) else {
-    print("Plugin directory doesn't exist.")
-    exit(EXIT_FAILURE)
-  }
+  let pluginDir = resolvePluginDir(from: path)
   
   let infoJsonURL = pluginDir.appendingPathComponent("Info.json")
   guard FileManager.default.fileExists(atPath: infoJsonURL.path) else {
@@ -304,7 +301,8 @@ func linkPlugin(_ args: ArraySlice<String>) -> Bool {
     return false
   }
 
-  guard let pluginDir = resolvePluginDir(from: path) else {
+  let pluginDir = resolvePluginDir(from: path)
+  guard FileManager.default.fileExists(atPath: pluginDir.path) else {
     print("Plugin directory doesn't exist.")
     exit(EXIT_FAILURE)
   }
@@ -330,10 +328,7 @@ func unlinkPlugin(_ args: ArraySlice<String>) -> Bool {
     return false
   }
 
-  guard let pluginDir = resolvePluginDir(from: path) else {
-    print("Plugin directory doesn't exist.")
-    exit(EXIT_FAILURE)
-  }
+  let pluginDir = resolvePluginDir(from: path)
   let pluginPath = pluginDir.path
 
   do {
@@ -388,14 +383,8 @@ fileprivate func linesByRemovingEmptyLines(_ document: String) -> [String] {
     .filter { !$0.isEmpty }
 }
 
-fileprivate func resolvePluginDir(from path: String) -> URL? {
-  let pluginDir: URL?
-  if path.hasPrefix("/") {
-    pluginDir = URL(string: path)?.standardized
-  } else {
-    pluginDir = URL(string: path, relativeTo: currentDirURL)?.standardized
-  }
-  return pluginDir
+fileprivate func resolvePluginDir(from path: String) -> URL {
+  URL(fileURLWithPath: path, relativeTo: currentDirURL).standardizedFileURL
 }
 
 fileprivate extension Process {

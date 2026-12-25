@@ -119,6 +119,7 @@ class InitialWindowController: NSWindowController {
     infoButton.image = .sf("info.circle")?.tinted(.systemOrange)
     infoButton.target = self
     infoButton.action = #selector(showBetaInfoPopover)
+    infoButton.setIconLabel(UIHelper.shared.localized("settings.more_info"))
     mainView.addSubview(infoButton)
     infoButton.padding(.trailing(16), .top(16))
 

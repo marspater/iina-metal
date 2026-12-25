@@ -2662,10 +2662,16 @@ class PlayerCore: NSObject {
         self.pendingUrl = nil
         log("Processing pending open")
         open(pendingUrl, shouldAutoLoad: pendingAutoLoad, followedBy: pendingRest, options: pendingOptions)
-      } else if mainWindow.loaded, !mpv.getFlag(MPVProperty.voConfigured) {
-        // mpv's output is gone, but the layer this pooled player keeps still holds its drawables. The next
-        // swapchain sets the size again.
-        mainWindow.videoView.videoLayer.drawableSize = CGSize(width: 1, height: 1)
+      } else if mainWindow.loaded {
+        // The window was closed, and `fsState` tells mpv nothing while no file is open: the next one would open in full screen.
+        mpv.setFlag(MPVOption.Window.fullscreen, false)
+        // The layer this pooled player keeps still holds its drawables. Measured: those on their way to the screen are
+        // only let go once they are done, so not at once. The next swapchain sets the size again.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+          guard let self, self.info.state == .idle, !self.isOpening,
+                !self.mpv.getFlag(MPVProperty.voConfigured) else { return }
+          self.mainWindow.videoView.videoLayer.drawableSize = CGSize(width: 1, height: 1)
+        }
       }
     }
   }
@@ -3381,8 +3387,8 @@ class PlayerCore: NSObject {
     }
     log("Touch Bar \(key) setting has changed")
     // The macOS settings that control what the Touch Bar displays has changed. May need to start or
-    // stop the timer that refreshes the UI.
-    refreshSyncUITimer()
+    // stop the timer that refreshes the UI. The change may be reported on any thread.
+    DispatchQueue.main.async { self.refreshSyncUITimer() }
   }
 
   // MARK: - Utils

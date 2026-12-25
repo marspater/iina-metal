@@ -401,8 +401,9 @@ class MPVController: NSObject {
     }
 
     // log
-    if Logger.enabled {
-      let path = Logger.logDirectory.appendingPathComponent("mpv.log").path
+    let logPipe = Logger.enabled ? Logger.makeMPVLogPipe() : nil
+    if let logPipe {
+      let path = "/dev/fd/\(logPipe.fileHandleForWriting.fileDescriptor)"
       chkErr(setOptionString(MPVOption.ProgramBehavior.logFile, path, level: .verbose))
     }
 
@@ -733,6 +734,7 @@ class MPVController: NSObject {
 
     // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
     chkErr(mpv_initialize(mpv))
+    try? logPipe?.fileHandleForWriting.close()  // mpv has its own by now
 
     // Initializing the core applies the user's configuration over the options above.
     reassertVideoOutputOptions()

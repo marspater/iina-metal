@@ -117,7 +117,7 @@ class MPVFilter: NSObject {
       var translated: [String: String] = [:]
       for (key, value) in params {
         if let number = Int(key.dropFirst()) {
-          translated[format[number]] = value
+          translated[format[at: number] ?? key] = value  // mpv may have more parameters than named here
         } else {
           translated[key] = value
         }

@@ -340,6 +340,7 @@ fileprivate class SubPositionScaleDelayView: NSView {
     primarySwitch.action = #selector(switchAction)
 
     self.positionSlider = NSSlider()
+    positionSlider.setAccessibilityLabel(ui.localized("sidebar.position"))
     positionSlider.minValue = 0
     positionSlider.maxValue = 100
     positionSlider.controlSize = .small
@@ -351,6 +352,7 @@ fileprivate class SubPositionScaleDelayView: NSView {
     }
 
     self.scaleSlider = NSSlider()
+    scaleSlider.setAccessibilityLabel(ui.localized("sidebar.scale"))
     scaleSlider.minValue = -5
     scaleSlider.maxValue = 5
     scaleSlider.controlSize = .small

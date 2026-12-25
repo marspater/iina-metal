@@ -32,6 +32,7 @@ class SidebarSliderView: NSView {
     translatesAutoresizingMaskIntoConstraints = false
 
     self.slider = NSSlider()
+    slider.setAccessibilityLabel(ui.localized(titleKey))
     slider.translatesAutoresizingMaskIntoConstraints = false
     slider.controlSize = .small
     slider.tickMarkPosition = .below
@@ -44,6 +45,7 @@ class SidebarSliderView: NSView {
     indicator.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     self.input = NSTextField()
+    input.setAccessibilityLabel(ui.localized(titleKey))
     input.translatesAutoresizingMaskIntoConstraints = false
     input.usesSingleLineMode = true
     input.target = self

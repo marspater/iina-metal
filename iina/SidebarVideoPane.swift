@@ -316,6 +316,7 @@ fileprivate class AspectRatioView: HorizontalScrollViewWithIndicator {
 
     self.input = NSTextField()
     input.usesSingleLineMode = true
+    input.setAccessibilityLabel(ui.localized("sidebar.aspect_ratio"))
     input.size(width: 40, height: 24)
     input.target = self
     input.action = #selector(aspectRatioAction)
@@ -659,6 +660,7 @@ fileprivate class EqualizerView: NSView {
       let label = ui.label("sidebar.\(c.labelKey)", isSmall: true, canCompress: false)
 
       let slider = NSSlider()
+      slider.setAccessibilityLabel(label.stringValue)
       slider.tag = c.tag
       slider.controlSize = .small
       slider.minValue = -100

@@ -156,10 +156,11 @@ for (key, own) in [("ownFailure", true), ("otherFailure", false)] {
   said[key] = [window.failed, Utility.alerts.count]
 }
 
-// a stopped player lets go of its drawables, but not from under a video output or a file that waits
-var drawables: [Int] = []
-// plain, with a video output still up, with a file waiting, with a window never loaded
-for (video, pending, loaded) in [(false, false, true), (true, false, true), (false, true, true), (false, false, false)] {
+// a stopped player lets go of its drawables, but not from under a video output or a file that was opened since
+var idle: [PlayerCore] = []
+// plain, with a video output still up, with a file waiting, with a window never loaded, reopened within the second
+for (video, pending, loaded, reopened) in [(false, false, true, false), (true, false, true, false), (false, true, true, false),
+                                           (false, false, false, false), (false, false, true, true)] {
   Utility.slowVolume = false
   p = PlayerCore()
   p.info.state = .stopping
@@ -167,10 +168,13 @@ for (video, pending, loaded) in [(false, false, true), (true, false, true), (fal
   p.mpv.videoConfigured = video
   p.mainWindow.loaded = loaded
   p.idleActiveChanged()
-  drawables.append(Int(p.mainWindow.videoView.videoLayer.drawableSize.width))
-  spin()
+  if reopened { p.info.state = .loading }
+  idle.append(p)
 }
+RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+let drawables = idle.map { Int($0.mainWindow.videoView.videoLayer.drawableSize.width) }
 said["drawables"] = drawables
+said["fullscreen"] = idle.map { $0.mpv.flags["fullscreen"] == false }
 `;
 
 const program = `import Foundation
@@ -339,7 +343,8 @@ final class MPVController {
   }
   var videoConfigured = false
   func getFlag(_ name: String) -> Bool { name == MPVProperty.voConfigured && videoConfigured }
-  func setFlag(_ name: String, _ value: Bool, level: Logger.Level = .debug) {}
+  var flags: [String: Bool] = [:]
+  func setFlag(_ name: String, _ value: Bool, level: Logger.Level = .debug) { flags[name] = value }
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) {
     if name.hasPrefix("file-local-options/") {
       fileLocal[String(name.dropFirst("file-local-options/".count))] = value
@@ -923,7 +928,8 @@ function behaviour() {
   check("B12: what is added right after opening follows the file", said.append, ["a.mkv", "b.mkv", "c.mkv"]);
   check("B12: and so does what is added while the file waits for a stop", said.afterStop, ["a.mkv", "b.mkv"]);
   check("B7: the window is not closed when a file is waiting", said.closed, 0);
-  check("R1: a player that goes idle shrinks the drawables its layer keeps", said.drawables, [1, 100, 100, 100]);
+  check("R1: a player that goes idle shrinks the drawables its layer keeps", said.drawables, [1, 100, 100, 100, 100]);
+  check("HUNT-5: closing in full screen does not open the next file in it, unless one is waiting", said.fullscreen, [true, true, false, false, true]);
   check("B11: a link sets no option on the player", [said.global, said.queuedGlobal], [0, 0]);
   check("B11: its options go with its file, each value with its length", said.fileOptions,
     "start=%3%300,sub-font=%4%A, b,term-playing-msg=%16%iina-request-T:0");
@@ -1204,7 +1210,8 @@ import CoreGraphics
 struct Preference {
   enum Key { case useLegacyFullScreen, blackOutMonitor }
   static var legacy = false
-  static func bool(for key: Key) -> Bool { key == .useLegacyFullScreen && legacy }
+  static var black = false
+  static func bool(for key: Key) -> Bool { key == .useLegacyFullScreen ? legacy : black }
 }
 struct Logger {
   enum Level { case verbose }
@@ -1267,7 +1274,8 @@ final class Main {
   let screens: [Int] = []
   func log(_ message: String) {}
   func removeBlackWindow() {}
-  func blackOutOtherMonitors() {}
+  var framedBeforeBlackOut = -1
+  func blackOutOtherMonitors() { framedBeforeBlackOut = framed }
 ${decl(main, "override func updateTitle()").replace("override ", "")}
 ${decl(main, "private func setWindowFrameForLegacyFullScreen(").replace("private func setWindowFrameForLegacyFullScreen", "func housing")}
   func setWindowFrameForLegacyFullScreen() { framed += 1 }
@@ -1294,6 +1302,14 @@ said["toMiniPlayer"] = [(true, native), (false, borderless)].map { setting, stat
   s.leave()
   return s.mainWindow.toggled
 }
+do {
+  Preference.black = true
+  let m = Main()
+  m.fsState = borderless
+  m.screensChanged()
+  said["blackOut"] = m.framedBeforeBlackOut
+  Preference.black = false
+}
 said["screenChange"] = [(true, native), (false, borderless)].map { setting, state -> Int in
   Preference.legacy = setting
   let m = Main()
@@ -1317,6 +1333,7 @@ ${EMIT}
   if (said) {
     check("B15: music mode leaves legacy full screen by the window's state", said.toMiniPlayer, [0, 1]);
     check("B15: a screen change moves only a window that is in legacy full screen", said.screenChange, [0, 1]);
+    check("UI5-3: the other screens are blacked out once the window has moved", said.blackOut, 1);
     check("B15: the title follows the window's style mask, not the setting", said.title, [["/a.mkv", ""], ["-", "a.mkv"]]);
     check("B15: the strip over the camera housing is replaced, not piled up", said.strips, 1);
   }

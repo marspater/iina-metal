@@ -412,6 +412,9 @@ async function checkTool() {
   fs.rmSync(path.join(project, "plug", "old.js"));
   const again = cli(["pack", "plug"], { input: "y\n" });
   const listed = spawnSync("/usr/bin/unzip", ["-Z1", path.join(project, "plug-1.0.iinaplgz")], { encoding: "utf8" }).stdout;
+  fs.mkdirSync(path.join(project, "c# plug"));
+  fs.writeFileSync(path.join(project, "c# plug", "Info.json"), '{ "version": "1.0" }');
+  check("pack: an absolute path with special characters works", cli(["pack", path.join(project, "c# plug")]).status, 0);
   check("pack: both runs succeed", [packed.status, again.status], [0, 0], again.stdout);
   check("pack: overwriting drops a file deleted since", listed.trim().split("\n"), ["Info.json"]);
 }

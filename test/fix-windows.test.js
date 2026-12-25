@@ -659,4 +659,60 @@ c.minimumPressDuration = 0
 c.leftButtonAction(NSButton(1)); c.leftButtonAction(NSButton()); check("a long press still goes back to 1x", c.speed == 1)
 `);
 
+run("small fixes", `import Foundation
+${report}
+enum Logger { enum Level { case warning }; static func log(_ message: String, level: Level) {} }
+extension Array { subscript(at index: Int) -> Element? { indices.contains(index) ? self[index] : nil } }
+struct Time { let stringRepresentation: String }
+struct Chapter { let time: Time }
+func padded(_ times: [String]) -> [String] {
+  let chapters = times.map { Chapter(time: Time(stringRepresentation: $0)) }
+${read("MenuController.swift").match(/ {4}let padder = [^]*?\n {4}\}\n/)?.[0] ?? ""}
+  return times.map(padder)
+}
+check("chapter times are padded to the last one", padded(["0:05", "1:00:00"]) == ["0:00:05", "1:00:00"])
+check("a chapter list out of order does not trap", padded(["1:00:00", "05:00"]) == ["1:00:00", "05:00"])
+
+class MPVFilter {
+  enum FilterType: String { case crop }
+  static let formats: [FilterType: String] = [.crop: "w:h:x:y"]
+  var type: FilterType?, name: String, label: String?, params: [String: String]?
+${decl("MPVFilter.swift", "init(name: String, label: String?, params:")}
+}
+check("a filter parameter without a name is kept", MPVFilter(name: "crop", label: nil, params: ["@0": "9", "@4": "1"]).params == ["w": "9", "@4": "1"])
+
+enum JustXMLRPC {
+  static let iso8601DateFormatter = DateFormatter()
+${decl("JustXMLRPC.swift", "static func toValueElement(")}
+  static func xml(_ value: Any) -> String { toValueElement(value).xmlString }
+}
+check("a JavaScript 1 is sent as a number", JustXMLRPC.xml(NSNumber(value: 1)) == "<value><int>1</int></value>")
+check("and true as a boolean", JustXMLRPC.xml(NSNumber(value: true)) == "<value><boolean>1</boolean></value>" && JustXMLRPC.xml(true) == JustXMLRPC.xml(NSNumber(value: true)))
+`);
+
+run("control names", `import AppKit
+${report}
+extension NSView {
+${decl("Extensions.swift", "func nameControls(")}
+}
+struct LayoutValue { func use(_ block: (CGFloat) -> Void) { block(8) } }
+${decl("UIHelper.swift", "func hStack(align: NSLayoutConstraint.Attribute = .centerY, spacing: LayoutValue, _ views: [NSView])")}
+let toggle = NSSwitch(), picker = NSPopUpButton(), slider = NSSlider(), field = NSTextField(), named = NSSwitch(), reset = NSButton(title: "Reset", target: nil, action: nil)
+named.setAccessibilityLabel("Own name")
+_ = hStack(spacing: LayoutValue(), [NSTextField(labelWithString: "Size"), toggle, NSTextField(labelWithString: "Border"), NSStackView(views: [picker, slider, field]), named, reset])
+check("a switch is named after the label before it", toggle.accessibilityLabel() == "Size")
+check("so are the controls nested in a row", [picker, slider, field].allSatisfy { $0.accessibilityLabel() == "Border" })
+check("a name already set stays", named.accessibilityLabel() == "Own name")
+check("a button keeps its title", reset.accessibilityLabel() != "Border")
+`);
+ok("the toolbar buttons work while another window is key", /button\.target = mainWindow\n/.test(decl("OSCView.swift", "func setupOSCToolbarButtons()")));
+ok("settings rows name their controls", /\$0\.nameControls\(label\.stringValue\)/.test(read("SettingsItem.swift")));
+ok("the arrow of a settings row opens it for VoiceOver", /toggleExpandable\(\)/.test(decl("SettingsItem.swift", "func disclosureButtonAction(")) &&
+  /disclosureButton\.action = #selector\(disclosureButtonAction\)/.test(read("SettingsItem.swift")));
+
+// Crop mode ends wherever its video goes away (UI5-1), and the shuffle flag is read on two threads (PB-5).
+ok("a new file and music mode leave crop mode", ["func fileStarted(", "func switchToMiniPlayer("].every((f) =>
+  /interactiveMode\.exit\(\)/.test(src.functionBody(read("PlayerCore.swift"), f) || "")));
+ok("the shuffle flag is atomic", /@Atomic var isShuffled/.test(read("PlaybackInfo.swift")));
+
 finish("WINDOW FIX CHECKS");

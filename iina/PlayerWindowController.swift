@@ -230,6 +230,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     muteButton.size(width: 24, height: 24)
 
     self.volumeSlider = VolumeSlider()
+    volumeSlider.setAccessibilityLabel(UIHelper.shared.localized("mini_player.volume"))
     volumeSlider.translatesAutoresizingMaskIntoConstraints = false
     volumeSlider.refusesFirstResponder = true
     volumeSlider.controlSize = .mini
@@ -239,6 +240,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     volumeSlider.action = #selector(volumeSliderChanges)
 
     self.playSlider = PlaySlider()
+    playSlider.setAccessibilityLabel(UIHelper.shared.localized("touchbar.seek"))
     playSlider.translatesAutoresizingMaskIntoConstraints = false
     // Keep the timeline left-to-right so RTL layouts don't seek to the mirrored position (#6504).
     playSlider.userInterfaceLayoutDirection = .leftToRight
@@ -668,7 +670,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     player.touchBarSupport.touchBarPosLabels.forEach { $0.updateText(with: duration, given: pos,
                                                                      and: remaining) }
     if andProgressBar {
-      let percentage = (pos.second / duration.second) * 100
+      let percentage = secondsToPercent(pos.second)
       playSlider.doubleValue = percentage
       player.touchBarSupport.touchBarPlaySlider?.setDoubleValueSafely(percentage)
     }

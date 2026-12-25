@@ -120,6 +120,7 @@ struct SettingsItem {
 
       if let key {
         label.stringValue = ui.localized(.init("\(key.rawValue).label"))
+        textField.setAccessibilityLabel(label.stringValue)
         textField.bind(.value, to: UserDefaults.standard, withKeyPath: key.rawValue)
       }
 
@@ -354,13 +355,16 @@ struct SettingsItem {
       disclosureButton.state = .off
       disclosureButton.title = ""
       disclosureButton.isHidden = true
-      disclosureButton.target = nil
-      disclosureButton.action = nil
+      // A click is handled by the whole row; this is for VoiceOver and the keyboard.
+      disclosureButton.target = self
+      disclosureButton.action = #selector(disclosureButtonAction)
+      disclosureButton.setAccessibilityLabel(label.stringValue)
       backgroundView.addSubview(disclosureButton)
 
       let valueViews = self.getValueViews()
       valueViews.forEach {
         $0.translatesAutoresizingMaskIntoConstraints = false
+        $0.nameControls(label.stringValue)
       }
 
       valueStackView = NSStackView()
@@ -434,6 +438,7 @@ struct SettingsItem {
       guard let detailContainer else { return }
       let detailView = detailContainer.makeView()
       renderedDetailView = detailView
+      detailView.nameControls(label.stringValue)
       detailView.translatesAutoresizingMaskIntoConstraints = false
 
       backgroundView.removeFromSuperview()
@@ -462,6 +467,10 @@ struct SettingsItem {
     func handleMouseUp() {
       guard isExpandable && isExpandableAndClickable else { return }
 
+      toggleExpandable()
+    }
+
+    @objc private func disclosureButtonAction(_ sender: NSButton) {
       toggleExpandable()
     }
 

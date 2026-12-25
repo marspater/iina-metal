@@ -333,7 +333,7 @@ class JavascriptPlugin: NSObject {
     }
 
     let cmd = [
-      "curl -fsSL \"$1\" > '\(tempZipFile)'",
+      "curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 60 \"$1\" > '\(tempZipFile)'",
       "mkdir '\(tempFolder)' '\(tempDecompressDir)'",
       "unzip -q '\(tempZipFile)' -d '\(tempDecompressDir)'",
       "mv '\(tempDecompressDir)'/*/* '\(tempFolder)'/"

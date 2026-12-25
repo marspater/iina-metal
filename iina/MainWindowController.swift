@@ -631,16 +631,18 @@ class MainWindowController: PlayerWindowController {
       NSScreen.logAll(subsystem: subsystem)
       NSScreen.log("Window is on screen", window.screen, details: false, subsystem: subsystem)
 
-      if fsState.isFullscreen && Preference.bool(for: .blackOutMonitor) {
-        removeBlackWindow()
-        blackOutOtherMonitors()
-      }
       // In normal full screen mode AppKit will automatically adjust the window frame if the window
       // is moved to a new screen such as when the window is on an external display and that display
       // is disconnected. In legacy full screen mode IINA is responsible for adjusting the window's
       // frame.
-      guard case .fullscreen(legacy: true, _) = fsState else { return }
-      setWindowFrameForLegacyFullScreen()
+      if case .fullscreen(legacy: true, _) = fsState {
+        setWindowFrameForLegacyFullScreen()
+      }
+      // After the window has moved, or the screen it moves to would be blacked out too.
+      if fsState.isFullscreen && Preference.bool(for: .blackOutMonitor) {
+        removeBlackWindow()
+        blackOutOtherMonitors()
+      }
     }
 
     // Observe the loop knobs on the progress bar and update mpv when the knobs move.

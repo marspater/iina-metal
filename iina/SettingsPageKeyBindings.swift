@@ -140,6 +140,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     self.kbTableView = NSTableView()
     self.searchField = NSSearchField()
     searchField.translatesAutoresizingMaskIntoConstraints = false
+    searchField.setAccessibilityLabel(UIHelper.shared.localized("settings.search"))
 
     self.chooserPopupButton = NSPopUpButton()
     chooserPopupButton.translatesAutoresizingMaskIntoConstraints = false
