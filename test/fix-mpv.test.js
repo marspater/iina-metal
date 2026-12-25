@@ -102,6 +102,95 @@ ${EMIT}
   });
 }
 
+// mpv quits on its own while alerts wait to be closed: the main queue keeps running and the application still quits.
+if (process.platform !== "darwin") {
+  skip("quit under alerts", "needs AppKit");
+} else {
+  const quitUnderAlerts = (name, steps) => run(name, `import Cocoa
+${read("PlayerState.swift")}
+var said: [String: [String]] = ["shown": [], "queue": []]
+func finish(_ how: String) -> Never { said["end"] = [how]; ${EMIT}; exit(0) }
+enum Utility {
+  static func showAlert(_ key: String, arguments: [CVarArg]? = nil) {
+    said["shown"]!.append(key)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 9, height: 9), styleMask: .titled, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    NSApp.runModal(for: window)
+    window.close()
+  }
+  ${decl(read("Utility.swift"), "static func showAlertOutsideMainQueue(")}
+}
+final class PlayerCore {
+  final class Info { var state = PlayerState.idle }
+  static let playerCores = [PlayerCore()]
+  let info = Info()
+  lazy var mpv = Controller(self)
+  let backgroundTaskInUse = false, isManagedByPlugin = false
+  var retainedForShutdown: PlayerCore?
+  enum Note { case iinaPlayerShutdown }
+  func log(_ message: String) {}
+  func stopBackgroundTask() {}
+  func savePlayerState() {}
+  func uninitVideo() {}
+  func postNotification(_ note: Note) {}
+  ${decl(read("PlayerCore.swift"), "func mpvHasShutdown()")}
+}
+final class Controller {
+  unowned let player: PlayerCore
+  let quitRequested = false
+  init(_ player: PlayerCore) { self.player = player }
+  func removeObservers() {}
+  func mpvUninitRendering() {}
+  ${decl(controller, "func closeDialogsIfMPVQuit()")}
+  func handleShutdown() {
+    switch 0 {
+    ${between(controller, "case MPV_EVENT_SHUTDOWN:", "case MPV_EVENT_LOG_MESSAGE:").replace("case MPV_EVENT_SHUTDOWN:", "case 0:")}
+    default: break
+    }
+  }
+}
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  static let shared = AppDelegate()
+  var isTerminating = false
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { finish("quit") }
+}
+if CGSessionCopyCurrentDictionary() == nil { finish("no window server") }
+NSApplication.shared.setActivationPolicy(.prohibited)
+NSApp.delegate = AppDelegate.shared
+${steps}
+DispatchQueue.global().asyncAfter(deadline: .now() + 12) { finish("still running") }
+NSApp.run()
+`);
+  const said = quitUnderAlerts("quit under alerts", `DispatchQueue.main.async {
+  Utility.showAlertOutsideMainQueue("first")
+  Utility.showAlertOutsideMainQueue("second")
+}
+DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+  DispatchQueue.main.async {
+    said["queue"]!.append("ran under " + (said["shown"]!.last ?? "nothing"))
+    Utility.showAlert("in the queue")  // one that does hold up the queue, such as a question of a plugin
+  }
+}
+DispatchQueue.global().asyncAfter(deadline: .now() + 2) { PlayerCore.playerCores[0].mpv.handleShutdown() }`);
+  const late = quitUnderAlerts("quit with an alert on its way", `DispatchQueue.main.async {
+  Utility.showAlertOutsideMainQueue("late")
+  PlayerCore.playerCores[0].mpvHasShutdown()
+}`);
+  const headless = [said, late].some((s) => s && s.end[0] === "no window server");
+  if (headless) skip("quit under alerts", "no window server");
+  if (late && !headless) check("an alert on its way does not stop the application from quitting", [late.shown, late.end], [[], ["quit"]]);
+  if (said && !headless) {
+    check("an alert leaves the main queue running", said.queue, ["ran under first"]);
+    check("a quit of mpv closes the alerts and quits the application", said.end, ["quit"]);
+  }
+  ok("the alert about a file that cannot be opened is shown outside the main queue",
+    /Utility\.showAlertOutsideMainQueue\("error_open"\)/.test(decl(read("PlayerCore.swift"), "func idleActiveChanged()")));
+  const queued = /DispatchQueue\.main\.async(After\([^\n]*\))? \{\s*Utility\.showAlert\("(?!fatal_error)/;
+  ok("no alert is shown straight from a block of the main queue",
+    !["PlayerCore.swift", "MPVController.swift", "AppDelegate.swift", "Utility.swift"].some((name) => queued.test(read(name))));
+}
+
 // PB-3: a plugin hook that is an async function.
 if (process.platform !== "darwin") {
   skip("async hook", "needs JavaScriptCore");

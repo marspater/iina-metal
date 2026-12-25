@@ -1646,9 +1646,7 @@ class PlayerCore: NSObject {
     mpv.command(.videoAdd, args: [url.mpvStr], checkError: false) { code in
       if code < 0 {
         self.log("Unsupported video: \(OpenURLWindowController.separateLogin(from: url.mpvStr).address)", level: .error)
-        DispatchQueue.main.async {
-          Utility.showAlert("unsupported_video")
-        }
+        Utility.showAlertOutsideMainQueue("unsupported_video")
       }
     }
   }
@@ -1657,9 +1655,7 @@ class PlayerCore: NSObject {
     mpv.command(.audioAdd, args: [url.mpvStr], checkError: false) { code in
       if code < 0 {
         self.log("Unsupported audio: \(OpenURLWindowController.separateLogin(from: url.mpvStr).address)", level: .error)
-        DispatchQueue.main.async {
-          Utility.showAlert("unsupported_audio")
-        }
+        Utility.showAlertOutsideMainQueue("unsupported_audio")
       }
     }
   }
@@ -1701,12 +1697,10 @@ class PlayerCore: NSObject {
         // if another modal panel is shown, popping up an alert now will cause some infinite loop.
         if delay {
           DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 0.5) {
-            Utility.showAlert("unsupported_sub")
+            Utility.showAlertOutsideMainQueue("unsupported_sub")
           }
         } else {
-          DispatchQueue.main.async {
-            Utility.showAlert("unsupported_sub")
-          }
+          Utility.showAlertOutsideMainQueue("unsupported_sub")
         }
       }
     }
@@ -2626,7 +2620,7 @@ class PlayerCore: NSObject {
         if AppDelegate.shared.openURLWindow.window?.isVisible == true, AppDelegate.shared.openURLWindow.playerCore === self {
           AppDelegate.shared.openURLWindow.failedToLoadURL()
         } else {
-          Utility.showAlert("error_open")
+          Utility.showAlertOutsideMainQueue("error_open")
         }
       }
       info.currentURL = nil

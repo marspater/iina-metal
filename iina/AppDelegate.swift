@@ -911,7 +911,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
       // open pending files
       if PlayerCore.openURLs(urls) == 0 {
-        Utility.showAlert("nothing_to_open")
+        Utility.showAlertOutsideMainQueue("nothing_to_open")
       }
     }
   }
@@ -1082,7 +1082,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
           urls.forEach(noteNewRecentDocumentURL)
         }
         if PlayerCore.openURLs(urls, invertOpenInNewWindow: isAlternative) == 0 {
-          Utility.showAlert("nothing_to_open")
+          Utility.showAlertOutsideMainQueue("nothing_to_open")
         }
       }
     }

@@ -871,8 +871,12 @@ class MPVController: NSObject {
     optionObservers = [:]
   }
 
+  /// Whether IINA asked mpv to quit, rather than mpv quitting on its own. Only used on the main thread.
+  private var quitRequested = false
+
   /// Shutdown this mpv controller.
   func mpvQuit() {
+    quitRequested = true
     // Remove observers for IINA preference. Must not attempt to change a mpv setting
     // in response to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
@@ -1333,12 +1337,27 @@ class MPVController: NSObject {
     }
   }
 
+  /// Closes the open modal dialogs when mpv quit on its own, such as by a `quit` command sent through its IPC interface.
+  ///
+  /// A dialog shown from a block of the main queue, such as a question of a plugin, holds that queue up until it is closed,
+  /// and with it the response to the shutdown.
+  private func closeDialogsIfMPVQuit() {
+    // Not the main queue: the run loop of a dialog runs this even while the queue is held up.
+    RunLoop.main.perform(inModes: [.common]) { [self] in
+      guard !quitRequested, !AppDelegate.shared.isTerminating, NSApp.modalWindow != nil else { return }
+      NSApp.stopModal(withCode: .abort)
+      closeDialogsIfMPVQuit()  // there may be another one underneath
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
   // Handle the event
   private func handleEvent(_ event: UnsafePointer<mpv_event>) {
     let eventId = event.pointee.event_id
 
     switch eventId {
     case MPV_EVENT_SHUTDOWN:
+      closeDialogsIfMPVQuit()
       DispatchQueue.main.async {
         self.player.mpvHasShutdown()
       }
@@ -1457,9 +1476,7 @@ class MPVController: NSObject {
           // Unfortunately the mpv API does not provide any details on the failure. The error
           // code returned maps to "error running command", so all the alert can report is
           // that we cannot take a screenshot.
-          DispatchQueue.main.async {
-            Utility.showAlert("screenshot.error_taking")
-          }
+          Utility.showAlertOutsideMainQueue("screenshot.error_taking")
           break
         }
         DispatchQueue.main.async { self.player.screenshotCallback() }

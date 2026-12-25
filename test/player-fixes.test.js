@@ -230,6 +230,7 @@ struct Utility {
   }
   static var alerts: [String] = []
   static func showAlert(_ key: String) { alerts.append(key) }
+  static func showAlertOutsideMainQueue(_ key: String) { alerts.append(key) }
 }
 enum OpenURLWindowController {
 ${optional(openURLWindow, "static func separateLogin(")}
