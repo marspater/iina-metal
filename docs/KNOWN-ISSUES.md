@@ -31,8 +31,8 @@ Known and left for later:
 - The dependency drop is not published, so CI does not build the app or start it on macOS 26
   ([`CI.md`](CI.md)).
 - `mpv_` options in an `iina://` link that names a folder reach the first file only.
-- Sorting the playlist takes the `mpv_` options of a linked playlist away from the entries not
-  playing.
+- If the history file cannot be read at launch, it is left alone and nothing is saved to it until a later
+  launch reads it.
 - With "keep open" off, a file still waiting for a slow volume or a folder listing is dropped if the
   file playing ends first.
 - A link or plugin add made while the previous file is still loading may not be queued behind it.

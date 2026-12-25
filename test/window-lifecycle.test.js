@@ -173,7 +173,7 @@ ok("a sender learns that its message is gone, however that happens",
 ok("edits by position wait for the files still being added, and end with them",
   /playlistInsert\(path, index: index \+ offset\)[^]*if index >= 0, !isOpening, info\.state != \.loading, !isClearPending \{ add\(\) \} else \{ afterPendingOpen\(add\) \}/.test(body(core, "func addToPlaylist(")) && /afterPendingAppends/.test(body(src.read("iina/SidebarPlaylistPane.swift") || "", "private func sort(by")) &&
   /guard appendsInFlight == 0, pendingAppends\.isEmpty else \{ return \}[^]*edits\.forEach/.test(body(core, "func playlistAppendFinished()")) &&
-  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*isClearPending = true\s*afterPendingAppends \{[^]*isClearPending = false[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
+  /pendingAppends = \[\]\s*editsAfterAppends = \[\]\s*(\/\/[^\n]*\s*)?guard pendingUrl == nil else \{ return \}\s*isClearPending = true\s*afterPendingAppends \{[^]*isClearPending = false[^]*playlistClear/.test(body(core, "func clearPlaylist()")) &&
   /guard !silent[^]*?return\s*\}[^]*afterPendingOpen/.test(body(core, "func appendToPlaylist(")) && /else \{ afterPendingAppends\(add\) \}/.test(body(core, "private func afterPendingOpen(")) &&
   [body(core, "func stop()"), openMain].every((text) => /editsAfterAppends = \[\]\s*isClearPending = false/.test(text)));
 ok("the media keys go to a player that still plays when the last active one is closed",

@@ -837,6 +837,21 @@ def main():
                 last = {name: player.get(name) for name in names}
                 total = dict(last)
                 position = player.get("time-pos")
+                # mpv reports each change too, so a count that a loop erases between two samples is not lost.
+                for number, name in enumerate(names, 1):
+                    player.command("observe_property", number, name)
+
+                def count(name, value):
+                    if value is not None:
+                        total[name] += value - last[name] if value >= last[name] else value
+                        last[name] = value
+
+                def changes():
+                    for event in player.events:
+                        if event.get("event") == "property-change" and event.get("name") in names:
+                            count(event["name"], event.get("data"))
+                    player.events.clear()
+
                 played = 0.0
                 end = time.time() + seconds
                 while time.time() < end:
@@ -845,9 +860,8 @@ def main():
                     # A player that is gone falls short of the time, and of vo-passes.
                     for name in names:
                         value = player.try_get(name)
-                        if value is not None:
-                            total[name] += value - last[name] if value >= last[name] else value
-                            last[name] = value
+                        changes()
+                        count(name, value)
                     now = player.try_get("time-pos")
                     if now is not None:
                         played += now - position if now >= position else duration - position + now
@@ -1790,7 +1804,7 @@ print(p["frame-drop-count"], p["vo-delayed-frame-count"], d["played"],
   local result="$label: ${played:-0} s played, target ${gamma:-?}, ${drops:--} dropped, ${delayed:--} delayed"
   if [[ -z "$(passes_of "$json")" ]]; then
     no "$result, and no vo-passes to prove what was measured"
-  elif [[ "$drops" == "0" && "$delayed" == "0" && "$gamma" == "pq" && "$played" -ge $((seconds * 95 / 100)) ]]; then
+  elif [[ "$drops" == "0" && "$delayed" == "0" && "$gamma" == "pq" && "$played" -ge $(((seconds * 95 + 99) / 100)) ]]; then
     ok "$result"
   else
     no "$result"

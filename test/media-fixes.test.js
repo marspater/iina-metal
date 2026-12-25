@@ -175,9 +175,10 @@ extension Data {
   ${declaration("iina/Extensions.swift", "func saveToFolder")}
 }
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-print(Data("x".utf8).saveToFolder(folder, filename: "[1]AC/DC.srt")?.lastPathComponent ?? "nothing")
+let saved = ["en/sub.srt", "en_sub.srt"].map { Data($0.utf8).saveToFolder(folder, filename: "[1]" + $0) }
+print(saved.map { $0.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "nothing" }.joined(separator: " "))
 `, [path.dirname(folder)]);
-  if (said !== null) check("a subtitle named with a slash is saved", said, "[1]AC_DC.srt");
+  if (said !== null) check("subtitles named with a slash and with an underscore are both saved", said, "en/sub.srt en_sub.srt");
 }
 
 {

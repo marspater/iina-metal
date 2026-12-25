@@ -563,6 +563,22 @@ class JavascriptPlugin: NSObject {
     }
   }
 
+  /// Deletes what loads the plugin at launch. False, after saying so, when some of it stays on disk.
+  func deleteFiles() -> Bool {
+    // A linked development plugin's root is the user's own source folder: only the link to it goes.
+    for url in isExternal ? developmentLinks : [root] {
+      do {
+        try FileManager.default.removeItem(at: url)
+      } catch CocoaError.fileNoSuchFile {
+      } catch {
+        Logger.log("Cannot delete \(url.path): \(error)", level: .error)
+        Utility.showAlert("error_deleting_file")
+        return false
+      }
+    }
+    return true
+  }
+
   @discardableResult
   func remove() -> Int? {
     unloadGlobalInstance()
@@ -570,10 +586,7 @@ class JavascriptPlugin: NSObject {
     if let pos {
       JavascriptPlugin.plugins.remove(at: pos)
     }
-    // A linked development plugin's root is the user's own source folder: only the link to it goes.
-    for url in isExternal ? developmentLinks : [root] {
-      try? FileManager.default.removeItem(at: url)
-    }
+    _ = deleteFiles()
     return pos
   }
 

@@ -160,6 +160,13 @@ class VideoZoomController {
         where abs(mpv.getDouble(option) - ours) < 1e-4 {
         mpv.setStringAsync(option, "\(before)", level: .verbose)
       }
+      // A zoom write of ours still queued at the read above lands after it, on top of what the file saved.
+      let saved = mpv.getDouble(MPVOption.Video.videoZoom)
+      mpv.afterQueuedRequests { [weak self] in
+        guard let self, !isOwn, mpv.getDouble(MPVOption.Video.videoZoom) != saved,
+              sentZooms.includes(mpv.getDouble(MPVOption.Video.videoZoom)) else { return }
+        mpv.setStringAsync(MPVOption.Video.videoZoom, "\(saved)", level: .verbose)
+      }
     }
     release()
   }

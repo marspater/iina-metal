@@ -78,7 +78,7 @@ class PlayerCore: NSObject {
   static private var playerCoreCounter = 0
 
   static private func findIdlePlayerCore() -> PlayerCore? {
-    playerCores.first { $0.info.state == .idle && !$0.backgroundTaskInUse }
+    playerCores.first { $0.info.state == .idle && !$0.backgroundTaskInUse && !$0.isOpening }
   }
 
   static private func createPlayerCore() -> PlayerCore {
@@ -548,6 +548,7 @@ class PlayerCore: NSObject {
     return { [self] in
       guard request == openRequest else { return log("Not opening a file that another one has replaced") }
       waitingRequest = nil
+      guard !isQuitting else { return }
       body()
       releaseHeldEdits()  // nothing was opened, such as for an empty folder
     }
@@ -567,9 +568,14 @@ class PlayerCore: NSObject {
     }
   }
 
+  /// An open that completes now would reach mpv while it shuts down.
+  private var isQuitting: Bool {
+    AppDelegate.shared.isTerminating || info.state == .shuttingDown || info.state == .shutDown
+  }
+
   /// Runs the edits that were held for a file that will not come on the playlist there is.
   private func releaseHeldEdits() {
-    guard !isOpening else { return }
+    guard !isOpening, !isQuitting else { return }
     let held = editsForPendingOpen
     editsForPendingOpen = []
     held.forEach(afterPendingOpen)  // one of them may open a file, which the rest then follow
@@ -685,9 +691,8 @@ class PlayerCore: NSObject {
     info.state = .loading
     // The load counts as one of the appends: an edit made before mpv has it would overtake it and be replaced.
     // Options given to `loadfile` hold for that file only. -1 is the index it takes before them.
-    playlistOptions = [:]  // the playlists they were for are replaced
-    keepOptions(options, forPlaylist: path)
-    let args = options.isEmpty ? [path] : [path, "replace", "-1", Self.fileOptions(options)]
+    playlistCopies = [:]  // the lists they were for are replaced
+    let args = options.isEmpty ? [path] : [path, "replace", "-1", loadOptions(options)]
     if mpv.asyncCommand(.loadfile, args: args, replyUserdata: MPVController.UserData.playlistAppend, level: .verbose) {
       appendsInFlight += 1
     }
@@ -701,26 +706,50 @@ class PlayerCore: NSObject {
     options.map { "\($0.0)=%\($0.1.utf8.count)%\($0.1)" }.joined(separator: ",")
   }
 
-  /// The options of the playlists that were opened or added with some: mpv does not hand those of a playlist on to
-  /// its entries.
-  private var playlistOptions: [String: [(String, String)]] = [:]
-  private var hasPlaylistOptionsHook = false
+  /// mpv does not hand the options of a playlist on to its entries. Each load with options is numbered, so that two
+  /// copies of one list each keep their own.
+  private var optionRequests: [[(String, String)]] = []
+  /// Tells the numbers of this player from any that a resume file brings back.
+  private let requestTag = "iina-request-\(UUID().uuidString):"
+  /// The option that carries the number with its file. Only a terminal would print it, and there is none. It is not
+  /// `script-opts`: mpv takes a whole option back after the file, with what was changed in it meanwhile.
+  private static let requestOption = "term-playing-msg"
+  /// For each list that was loaded: its copies, each with the highest entry id there was before its entries came.
+  private var playlistCopies: [String: [(after: Int, options: [(String, String)])]] = [:]
 
-  private func keepOptions(_ options: [(String, String)], forPlaylist path: String) {
-    // mpv names a local playlist by its path, also when it was given as a file URL.
-    let key = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path
-    playlistOptions[key] = options.isEmpty ? nil : options
+  /// The options as `loadfile` takes them, with the number by which the load hook finds them again.
+  private func loadOptions(_ options: [(String, String)]) -> String {
     // A hook cannot be removed, so it is added once and only when there is something for it to do.
-    guard !options.isEmpty, !hasPlaylistOptionsHook else { return }
-    hasPlaylistOptionsHook = true
-    mpv.addHook(MPVHook.onLoad, hook: MPVHookValue(withBlock: { [unowned self] next in
-      if let playlist = mpv.getString(MPVProperty.playlistPath), let options = playlistOptions[playlist] {
-        for (name, value) in options {
-          mpv.setString("file-local-options/" + name, value)
-        }
+    if optionRequests.isEmpty {
+      mpv.addHook(MPVHook.onLoad, hook: MPVHookValue(withBlock: { [unowned self] next in
+        applyPlaylistOptions()
+        next()
+      }))
+    }
+    optionRequests.append(options)
+    return Self.fileOptions(options + [(Self.requestOption, requestTag + String(optionRequests.count - 1))])
+  }
+
+  /// Runs as mpv loads a file, when the options of that entry are in effect and those of its playlist are not.
+  private func applyPlaylistOptions() {
+    // mpv names a local playlist by its path, also when it was given as a file URL.
+    func name(_ path: String) -> String { path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path }
+    func entryId(_ index: Int) -> Int { mpv.getInt("playlist/\(index)/id") }
+    if let list = mpv.getString(MPVProperty.playlistPath) {
+      let id = entryId(mpv.getInt(MPVProperty.playlistPlayingPos))
+      guard let copy = playlistCopies[name(list)]?.last(where: { id > $0.after }) else { return }
+      for (option, value) in copy.options {
+        mpv.setString("file-local-options/" + option, value)
       }
-      next()
-    }))
+    } else if let path = mpv.getString(MPVProperty.path).map(name) {
+      let request = mpv.getString(Self.requestOption).flatMap {
+        $0.hasPrefix(requestTag) ? Int($0.dropFirst(requestTag.count)) : nil
+      }
+      guard request != nil || playlistCopies[path] != nil else { return }
+      // Should this be a playlist, its entries get ids above all of these.
+      let highest = (0..<mpv.getInt(MPVProperty.playlistCount)).map(entryId).max() ?? 0
+      playlistCopies[path, default: []].append((highest, request.map { optionRequests[$0] } ?? []))
+    }
   }
 
   /// The files to follow the opened one that mpv does not have yet, and how many it has not replied to.
@@ -1712,11 +1741,10 @@ class PlayerCore: NSObject {
     afterPendingOpen { [self] in
       // The file this was to follow did not come and nothing else is open: appending would not play it.
       if isAfterOpen, !isOpening, !info.state.active { return openURLString(path, options: options) }
-      keepOptions(options, forPlaylist: path)  // none takes back what an earlier add of the same list asked for
       if options.isEmpty {
         mpv.playlistAppend(path)
       } else {
-        mpv.command(.loadfile, args: [path, "append", "-1", Self.fileOptions(options)], level: .verbose)
+        mpv.command(.loadfile, args: [path, "append", "-1", loadOptions(options)], level: .verbose)
       }
       info.isShuffled = false
       postNotification(.iinaPlaylistChanged)
@@ -1730,24 +1758,15 @@ class PlayerCore: NSObject {
   }
 
   func playlistReorder(newPlaylist: [MPVPlaylistItem]) {
-    guard Set(info.playlist) == Set(newPlaylist) else { return }
-    if info.playlist == newPlaylist { return }
+    guard Set(info.playlist) == Set(newPlaylist), info.playlist != newPlaylist else { return }
     info.isShuffled = false
-    mpv.command(.playlistClear)
-    guard let currentPlaying = newPlaylist.firstIndex(where: { $0.isPlaying } ) else {
-      for item in newPlaylist {
-        mpv.playlistAppend(item.filename)
-      }
-      return
+    // Moved, not cleared and added again: an entry holds the options it was added with.
+    var current = info.playlist
+    for (to, item) in newPlaylist.enumerated() {
+      guard let from = current[to...].firstIndex(of: item), from != to else { continue }
+      mpv.playlistMove(from, to: to)
+      current.insert(current.remove(at: from), at: to)
     }
-
-    for i in (0..<currentPlaying).reversed() {
-      mpv.playlistInsert(newPlaylist[i].filename, index: 0)
-    }
-    for i in currentPlaying + 1..<newPlaylist.count {
-      mpv.playlistAppend(newPlaylist[i].filename)
-    }
-
     postNotification(.iinaPlaylistChanged)
   }
 
@@ -1790,6 +1809,8 @@ class PlayerCore: NSObject {
     editsForPendingOpen = []
     pendingAppends = []
     editsAfterAppends = []
+    // The playlist there now is about to be replaced: a clear held for the file that follows would empty its playlist.
+    guard pendingUrl == nil else { return }
     isClearPending = true
     afterPendingAppends { [self] in
       isClearPending = false

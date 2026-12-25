@@ -63,16 +63,22 @@ stream = conn.makefile("rw")
 def send(message):
     stream.write(json.dumps(message) + "\\n")
     stream.flush()
+blipped = []
 for line in stream:
     command = json.loads(line)
     name, args = command["command"][0], command["command"][1:]
-    elapsed = time.time() - started
+    elapsed = 0 if os.environ.get("FAKE_PAUSED") else time.time() - started
     values = {
         "mute": True, "volume": 0, "path": clip, "duration": 4.0, "time-pos": elapsed % 4.0,
         "video-target-params": {"gamma": "pq"}, "vo-passes": {"fresh": [{"desc": "tone mapping"}]},
         "vo-delayed-frame-count": 0,
         "frame-drop-count": 3 if os.environ.get("FAKE_DROPS") and 6 < elapsed < 8 else 0,
     }
+    if os.environ.get("FAKE_BLIP") and name == "get_property" and elapsed > 2 and not blipped:
+        # A count that rises and is zeroed by a loop before anything samples it
+        blipped.append(True)
+        for data in (2, 0):
+            send({"event": "property-change", "name": "frame-drop-count", "data": data})
     send({"error": "success", "request_id": command["request_id"], "data": values.get(args[0]) if args else None})
     if name == "observe_property":
         send({"event": "property-change", "name": args[1], "data": values[args[1]]})
@@ -94,7 +100,7 @@ function endurance(name, env) {
     "--shaders", "unused.glsl", "--only", "endurance", "--endurance"], {
     env: {
       ...process.env, ...env, HOME: dir, IINA_METAL_ROOT: dir, IINA_LOCK_HELD: "4242", IINA_ACTIVATE: "",
-      HDR_CHECK_ENDURANCE_SECONDS: "6", TMPDIR: "/tmp",
+      HDR_CHECK_ENDURANCE_SECONDS: env.SECONDS_WANTED || "6", TMPDIR: "/tmp",
       // The row ends by looking for a player left running; a real one on this machine is not ours.
       PATH: stubs(name, { ps: "exit 0" }),
     },
@@ -113,6 +119,12 @@ function endurance(name, env) {
   const dropped = endurance("endurance-drops", { FAKE_DROPS: "1" });
   ok("endurance: frames dropped before a loop zeroed the counter are still reported",
     dropped.status === 1 && /FAIL  .*, 3 dropped, 0 delayed/.test(dropped.stdout), said(dropped));
+  const blip = endurance("endurance-blip", { FAKE_BLIP: "1" });
+  ok("endurance: a drop that a loop zeroes between two samples is still counted",
+    blip.status === 1 && /FAIL  .*, 2 dropped, 0 delayed/.test(blip.stdout), said(blip));
+  const paused = endurance("endurance-paused", { FAKE_PAUSED: "1", SECONDS_WANTED: "1" });
+  ok("endurance: a player that played nothing does not pass a one second run",
+    paused.status === 1 && /FAIL  .*: 0 s played/.test(paused.stdout), said(paused));
 }
 
 // ---------------------------------------------------------------------------

@@ -117,6 +117,21 @@ emit(["kept": kept, "saved": HistoryController(plistFileURL: file).history.count
 }
 
 {
+  // A file that cannot be read, such as for a moment on a failing disk, may still be whole
+  const said = run("unread history", STUBS + `
+let file = Utility.folder.appendingPathComponent("history.plist")
+try! Data("older history".utf8).write(to: file)
+try! FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+let controller = HistoryController(plistFileURL: file)
+controller.add(movie, duration: 100, title: nil, false)
+wait(controller)
+try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+emit(["there": (try? String(contentsOf: file, encoding: .utf8)) ?? "gone"])
+`, CONTROLLER);
+  if (said) check("a history file that could not be read stays where it was, unchanged", said.there, "older history");
+}
+
+{
   const said = run("progress", STUBS + `
 let controller = HistoryController(plistFileURL: Utility.folder.appendingPathComponent("history.plist"))
 func progress() -> Any { controller.history.first?.mpvProgress?.second ?? NSNull() }

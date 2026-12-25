@@ -23,8 +23,9 @@
 /** Strip a URL down to its file name, without query string or extension. */
 function basename(url) {
   var s = String(url == null ? "" : url);
-  // Only a web address has a query or fragment: in a file name "#" and "?" are ordinary characters.
-  if (/^https?:/i.test(s)) s = s.split(/[?#]/)[0];
+  // Web and streaming addresses have a query or fragment. Elsewhere, ftp and smb included, "#" and "?" belong to
+  // the file name: the URL arrives percent-decoded.
+  if (/^(https?|rtsps?|rtmps?):/i.test(s)) s = s.split(/[?#]/)[0];
   var slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
   if (slash >= 0) s = s.slice(slash + 1);
   try {

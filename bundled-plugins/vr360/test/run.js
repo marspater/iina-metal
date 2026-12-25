@@ -196,7 +196,9 @@ check("tokenizer", detect.tokenize("/a/Clip_180_180x180_3dh_LR.mp4"), [
   "clip", "180", "180x180", "3dh", "lr",
 ]);
 check("basename strips query", detect.basename("http://h/v/Clip_180x180.mp4?token=1"), "Clip_180x180");
+check("basename keeps # in a decoded ftp file name", detect.basename("ftp://nas/v/Part #2_180x180.mp4"), "Part #2_180x180");
 check("basename keeps # and ? of a file name", detect.basename("/v/Part #2?_180x180.mp4"), "Part #2?_180x180");
+check("basename strips the query of a stream address", detect.basename("rtsp://h/Clip_180x180.mp4?token=a/b"), "Clip_180x180");
 
 // ---------------------------------------------------------------------------
 // Preset mapping

@@ -35,12 +35,22 @@ class HistoryController: NSObject {
     read()
   }
 
+  private var isFileUnread = false
+
   private func read() {
     // Avoid logging a scary error if the file does not exist.
     guard FileManager.default.fileExists(atPath: plistURL.path) else { return }
+    let data: Data
     do {
       MemoryUsage.shared.logUsage("before reading history")
-      let data = try Data(contentsOf: plistURL)
+      data = try Data(contentsOf: plistURL)
+    } catch {
+      // The file may be fine, so it stays where the next launch looks for it.
+      log("Failed to read playback history file \(plistURL.path): \(error)", level: .error)
+      isFileUnread = true
+      return
+    }
+    do {
       let object = try NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSArray.self, PlaybackHistory.self],
                                                           from: data)
       guard let history = object as? [PlaybackHistory] else {
@@ -68,7 +78,7 @@ class HistoryController: NSObject {
       }
 #endif
     } catch {
-      log("Failed to read playback history file \(plistURL.path): \(error)", level: .error)
+      log("Failed to decode playback history file \(plistURL.path): \(error)", level: .error)
       moveUnreadableFileAside()
     }
   }
@@ -106,6 +116,8 @@ class HistoryController: NSObject {
   }
 
   private func save() {
+    // It would replace the history that could not be read.
+    guard !isFileUnread else { return }
     do {
       // A copy, so nobody waits for the disk to read the history. Only the progress of an entry changes, and it is not saved.
       let snapshot = history

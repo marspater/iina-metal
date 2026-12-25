@@ -108,6 +108,7 @@ enum Utility {
   static let pluginsURL = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("plugins")
   static func quickConstraints(_ formats: [String], _ views: [String: Any]) {}
   static func showAlert(_ key: String, arguments: [CVarArg], sheetWindow: NSWindow) { errors += 1 }
+  static func showAlert(_ key: String) { errors += 1 }
 }
 enum UIHelper { static func string(_ key: String) -> String { key } }
 var asked = ""
@@ -148,6 +149,7 @@ class JavascriptPlugin: NSObject {
   func reloadGlobalInstance() {}
   func unloadGlobalInstance() {}
   ${whole(plugin, "var developmentLinks: [URL]")}
+  ${plugin.includes("func deleteFiles()") ? whole(plugin, "func deleteFiles() -> Bool") : ""}
   @discardableResult
   ${whole(plugin, "func remove() -> Int?")}
   ${whole(plugin, "func checkNewVersion()")}
@@ -230,6 +232,37 @@ print("the question has its text in Base=\\(worded("Base"))")
 print("the question has its text in en=\\(worded("en"))")
 print("unlinking records no removal=\\(UserDefaults.standard.values["DefaultPluginRemoved.dev.gone"] == nil)")
 
+// An update whose old copy cannot be deleted still puts the new one in its place
+let locked = fresh("a.e", "locked")
+try! files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.root.path)
+JavascriptPlugin.plugins = [locked]
+let newer = fresh("a.e", "locked-new")
+JavascriptPlugin.next = newer
+_ = await manager.update(locked)
+try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.root.path)
+print("an update replaces a plugin it cannot delete=\\(JavascriptPlugin.plugins == [newer])")
+
+// Two links to one folder load two plugins, and both links go.
+let twin = fresh("dev.twin", "twin-source", external: true)
+let second = fresh("dev.twin-2", "twin-source", external: true)
+let twinLinks = [link("twin", to: twin.root), link("twin-again", to: twin.root)]
+twin.enabled = true
+second.enabled = true
+JavascriptPlugin.plugins = [twin, second]
+_ = await manager.uninstall(twin)
+print("unlinking takes every plugin of that folder=\\(JavascriptPlugin.plugins.isEmpty && !second.enabled && !twinLinks.contains(where: exists))")
+
+// A link that cannot be deleted
+let stuck = fresh("dev.stuck", "stuck-source", external: true)
+let stuckLink = link("stuck", to: stuck.root)
+stuck.enabled = true
+JavascriptPlugin.plugins = [stuck]
+try! files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: Utility.pluginsURL.path)
+errors = 0
+let done = await manager.uninstall(stuck)
+try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Utility.pluginsURL.path)
+print("a failed unlink is not an uninstall=\\(!done && errors == 1 && JavascriptPlugin.plugins == [stuck] && stuck.enabled && exists(stuckLink))")
+
 // A real folder carrying the development extension is the source itself.
 let inPlace = fresh("dev.inplace", "plugins/inplace.iinaplugin-dev", external: true)
 JavascriptPlugin.plugins = [inPlace]
@@ -256,6 +289,9 @@ print("a development folder that is not a link is kept=\\(inPlace.intact)")
     "the question has its text in Base",
     "the question has its text in en",
     "unlinking records no removal",
+    "an update replaces a plugin it cannot delete",
+    "unlinking takes every plugin of that folder",
+    "a failed unlink is not an uninstall",
     "a development folder that is not a link is kept",
   ]
 );

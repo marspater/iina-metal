@@ -90,7 +90,9 @@ struct MPVOption {
   struct Window { static let forceWindow = "force-window", fullscreen = "fullscreen" }
   struct WatchLater { static let savePositionOnQuit = "save-position-on-quit" }
 }
-struct MPVProperty { static let playlistPath = "playlist-path" }
+struct MPVProperty {
+  static let playlistPath = "playlist-path", path = "path", playlistPlayingPos = "playlist-playing-pos", playlistCount = "playlist-count"
+}
 struct MPVHook { static let onLoad = MPVHook() }
 struct MPVHookValue {
   let block: (@escaping () -> Void) -> Void
@@ -106,14 +108,53 @@ final class MPVController {
   var fileLocal: [String: String] = [:]
   var stops = 0
   func addHook(_ name: MPVHook, priority: Int32 = 0, hook: MPVHookValue) { hooks.append(hook) }
-  func getString(_ name: String) -> String? { name == MPVProperty.playlistPath ? playlistPath : nil }
-  /// What mpv does when it comes to an entry of a playlist: the hooks run, with nothing carried over from the
-  /// playlist's own options.
-  func playEntry(of list: String?) -> [String: String] {
+  func getString(_ name: String) -> String? {
+    switch name {
+    case MPVProperty.playlistPath: return playlistPath
+    case MPVProperty.path: return currentPath
+    case "term-playing-msg": return requestMessage
+    default: return nil
+    }
+  }
+  var added: [(path: String, options: String)] = []
+  var requestMessage = "", currentPath: String?, entryIds: [Int] = [], position = 0
+  func getInt(_ name: String) -> Int {
+    if name == MPVProperty.playlistCount { return entryIds.count }
+    if name == MPVProperty.playlistPlayingPos { return position }
+    return entryIds[Int(name.split(separator: "/")[1])!]
+  }
+  private func name(_ path: String) -> String { path.hasPrefix("file://") ? String(path.dropFirst(7)) : path }
+  private func run(path: String, list: String?) {
+    currentPath = path
     playlistPath = list
     fileLocal = [:]
     hooks.forEach { $0.block({}) }
+  }
+  /// mpv opens the copy of a list that the given loadfile added, then puts two entries in its place.
+  func expand(_ list: String, copy: Int? = nil) -> [Int] {
+    let copies = added.filter { name($0.path) == list }
+    let options = copies.isEmpty ? "" : copies[copy ?? copies.count - 1].options
+    requestMessage = options.range(of: "iina-request-[^:]+:[0-9]+", options: .regularExpression).map { String(options[$0]) } ?? ""
+    if entryIds.isEmpty { entryIds = [1] }
+    position = 0
+    run(path: list, list: nil)
+    requestMessage = ""  // per-file options end with the file
+    let first = entryIds.max()! + 1
+    entryIds += [first, first + 1]
+    return [first, first + 1]
+  }
+  /// What mpv does when it comes to an entry of a list: the hooks run, with nothing carried over from the list.
+  func playChild(of list: String, id: Int) -> [String: String] {
+    position = entryIds.firstIndex(of: id)!
+    run(path: "/child.mkv", list: list)
     return fileLocal
+  }
+  func playEntry(of list: String?) -> [String: String] {
+    guard let list else {
+      run(path: "/plain.mkv", list: nil)
+      return fileLocal
+    }
+    return playChild(of: list, id: expand(list)[0])
   }
   func asyncCommand(_ command: MPVCommand, replyUserdata: UInt64, level: Logger.Level = .debug) { stops += 1 }
   unowned var player: PlayerCore!
@@ -127,6 +168,7 @@ final class MPVController {
     if mode == "replace" { playlist = [] }
     if mode == "insert-at" { playlist.insert(args[0], at: min(Int(args[2])!, playlist.count)) } else { playlist.append(args[0]) }
     if mode != "insert-at", args.count > 3 { options[args[0]] = args[3] }
+    added.append((args[0], args.count > 3 ? args[3] : ""))
   }
   func command(_ command: MPVCommand, args: [String] = [], level: Logger.Level = .debug) {
     if command == .playlistClear { playlist = [] } else { load(args) }
@@ -209,12 +251,21 @@ final class PlayerCore {
   var waitingRequest: Int?
   var playlistOptions: [String: [(String, String)]] = [:]
   var hasPlaylistOptionsHook = false
+  var optionRequests: [[(String, String)]] = []
+  let requestTag = "iina-request-T:"
+  static let requestOption = "term-playing-msg"
+  var playlistCopies: [String: [(after: Int, options: [(String, String)])]] = [:]
   var backgroundTaskInUse = false
   func stopBackgroundTask() {}
   func savePlaybackPosition() {}
   func refreshSyncUITimer() {}
   var isClearPending = false
   @Atomic var backgroundQueueTicket = 0
+  static var playerCores: [PlayerCore] = []
+  static func reusable(_ players: [PlayerCore]) -> Int? {
+    playerCores = players
+    return findIdlePlayerCore().flatMap { found in players.firstIndex { $0 === found } }
+  }
   init() {
     mpv.player = self
     mainWindow.window!.onClose = { [unowned self] in stop() }
@@ -252,6 +303,10 @@ ${[
   "private func afterPendingOpen(",
   "private static func fileOptions(",
   "private func keepOptions(",
+  "private func loadOptions(",
+  "private func applyPlaylistOptions(",
+  "private var isQuitting",
+  "static private func findIdlePlayerCore(",
 ].map((signature) => optional(core, signature)).join("\n")}
 ${optional(core, "var isOpening: Bool", "var isOpening: Bool { false }")}
 ${decl(dragging, "func getPlayableFiles(")}
@@ -309,6 +364,8 @@ final class Mpv {
   var sent: [String: String] = [:]
   func getDouble(_ name: String) -> Double { values[name] ?? 0 }
   func setStringAsync(_ name: String, _ value: String, level: Logger.Level = .debug) { sent[name] = value }
+  var waiting: [() -> Void] = []
+  func afterQueuedRequests(_ action: @escaping () -> Void) { waiting.append(action) }
 }
 extension MPVOption {
   struct Video { static let videoZoom = "video-zoom", videoPanX = "video-pan-x", videoPanY = "video-pan-y" }
@@ -490,6 +547,38 @@ Utility.answer()
 p.mpv.drain()
 said["clearWaiting"] = [cleared, names(p)]
 
+// a second new window does not take the player that still waits for its file
+p = PlayerCore()
+Utility.slowVolume = true
+p.openURLsWhenReady([URL(fileURLWithPath: dir + "/a.mkv")])
+said["reused"] = [PlayerCore.reusable([p, PlayerCore()]) ?? -1]
+Utility.waiting = []
+Utility.slowVolume = false
+
+// Quit while a volume answers: nothing is opened, neither the file nor what was added for it
+p = PlayerCore()
+Utility.slowVolume = true
+p.openURLsWhenReady([URL(fileURLWithPath: dir + "/a.mkv")])
+p.addToPlaylist(paths: ["/b.mkv"])
+AppDelegate.shared.isTerminating = true
+Utility.answer()
+p.mpv.drain()
+said["quit"] = [names(p).joined(separator: ","), "\\(p.info.state == .idle)"]
+AppDelegate.shared.isTerminating = false
+Utility.slowVolume = false
+
+// Clear Playlist while a file waits for the stop is for the list that is going anyway
+p = PlayerCore()
+p.openURL(URL(fileURLWithPath: "/old.mkv"))
+p.mpv.drain()
+p.info.state = .stopping
+p.openURLs(["a", "b"].map { URL(fileURLWithPath: dir + "/\\($0).mkv") })
+p.clearPlaylist()
+p.idleActiveChanged()
+p.mpv.drain()
+said["clearBehindStop"] = names(p)
+Utility.slowVolume = true  // as the scenarios around these leave it
+
 // stopped while a volume answers: what was added for that file does not follow the next one
 p = PlayerCore()
 p.openURL(a)
@@ -567,6 +656,22 @@ p.idleActiveChanged()
 p.mpv.drain()
 said["reopened"] = p.mpv.playEntry(of: "/l.m3u")
 
+// a number that a resume file brings back is not one of this player's
+p = PlayerCore()
+p.info.state = .playing
+p.appendToPlaylist("/two.m3u", options: [("start", "1")])
+p.mpv.added.append(("/old.m3u", "term-playing-msg=iina-request-other:7"))
+said["stale"] = p.mpv.playChild(of: "/old.m3u", id: p.mpv.expand("/old.m3u")[0])["start"] ?? "none"
+
+// two copies of one list, and a third without options, each keep their own, also when an earlier one plays last
+p = PlayerCore()
+p.info.state = .playing
+p.appendToPlaylist("/two.m3u", options: [("start", "1")])
+p.appendToPlaylist("/two.m3u", options: [("start", "2")])
+p.appendToPlaylist("/two.m3u")
+let kids = (0..<3).map { p.mpv.expand("/two.m3u", copy: $0) }
+said["copies"] = [kids[1][0], kids[2][0], kids[0][1]].map { p.mpv.playChild(of: "/two.m3u", id: $0)["start"] ?? "none" }
+
 // B10: AppKit never delivered the command line's files, and much later the Finder opens one of them
 PlayerCore.opened = []
 AppDelegate.shared.shouldIgnoreOpenFile = true
@@ -596,7 +701,14 @@ for (name, current) in [("savedZoom", 0.5), ("ownZoom", 1.0)] {
   z.mainWindow.player.mpv.values = ["video-zoom": current, "video-pan-x": 0.2, "video-pan-y": -0.1]
   z.reset()
   said[name] = [z.undone, z.released]
-  if name == "savedZoom" { said["savedPan"] = z.mainWindow.player.mpv.sent }
+  if name == "savedZoom" {
+    said["savedPan"] = z.mainWindow.player.mpv.sent
+    // a pinch write that was still queued lands now, over the zoom the file saved
+    z.isOwn = false
+    z.mainWindow.player.mpv.values["video-zoom"] = 1
+    z.mainWindow.player.mpv.waiting.forEach { $0() }
+    said["lateWrite"] = z.mainWindow.player.mpv.sent["video-zoom"] ?? "kept"
+  }
 }
 print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: .utf8)!)
 `;
@@ -619,12 +731,17 @@ function behaviour() {
   ok("the player functions run to their end", ran.status === 0, (ran.stderr || "").slice(0, 600));
   if (ran.status !== 0) return;
   const said = JSON.parse(ran.stdout);
+  const got = JSON.parse(ran.stdout.trim().split("\n").pop());
+  check("a player that still waits for its file is not taken for a new window", got.reused, [1]);
+  check("an open that completes during Quit does nothing", got.quit, ["", "true"]);
+  check("Clear Playlist does not empty the playlist of the file that follows", got.clearBehindStop, ["a.mkv", "b.mkv"]);
   check("B12: what is added right after opening follows the file", said.append, ["a.mkv", "b.mkv", "c.mkv"]);
   check("B12: and so does what is added while the file waits for a stop", said.afterStop, ["a.mkv", "b.mkv"]);
   check("B7: the window is not closed when a file is waiting", said.closed, 0);
   check("B11: a link sets no option on the player", [said.global, said.queuedGlobal], [0, 0]);
-  check("B11: its options go with its file, each value with its length", said.fileOptions, "start=%3%300,sub-font=%4%A, b");
-  check("B11: also when it is added to the playlist", said.queuedOptions, "start=%1%5");
+  check("B11: its options go with its file, each value with its length", said.fileOptions,
+    "start=%3%300,sub-font=%4%A, b,term-playing-msg=%16%iina-request-T:0");
+  check("B11: also when it is added to the playlist", said.queuedOptions, "start=%1%5,term-playing-msg=%16%iina-request-T:1");
   check("B20: a linked folder is not listed on the main thread", said.listedAtOnce, false);
   check("B20: and its files are opened once listed", said.listed, ["a.mkv"]);
   check("B10: the files of the command line are not opened again", said.delivered, ["/next.mkv"]);
@@ -654,13 +771,68 @@ function behaviour() {
   check("B11: and only its entries", [said.otherEntry, said.notAnEntry], [{}, {}]);
   check("B11: also a playlist that was added to the playlist", said.queuedEntry, { start: "9" });
   check("B11: opened again without them, it has none", said.reopened, {});
+  check("B11: a number saved by another run is ignored", said.stale, "none");
+  check("B11: each copy of a list keeps its own options", said.copies, ["2", "none", "1"]);
   check("B19: an empty value stays empty", said.args, [["x", ""], ["y", "yes"], ["z", "1=2"]]);
   check("N8: the media control setting is read when it is used", said.media, [true, false]);
   check("B21: a zoom saved for the new file is left alone", said.savedZoom, [false, true]);
+  check("B21: a pinch write that lands late does not stay over the saved zoom", said.lateWrite, "0.5");
   check("B21: our own zoom is still taken back", said.ownZoom, [true, true]);
   check("B21: beside a saved zoom, the pan that is still ours goes back and a saved one stays", said.savedPan, { "video-pan-x": "0.0" });
 }
 behaviour();
+
+// Sorting keeps each entry, and with it the options it was added with
+{
+  const source = `
+final class Item: Hashable {
+  let filename: String, options: String
+  var isPlaying = false
+  init(_ name: String, _ options: String = "") { filename = name; self.options = options }
+  static func == (a: Item, b: Item) -> Bool { a === b }
+  func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+}
+typealias MPVPlaylistItem = Item
+enum MPVCommand { case playlistClear }
+final class MPV {
+  var list: [Item] = []
+  func command(_ c: MPVCommand) { list = list.filter { $0.isPlaying } }
+  func playlistAppend(_ path: String) { list.append(Item(path)) }
+  func playlistInsert(_ path: String, index: Int) { list.insert(Item(path), at: index) }
+  // mpv's playlist-move: the entry takes the place of the one at the second index
+  func playlistMove(_ from: Int, to: Int) {
+    let moved = list.remove(at: from)
+    list.insert(moved, at: from < to ? to - 1 : to)
+  }
+}
+final class Info { var playlist: [Item] = []; var isShuffled = true }
+extension Notification.Name { static let iinaPlaylistChanged = Notification.Name("p") }
+final class Player {
+  let mpv = MPV(), info = Info()
+  func postNotification(_ n: Notification.Name) {}
+${decl(core, "func playlistReorder(")}
+}
+import Foundation
+let items = [Item("a"), Item("b", "start=5"), Item("c"), Item("d", "sub-font=x")]
+items[2].isPlaying = true
+let p = Player()
+p.mpv.list = items
+p.info.playlist = items
+p.playlistReorder(newPlaylist: [items[3], items[2], items[0], items[1]])
+print(p.mpv.list.map { $0.filename + ":" + $0.options }.joined(separator: " "))
+`;
+  if (spawnSync("/usr/bin/xcrun", ["-f", "swiftc"]).status !== 0) skip("playlist sort", "no swiftc");
+  else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "playlist-sort-"));
+    process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(dir, "main.swift"), source);
+    const built = spawnSync("/usr/bin/xcrun", ["swiftc", "-suppress-warnings", "-swift-version", "5", "-o",
+      path.join(dir, "run"), path.join(dir, "main.swift")], { encoding: "utf8" });
+    ok("playlist sort compiles", built.status === 0, (built.stderr || "").slice(0, 600));
+    if (built.status === 0) check("a sorted playlist keeps the options of its entries",
+      spawnSync(path.join(dir, "run"), [], { encoding: "utf8" }).stdout.trim(), "d:sub-font=x c: a: b:start=5");
+  }
+}
 
 /** Compiles one program and returns what it prints, or null with a failed check. */
 function run(name, source) {

@@ -207,8 +207,19 @@ class PluginManager {
     guard await Dialogs.ask(question, titleArgs: [plugin.name]).show(in: window) else {
       return false
     }
-    plugin.enabled = false
-    plugin.remove()
+    // Every copy that a link to the same folder loaded goes with the links.
+    let folder = plugin.root.resolvingSymlinksInPath().path
+    let copies = plugin.isExternal ? JavascriptPlugin.plugins.filter {
+      $0.isExternal && $0.root.resolvingSymlinksInPath().path == folder
+    } : [plugin]
+    let enabled = copies.map(\.enabled)
+    copies.forEach { $0.enabled = false }
+    // Still on disk, so it stays in the list and can be tried again.
+    guard copies.allSatisfy({ $0.deleteFiles() }) else {
+      zip(copies, enabled).forEach { $0.enabled = $1 }
+      return false
+    }
+    copies.forEach { $0.remove() }
     // Remember the choice, so the install step does not bring a bundled default plugin back. Unlinking a development
     // copy is not that choice.
     if !plugin.isExternal {
