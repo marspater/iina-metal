@@ -158,7 +158,7 @@ class SettingsWindow: CommonWindow {
     highlightView.padding(.all)
 
     NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
-                                           name: NSView.boundsDidChangeNotification, object: nil)
+                                           name: NSView.boundsDidChangeNotification, object: contentView)
 
     // Add the sidebar and content view controllers to the split view
     let sidebarSplitItem = NSSplitViewItem(sidebarWithViewController: sidebarViewController)

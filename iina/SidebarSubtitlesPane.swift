@@ -111,7 +111,9 @@ class SidebarSubtitlesPane: SidebarScrollView {
     split.padding(.horizontal(.sidebarMargin), from: self)
     split.padding(.top(4), .bottom(.sidebarMargin))
 
-    let block = { (_: Notification) in
+    // The player keeps this block until it is freed.
+    let block = { [weak player] (_: Notification) in
+      guard let player else { return }
       let tracks = ([.sub, .secondSub] as [MPVTrack.TrackType]).compactMap {
         player.info.currentTrack($0)
       }
@@ -286,10 +288,10 @@ fileprivate class SubDelayView: SidebarSliderView {
     }
     input.doubleValue = sliderValue
     updateIndicator()
-    if let event = NSApp.currentEvent {
-      if event.type == .leftMouseUp {
-        player.setSubDelay(sliderValue, forPrimary: isPrimary)
-      }
+    // Apply when the drag ends, or at once without a drag
+    switch NSApp.currentEvent?.type {
+    case .leftMouseDown, .leftMouseDragged: break
+    default: player.setSubDelay(sliderValue, forPrimary: isPrimary)
     }
   }
 

@@ -101,9 +101,17 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   var pluginDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
   pluginDir.append(component: name)
   
+  // Only what this run made is removed. The temp folder is its own, so an earlier template cannot mix in.
+  var createdPluginDir = false
+  let tmpURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    .appendingPathComponent("iina-cli-\(UUID().uuidString)")
+
   func printErrorAndExit(_ message: String) -> Never {
     print(message)
-    try? FileManager.default.removeItem(at: pluginDir)
+    if createdPluginDir {
+      try? FileManager.default.removeItem(at: pluginDir)
+    }
+    try? FileManager.default.removeItem(at: tmpURL)
     exit(EXIT_FAILURE)
   }
   
@@ -153,8 +161,6 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   let templateURL = userTemplateURL ?? defaultTemplateURL
   
   // Use shell commands here for simplicity
-  let tmpURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-    .appendingPathComponent("iina-cli")
   do {
     try FileManager.default.createDirectory(at: tmpURL, withIntermediateDirectories: true)
   } catch {
@@ -162,24 +168,21 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   }
   print("Downloading to \(tmpURL.path)")
   
-  let cmd = "curl -o template.zip \"$1\" && unzip -oq template.zip -d template"
-  var (process, stdout, stderr) = Process.run(["/bin/bash", "-c", cmd, "bash", "\(templateURL)"], at: tmpURL)
+  // Redirects are followed, a stalled server ends the download, and no progress meter piles up in the output.
+  let cmd = "curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 60 -o template.zip \"$1\" && unzip -oq template.zip -d template"
+  var (process, output) = Process.run(["/bin/bash", "-c", cmd, "bash", "\(templateURL)"], at: tmpURL)
   
   guard process.terminationStatus == 0 else {
-    let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-    let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-    printErrorAndExit("Unable to download the plugin template.\n\(outText)\n\(errText)")
+    printErrorAndExit("Unable to download the plugin template.\n\(output)")
   }
-  (process, stdout, stderr) = Process.run(["/bin/bash", "-c", "ls template"], at: tmpURL)
-  let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-  let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
+  (process, output) = Process.run(["/bin/bash", "-c", "ls template"], at: tmpURL)
   guard process.terminationStatus == 0 else {
-    printErrorAndExit("Unable to download the plugin template.\n\(outText)\n\(errText)")
+    printErrorAndExit("Unable to download the plugin template.\n\(output)")
   }
   
   // if the previous command succeeded, stdout should be the folder name inside template/
   let templateDir = tmpURL.appendingPathComponent("template")
-    .appendingPathComponent(outText.trimmingCharacters(in: .whitespacesAndNewlines))
+    .appendingPathComponent(output.trimmingCharacters(in: .whitespacesAndNewlines))
 
   guard FileManager.default.fileExists(atPath: templateDir.path) else {
     printErrorAndExit("Unable to find the plugin template")
@@ -191,6 +194,7 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
   } catch {
     printErrorAndExit("Unable to create the plugin folder at \(pluginDir.path).")
   }
+  createdPluginDir = true
   
   let fileListPath = url(".file-list", in: templateDir).path
   guard FileManager.default.fileExists(atPath: fileListPath) else {
@@ -223,6 +227,7 @@ func createPlugin(_ args: ArraySlice<String>) -> Bool {
     }
   }
   
+  try? FileManager.default.removeItem(at: tmpURL)
   print("Plugin directory created.")
   if useBundler {
     print("\n----------\n")
@@ -271,15 +276,20 @@ func packPlugin(_ args: ArraySlice<String>) -> Bool {
     if !promptYesOrNo("File \(packagePath) already exists. Overwrite?") {
       exit(EXIT_SUCCESS)
     }
+    // zip would update the old archive and keep the files deleted since.
+    do {
+      try FileManager.default.removeItem(atPath: packagePath)
+    } catch {
+      print("Unable to remove the old archive: \(error.localizedDescription)")
+      exit(EXIT_FAILURE)
+    }
   }
   
-  let (process, stdout, stderr) = Process.run(
+  let (process, output) = Process.run(
     ["/usr/bin/zip", "-ryq", packagePath, ".", "-x", "node_modules/*", "-x", ".*"], at: pluginDir)
   
   guard process.terminationStatus == 0 else {
-    let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-    let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-    print("Unable to create the archive.\n\(outText)\n\(errText)")
+    print("Unable to create the archive.\n\(output)")
     exit(EXIT_FAILURE)
   }
   
@@ -390,22 +400,25 @@ fileprivate func resolvePluginDir(from path: String) -> URL? {
 
 fileprivate extension Process {
   @discardableResult
-  static func run(_ cmd: [String], at currentDir: URL? = nil) -> (process: Process, stdout: Pipe, stderr: Pipe) {
+  /// `output` holds stdout and stderr together.
+  static func run(_ cmd: [String], at currentDir: URL? = nil) -> (process: Process, output: String) {
     guard cmd.count > 0 else {
       fatalError("Process.launch: the command should not be empty")
     }
 
-    let (stdout, stderr) = (Pipe(), Pipe())
+    let pipe = Pipe()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: cmd[0])
     process.currentDirectoryURL = currentDir
     process.arguments = [String](cmd.dropFirst())
-    process.standardOutput = stdout
-    process.standardError = stderr
+    process.standardOutput = pipe
+    process.standardError = pipe
     process.launch()
+    // Read before waiting: a child that fills the pipe blocks and never exits.
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
 
-    return (process, stdout, stderr)
+    return (process, String(decoding: data, as: UTF8.self))
   }
 }
 

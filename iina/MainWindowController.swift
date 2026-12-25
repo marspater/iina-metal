@@ -1202,6 +1202,11 @@ class MainWindowController: PlayerWindowController {
     isWindowHidden = false
     // Give the video view back to its layout if a full screen animation was holding it.
     releaseVideoAfterFullScreenAnimation()
+    // First: leaving legacy full screen below also leaves the mode, and would resume the player being closed.
+    interactiveMode.exit(resume: false)
+    // The window is reused: the next file must not be resumed for a pause this one caused.
+    isPausedDueToInactive = false
+    isPausedDueToMiniaturization = false
     // Close PIP
     if pipStatus == .inPIP {
       exitPIP()

@@ -593,8 +593,8 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
 
   func handleVolumePopover(_ isTrackpadBegan: Bool, _ isTrackpadEnd: Bool, _ isMouse: Bool) {
     hideVolumeControlTask?.cancel()
-    hideVolumeControlTask = DispatchWorkItem {
-      self.hideVolumeControl()
+    hideVolumeControlTask = DispatchWorkItem { [weak self] in
+      self?.hideVolumeControl()
     }
     if isTrackpadBegan {
       showVolumePopover(animated: false)

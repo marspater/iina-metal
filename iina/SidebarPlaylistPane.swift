@@ -467,7 +467,7 @@ extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
     do {
       let indexesData = try NSKeyedArchiver.archivedData(withRootObject: rowIndexes, requiringSecureCoding: true)
       let filePaths = player.info.$playlist.withLock { playlist in
-        rowIndexes.map { playlist[$0].filename }
+        rowIndexes.compactMap { playlist[at: $0]?.filename }
       }
       pboard.declareTypes([.iinaPlaylistItem, .nsFilenames], owner: tableView)
       pboard.setData(indexesData, forType: .iinaPlaylistItem)

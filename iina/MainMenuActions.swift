@@ -305,11 +305,11 @@ extension MainMenuActionHandler {
   }
 
   @objc func menuChangeVolume(_ sender: NSMenuItem) {
-    if let volumeDelta = sender.representedObject as? Int {
-      let newVolume = Double(volumeDelta) + player.info.volume
+    if let volumeDelta = sender.representedObject as? Double {
+      let newVolume = volumeDelta + player.info.volume
       player.setVolume(newVolume)
     } else {
-      Logger.log("sender.representedObject is not int in menuChangeVolume()", level: .error)
+      Logger.log("sender.representedObject is not Double in menuChangeVolume()", level: .error)
     }
   }
 
@@ -406,7 +406,9 @@ extension MainMenuActionHandler {
 
     player.isSearchingOnlineSubtitle = true
     OnlineSubtitle.search(forFile: url, player: player, providerID: sender.representedObject as? String) { urls in
-      if urls.isEmpty {
+      if self.player.info.currentURL != url {
+        Logger.log("Not loading downloaded subtitles, another file is playing now")
+      } else if urls.isEmpty {
         self.player.sendOSD(.foundSub(0))
       } else {
         for url in urls {

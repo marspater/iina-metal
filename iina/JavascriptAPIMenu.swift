@@ -12,7 +12,7 @@ import JavaScriptCore
 @objc protocol JavascriptAPIMenuExportable: JSExport {
   func item(_ title: String, _ action: JSValue, _ options: JSValue) -> JavascriptPluginMenuItem
   func separator() -> JavascriptPluginMenuItem
-  func addItem(_ item: JavascriptPluginMenuItem)
+  func addItem(_ item: JavascriptPluginMenuItem?)
   func items() -> [JavascriptPluginMenuItem]
   func removeAt(_ index: Int) -> Bool
   func removeAllItems()
@@ -40,7 +40,12 @@ class JavascriptAPIMenu: JavascriptAPI, JavascriptAPIMenuExportable {
     return item
   }
 
-  func addItem(_ item: JavascriptPluginMenuItem) {
+  func addItem(_ item: JavascriptPluginMenuItem?) {
+    // JavaScript passes null, undefined or nothing as nil.
+    guard let item else {
+      throwError(withMessage: "menu.addItem requires a menu item.")
+      return
+    }
     pluginInstance?.menuItems.append(item)
   }
 
@@ -52,8 +57,10 @@ class JavascriptAPIMenu: JavascriptAPI, JavascriptAPIMenuExportable {
     guard let pluginInstance, let item = pluginInstance.menuItems[at: index] else {
       return false
     }
-    if let action = item.action {
-      JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
+    item.forAllSubItems {
+      if let action = $0.action {
+        JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
+      }
     }
     pluginInstance.menuItems.remove(at: index)
     return true

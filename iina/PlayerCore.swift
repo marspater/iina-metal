@@ -250,7 +250,9 @@ class PlayerCore: NSObject {
 
   var displayOSD: Bool = true
 
-  var isInMiniPlayer = false
+  var isInMiniPlayer = false {
+    didSet { SleepPreventer.updateSleepPrevention() }
+  }
   /// Set this to `true` if user changes "music mode" status manually. This disables `autoSwitchToMusicMode`
   /// functionality for the duration of this player even if the preference is `true`. But if they manually change the
   /// "music mode" status again, change this to `false` so that the preference is honored again.
@@ -438,7 +440,7 @@ class PlayerCore: NSObject {
       // of coordinating two mpv commands executing at the same time, wait until the stop command
       // finishes and the core becomes idle before sending the loadfile command. The stop command
       // normally does not take long to complete, so this should not be noticeable to the user.
-      log("Waiting for stop command to finish before opening: \(url.absoluteString)")
+      log("Waiting for stop command to finish before opening: \(OpenURLWindowController.separateLogin(from: url.absoluteString).address)")
       pendingAutoLoad = shouldAutoLoad
       if pendingUrl != nil { editsForPendingOpen = [] }  // they were for the file this one replaces
       pendingUrl = url
@@ -451,7 +453,7 @@ class PlayerCore: NSObject {
       // Replace the player window with the loading window. Closing the player window will result in
       // an asynchronous stop command being sent to mpv. As described above, delay sending the
       // loadfile command until the stop command finishes.
-      log("Closing window before opening: \(url.absoluteString)")
+      log("Closing window before opening: \(OpenURLWindowController.separateLogin(from: url.absoluteString).address)")
       pendingAutoLoad = shouldAutoLoad
       if pendingUrl != nil { editsForPendingOpen = [] }
       pendingUrl = url
@@ -460,7 +462,7 @@ class PlayerCore: NSObject {
       currentWindow.close()
       return
     }
-    log("Open URL: \(url.absoluteString)")
+    log("Open URL: \(OpenURLWindowController.separateLogin(from: url.absoluteString).address)")
     if shouldAutoLoad {
       info.shouldAutoLoadFiles = true
     }
@@ -615,7 +617,7 @@ class PlayerCore: NSObject {
       // The URL initializer percent encodes characters itself on every macOS version this app runs
       // on, so the string must not be encoded again before it is handed over.
       guard let url = URL(string: str) else {
-        log("Cannot parse url for \(str)", level: .error)
+        log("Cannot parse url", level: .error)  // not the string: it may hold a password
         return
       }
       openURL(url, options: options)
@@ -636,7 +638,7 @@ class PlayerCore: NSObject {
   ///   - rest: What goes on the playlist after the media.
   private func openMainWindow(path: String, url: URL, isNetwork: Bool, followedBy rest: [URL] = [],
                               options: [(String, String)] = []) {
-    log("Opening \(path) in main window")
+    log("Opening \(OpenURLWindowController.separateLogin(from: path).address) in main window")
     info.currentURL = url
     info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
     info.isNetworkResource = isNetwork
@@ -649,6 +651,7 @@ class PlayerCore: NSObject {
     info.thumbnails = []
     info.thumbnailsReady = false
     info.videoDuration = nil
+    mainWindow.interactiveMode.exit(resume: false)  // before the size it works with is gone
     info.videoHeight = nil
     info.videoPosition = nil
     info.videoTracks = []
@@ -866,7 +869,7 @@ class PlayerCore: NSObject {
     // set http proxy
     if let proxy = Preference.string(for: .httpProxy), !proxy.isEmpty {
       setenv("http_proxy", "http://" + proxy, 1)
-      log("Set http_proxy to \(proxy)")
+      log("Set http_proxy")  // the value may hold a password
     }
 
     mpv.mpvInit()
@@ -993,6 +996,8 @@ class PlayerCore: NSObject {
       Logger.log("Not switching to mini player while in PiP", level: .verbose, subsystem: subsystem)
       return
     }
+    // The crop controls stay in the main window, so the video view must not take the crop box with it.
+    mainWindow.interactiveMode.exit()
     if !automatically {
       // Toggle manual override
       overrideAutoSwitchToMusicMode = !overrideAutoSwitchToMusicMode
@@ -1170,8 +1175,12 @@ class PlayerCore: NSObject {
   ///     running when the mpv core is shutdown it may call into mpv triggering a crash.
   func stop() {
     guard info.state != .shutDown else { return }
-    openRequest += 1  // a file still waiting for its volume was meant for what is being closed
-    if pendingUrl == nil { editsForPendingOpen = [] }
+    // A file still waiting for its volume was meant to replace what is being closed. With nothing open, such as after
+    // the previous file ended or when its background task ends late, this stop is not the user's.
+    if info.state.active {
+      openRequest += 1
+      if pendingUrl == nil { editsForPendingOpen = [] }
+    }
     pendingAppends = []
     editsAfterAppends = []
     isClearPending = false
@@ -1377,9 +1386,11 @@ class PlayerCore: NSObject {
 
     guard let imageFolder = mpv.getString(MPVOption.Screenshot.screenshotDir) else { return }
     guard let lastScreenshotURL = Utility.getLatestScreenshot(from: imageFolder) else { return }
+    // Only the copy in our cache is deleted: in a folder set by the user's options, the newest item may be anything.
+    let isTemporary = !saveToFile && imageFolder == Utility.screenshotCacheURL.path
     guard let image = createImage(lastScreenshotURL) else {
       self.sendOSD(.screenshot)
-      if !saveToFile {
+      if isTemporary {
         try? FileManager.default.removeItem(at: lastScreenshotURL)
       }
       return
@@ -1390,7 +1401,7 @@ class PlayerCore: NSObject {
     }
     guard Preference.bool(for: .screenshotShowPreview) else {
       self.sendOSD(.screenshot)
-      if !saveToFile {
+      if isTemporary {
         try? FileManager.default.removeItem(at: lastScreenshotURL)
       }
       return
@@ -1402,7 +1413,7 @@ class PlayerCore: NSObject {
                        size: image.size.shrink(toSize: NSSize(width: 300, height: 200)),
                        fileURL: saveToFile ? lastScreenshotURL : nil)
       self.sendOSD(.screenshot, forcedTimeout: 5, accessoryView: osdView.view, context: osdView)
-      if !saveToFile {
+      if isTemporary {
         try? FileManager.default.removeItem(at: lastScreenshotURL)
       }
     }
@@ -1634,7 +1645,7 @@ class PlayerCore: NSObject {
   func loadExternalVideoFile(_ url: URL) {
     mpv.command(.videoAdd, args: [url.mpvStr], checkError: false) { code in
       if code < 0 {
-        self.log("Unsupported video: \(url.mpvStr)", level: .error)
+        self.log("Unsupported video: \(OpenURLWindowController.separateLogin(from: url.mpvStr).address)", level: .error)
         DispatchQueue.main.async {
           Utility.showAlert("unsupported_video")
         }
@@ -1645,7 +1656,7 @@ class PlayerCore: NSObject {
   func loadExternalAudioFile(_ url: URL) {
     mpv.command(.audioAdd, args: [url.mpvStr], checkError: false) { code in
       if code < 0 {
-        self.log("Unsupported audio: \(url.mpvStr)", level: .error)
+        self.log("Unsupported audio: \(OpenURLWindowController.separateLogin(from: url.mpvStr).address)", level: .error)
         DispatchQueue.main.async {
           Utility.showAlert("unsupported_audio")
         }
@@ -1684,7 +1695,7 @@ class PlayerCore: NSObject {
 
     mpv.command(.subAdd, args: [url.mpvStr], checkError: false, level: .verbose) { code in
       if code < 0 {
-        self.log("Unsupported sub: \(url.mpvStr)", level: .error)
+        self.log("Unsupported sub: \(OpenURLWindowController.separateLogin(from: url.mpvStr).address)", level: .error)
         // only show alert when the subtitle is added manually
         guard !suppressError else { return }
         // if another modal panel is shown, popping up an alert now will cause some infinite loop.
@@ -2309,6 +2320,7 @@ class PlayerCore: NSObject {
   func fileStarted(path: String) {
     guard info.state.active else { return }
     log("File started")
+    mainWindow.interactiveMode.exit()  // a crop box drawn on the previous file
 
     Task { @MainActor in
       mainWindow.liveText.clearAnalysis()
@@ -2610,8 +2622,8 @@ class PlayerCore: NSObject {
   func idleActiveChanged() {
     if receivedEndFileWhileLoading && info.state == .starting {
       DispatchQueue.main.async { [unowned self] in
-        currentController.close()
-        if AppDelegate.shared.openURLWindow.window?.isVisible == true {
+        if !info.state.active { currentController.close() }  // not a file opened in the meantime
+        if AppDelegate.shared.openURLWindow.window?.isVisible == true, AppDelegate.shared.openURLWindow.playerCore === self {
           AppDelegate.shared.openURLWindow.failedToLoadURL()
         } else {
           Utility.showAlert("error_open")
@@ -2627,7 +2639,8 @@ class PlayerCore: NSObject {
     if pendingUrl == nil, info.state.loaded ||  // stopped by mpv
         (info.state == .stopping && (currentWindow?.isVisible ?? false)) {  // user sent stop command
       DispatchQueue.main.async {
-        self.currentController.close()
+        // A file opened in the meantime keeps the window.
+        if !self.info.state.active { self.currentController.close() }
       }
     }
     // The change of `idle-active` may still follow after `stopFinished` has done this.
@@ -2640,13 +2653,11 @@ class PlayerCore: NSObject {
       info.thumbnailsReady = false
       info.thumbnails = []
       postNotification(.iinaPlayerStopped)
-      if let pendingUrl {
+      if let pendingUrl, !isQuitting {
         // The loading window takes the place of a player window that is still up. It is closed now, while idle: any
         // later and the close would stop the new file.
         if usesLoadingWindow(pendingUrl), currentWindow?.isVisible == true {
-          let request = openRequest
           currentController.close()
-          openRequest = request  // not the user's close: a file still waiting for its volume is still wanted
         }
         self.pendingUrl = nil
         log("Processing pending open")

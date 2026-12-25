@@ -372,14 +372,8 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
-    let tag = eqPopUpButton.selectedTag()
-    let saveItem = menu.item(withTag: eqSaveMenuItemTag)!
-    let editingItems = [menu.item(withTag: eqRenameMenuItemTag)!, menu.item(withTag: eqDeleteMenuItemTag)!]
-
-    editingItems.forEach { $0.isHidden = (tag != eqUserDefinedProfileMenuItemTag) }
-    saveItem.isEnabled = (tag == eqCustomMenuItemTag)
-
-    let selectedName = eqPopUpButton.titleOfSelectedItem!
+    // Nothing is selected once the profile has been deleted through another window's menu.
+    let selectedName = eqPopUpButton.titleOfSelectedItem ?? ""
     let selectedTag = eqPopUpButton.selectedTag()
     var items = menu.items
     items.removeAll { $0.tag == eqUserDefinedProfileMenuItemTag }
@@ -391,6 +385,14 @@ fileprivate class EqualizerView: NSView, NSMenuDelegate {
       menu.addItem(withTitle: name, tag: eqUserDefinedProfileMenuItemTag)
     }
     eqPopUpButton.select(findItem(selectedName, selectedTag))
+    if eqPopUpButton.selectedItem == nil { eqPopUpButton.selectItem(withTag: eqCustomMenuItemTag) }
+
+    let tag = eqPopUpButton.selectedTag()
+    let saveItem = menu.item(withTag: eqSaveMenuItemTag)!
+    let editingItems = [menu.item(withTag: eqRenameMenuItemTag)!, menu.item(withTag: eqDeleteMenuItemTag)!]
+    editingItems.forEach { $0.isHidden = (tag != eqUserDefinedProfileMenuItemTag) }
+    saveItem.isEnabled = (tag == eqCustomMenuItemTag)
+
     eqPopUpButton.itemArray.forEach { $0.state = .off }
     eqPopUpButton.selectedItem?.state = .on
   }

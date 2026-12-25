@@ -961,7 +961,7 @@ extension NSWindow {
 
 extension Process {
   @discardableResult
-  static func run(_ cmd: [String], at currentDir: URL? = nil) -> (process: Process, stdout: Pipe, stderr: Pipe) {
+  static func run(_ cmd: [String], at currentDir: URL? = nil) -> (process: Process, stdout: Data, stderr: Data) {
     guard cmd.count > 0 else {
       fatalError("Process.launch: the command should not be empty")
     }
@@ -974,9 +974,17 @@ extension Process {
     process.standardOutput = stdout
     process.standardError = stderr
     process.launch()
+    // Both are read while the child runs: one that fills a pipe blocks and never exits.
+    var errData = Data()
+    let group = DispatchGroup()
+    DispatchQueue.global(qos: .userInitiated).async(group: group) {
+      errData = stderr.fileHandleForReading.readDataToEndOfFile()
+    }
+    let outData = stdout.fileHandleForReading.readDataToEndOfFile()
+    group.wait()
     process.waitUntilExit()
 
-    return (process, stdout, stderr)
+    return (process, outData, errData)
   }
 }
 

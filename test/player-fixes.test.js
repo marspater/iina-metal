@@ -23,6 +23,11 @@ const zoom = read("VideoZoom.swift");
 const main = read("MainWindowController.swift");
 const playlistApi = read("JavascriptAPIPlaylist.swift");
 const nowPlaying = read("NowPlayingInfoManager.swift");
+const openURLWindow = read("OpenURLWindowController.swift");
+const utility = read("Utility.swift");
+const sleep = read("SleepPreventer.swift");
+const history = read("PlaybackHistory.swift");
+const extensions = read("Extensions.swift");
 
 /** A declaration from its signature to its closing brace. Empty when it is not there, which fails to compile. */
 function decl(text, signature) {
@@ -36,6 +41,122 @@ function decl(text, signature) {
 /** The same, or `stub` for a revision that has no such declaration yet, so that its checks fail one by one. */
 const optional = (text, signature, stub = "") => (text.includes(signature) ? decl(text, signature) : stub);
 
+const scenarios = String.raw`
+// a crop box does not stay for the file that replaces the one it was drawn on
+p = PlayerCore()
+Utility.slowVolume = false
+p.openURL(a)
+said["crop"] = p.mainWindow.interactiveMode.exits
+
+// A file that waits for its volume while the one on screen ends, or finishes stopping, is still opened
+let b = URL(fileURLWithPath: "/b.mkv")
+func playingA() -> PlayerCore {
+  Utility.slowVolume = false
+  let p = PlayerCore()
+  p.openURL(a)
+  p.mpv.drain()
+  p.info.state = .playing
+  Utility.slowVolume = true
+  return p
+}
+// the previous file plays to its end: the close that this queues is not the user's
+p = playingA()
+p.openURL(b)
+p.idleActiveChanged()
+spin()
+Utility.answer()
+p.mpv.drain()
+said["endedWhileWaiting"] = [p.mainWindow.window!.closed] + names(p) as [Any]
+
+// the window was closed while the background task ran, and the task ends after the next file was asked for
+p = playingA()
+p.backgroundTaskInUse = true
+p.mainWindow.window!.close()
+p.openURL(b)
+p.backgroundTaskInUse = false
+p.stop()  // what the task's completion does
+Utility.answer()
+p.idleActiveChanged()
+p.mpv.drain()
+said["lateTask"] = [p.mpv.stops] + names(p) as [Any]
+
+// the user's own close still cancels a waiting file
+p = playingA()
+p.openURL(b)
+p.stop()
+p.idleActiveChanged()
+Utility.answer()
+p.mpv.drain()
+said["userClosed"] = names(p)
+
+// the next file is loading before the queued close comes to its turn
+p = playingA()
+Utility.slowVolume = false
+p.idleActiveChanged()
+p.openURL(b)
+spin()
+said["queuedClose"] = [p.mainWindow.window!.closed == 0, p.info.state == .loading]
+
+// Quit while a file waits for the stop: nothing is sent to an mpv that is going away
+p = playingA()
+Utility.slowVolume = false
+p.info.state = .stopping
+p.openURL(b)
+p.mpv.queued = []
+AppDelegate.shared.isTerminating = true
+p.idleActiveChanged()
+said["quitPending"] = p.mpv.queued.count
+AppDelegate.shared.isTerminating = false
+
+// passwords stay out of the log, and go to mpv
+PlayerCore.logged = []
+let secret = URL(string: "http://u:secret@host/x.mkv")!
+p = PlayerCore()
+p.openURL(secret)
+said["password"] = p.mpv.queued.first?.0.first ?? ""
+p = playingA()
+Utility.slowVolume = false
+p.info.state = .stopping
+p.openURL(secret)
+p = playingA()
+Utility.slowVolume = false
+p.openURL(secret)
+p.openURLString("http://u:secret@host:port/")
+said["logged"] = [PlayerCore.logged.contains { $0.contains("host") }, PlayerCore.logged.filter { $0.contains("secret") }.count] as [Any]
+
+// nor out of the Now Playing, history and external track lines
+PlayerCore.logged = []
+Logger.lines = []
+p = PlayerCore()
+let session = NowPlaying()
+p.info.currentURL = secret
+session.update(p, true)
+p.info.currentURL = URL(string: "http://u:secret@host/y.mkv")!
+session.update(p, false)
+session.update(p, true)
+p.loadExternalVideoFile(secret)
+p.loadExternalAudioFile(secret)
+p.loadExternalSubFile(secret)
+spin()
+let written = Logger.lines + PlayerCore.logged + [String(describing: HistoryEntry(secret))]
+said["otherLogs"] = [written.filter { $0.contains("host/") }.count, written.filter { $0.contains("secret") }.count]
+
+// a failure is shown in the Open URL window only by the player that window is loading for
+for (key, own) in [("ownFailure", true), ("otherFailure", false)] {
+  p = PlayerCore()
+  p.info.state = .starting
+  p.receivedEndFileWhileLoading = true
+  let window = AppDelegate.shared.openURLWindow
+  window.window!.isVisible = true
+  window.playerCore = own ? p : PlayerCore()
+  window.failed = 0
+  Utility.alerts = []
+  p.idleActiveChanged()
+  spin()
+  said[key] = [window.failed, Utility.alerts.count]
+}
+`;
+
 const program = `import Foundation
 #if canImport(JavaScriptCore)
 import JavaScriptCore
@@ -48,8 +169,12 @@ ${read("PlayerState.swift")}
 
 struct Logger {
   enum Level { case verbose, debug, warning, error }
-  static func log(_ message: String, level: Level = .debug) {}
+  enum Sub { static let nowPlaying = 0 }
+  static var lines: [String] = []
+  static func log(_ message: @autoclosure () -> String, level: Level = .debug, subsystem: Int = 0) { lines.append(message()) }
+  static func log(_ message: () -> String, level: Level = .debug, subsystem: Int = 0) { lines.append(message()) }
 }
+final class MPVTrack { var id = 0; var externalFilename: String? }
 @propertyWrapper final class Atomic<T> {
   var wrappedValue: T
   init(wrappedValue: T) { self.wrappedValue = wrappedValue }
@@ -83,7 +208,11 @@ struct Utility {
   static func whenVolumesRespond(to urls: [URL], then body: @escaping () -> Void) {
     whenVolumesRespond(to: urls.filter(\\.isFileURL).map(\\.path), then: body)
   }
-  static func showAlert(_ key: String) {}
+  static var alerts: [String] = []
+  static func showAlert(_ key: String) { alerts.append(key) }
+}
+enum OpenURLWindowController {
+${optional(openURLWindow, "static func separateLogin(")}
 }
 struct MPVOption {
   struct PlaybackControl { static let pause = "pause" }
@@ -98,7 +227,7 @@ struct MPVHookValue {
   let block: (@escaping () -> Void) -> Void
   init(withBlock block: @escaping (@escaping () -> Void) -> Void) { self.block = block }
 }
-enum MPVCommand { case loadfile, stop, playlistClear }
+enum MPVCommand { case loadfile, stop, playlistClear, videoAdd, audioAdd, subAdd, subReload }
 struct AppData { static let safeMPVOptions: Set<String> = ["start", "sub-font"] }
 
 final class MPVController {
@@ -170,6 +299,8 @@ final class MPVController {
     if mode != "insert-at", args.count > 3 { options[args[0]] = args[3] }
     added.append((args[0], args.count > 3 ? args[3] : ""))
   }
+  // every external track is refused
+  func command(_ command: MPVCommand, args: [String], checkError: Bool, level: Logger.Level = .debug, then: ((Int32) -> Void)? = nil) { then?(-1) }
   func command(_ command: MPVCommand, args: [String] = [], level: Logger.Level = .debug) {
     if command == .playlistClear { playlist = [] } else { load(args) }
   }
@@ -208,13 +339,20 @@ final class Window {
   var onClose: () -> Void = {}
   func close() { closed += 1; isVisible = false; onClose() }
 }
+final class InteractiveMode {
+  var exits: [Bool] = []
+  func exit(resume: Bool = true) { exits.append(resume) }
+}
 final class Controller {
   var window: Window? = Window()
+  let interactiveMode = InteractiveMode()
   var pendingShow = false
   func close() { window?.close() }
   func enterPIP() {}
-  func showLoadingScreen(playerCore: PlayerCore) {}
-  func failedToLoadURL() {}
+  var playerCore: PlayerCore?
+  var failed = 0
+  func showLoadingScreen(playerCore: PlayerCore) { self.playerCore = playerCore }
+  func failedToLoadURL() { failed += 1 }
 }
 final class PlaybackInfo {
   var state = PlayerState.idle
@@ -224,7 +362,8 @@ final class PlaybackInfo {
   var currentURL: URL?
   var mpvMd5 = ""
   @Atomic var matchedSubs: [String] = []
-  var audioTracks: [Int] = [], chapters: [Int] = [], subTracks: [Int] = [], videoTracks: [Int] = [], thumbnails: [Int] = []
+  @Atomic var subTracks: [MPVTrack] = []
+  var audioTracks: [Int] = [], chapters: [Int] = [], videoTracks: [Int] = [], thumbnails: [Int] = []
   var videoDuration: Double?, videoHeight: Int?, videoPosition: Double?, videoWidth: Int?
 }
 enum OSD { case addToPlaylist(Int) }
@@ -270,7 +409,8 @@ final class PlayerCore {
     mpv.player = self
     mainWindow.window!.onClose = { [unowned self] in stop() }
   }
-  func log(_ message: String, level: Logger.Level = .debug) {}
+  static var logged: [String] = []
+  func log(_ message: String, level: Logger.Level = .debug) { PlayerCore.logged.append(message) }
   func postNotification(_ name: Notification.Name) {}
   func sendOSD(_ message: OSD) {}
   func setLoopMode(_ mode: Preference.DefaultRepeatMode) {}
@@ -292,6 +432,9 @@ ${[
   "func appendToPlaylist(",
   "func clearPlaylist(",
   "func idleActiveChanged(",
+  "func loadExternalVideoFile(",
+  "func loadExternalAudioFile(",
+  "func loadExternalSubFile(",
 ].map((signature) => decl(core, signature)).join("\n")}
 ${core.includes("var pendingOptions: [") ? "var pendingOptions: [(String, String)] = []" : "var pendingOptions: String?"}
 ${[
@@ -381,6 +524,28 @@ final class Zoom {
   func apply() { undone = true }
   func release() { released = true }
 ${decl(zoom, "func reset()")}
+}
+
+extension URL {
+${decl(extensions, "var mpvStr: String")}
+}
+// the session start and switch lines, and the helper that the other Now Playing lines go through
+final class NowPlaying {
+  private var url: URL?
+  func discardArtwork(_ url: URL) {}
+  func update(_ player: PlayerCore, _ withTitle: Bool) {
+${nowPlaying.slice(nowPlaying.indexOf("guard let currentURL = player.info.currentURL"), nowPlaying.indexOf("// Obtain a copy of the nowPlayingInfo"))}
+  }
+  ${decl(nowPlaying, "private func log(_ message: @autoclosure")}
+  ${decl(nowPlaying, "private func log(_ message: String, _ url: URL")}
+}
+final class HistoryEntry: NSObject {
+  static let dateFormatter = DateFormatter()
+  struct Time { let stringRepresentation = "0:01" }
+  let addedDate = Date(), duration = Time(), mpvProgress: Time? = nil, title: String? = nil, mpvMd5 = "md5"
+  let url: URL
+  init(_ url: URL) { self.url = url }
+  ${decl(history, "override var description: String").replace("PlaybackHistory.dateFormatter", "HistoryEntry.dateFormatter")}
 }
 
 func spin() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
@@ -710,7 +875,7 @@ for (name, current) in [("savedZoom", 0.5), ("ownZoom", 1.0)] {
     said["lateWrite"] = z.mainWindow.player.mpv.sent["video-zoom"] ?? "kept"
   }
 }
-print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: .utf8)!)
+${scenarios}print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: .utf8)!)
 `;
 
 function behaviour() {
@@ -779,8 +944,155 @@ function behaviour() {
   check("B21: a pinch write that lands late does not stay over the saved zoom", said.lateWrite, "0.5");
   check("B21: our own zoom is still taken back", said.ownZoom, [true, true]);
   check("B21: beside a saved zoom, the pan that is still ours goes back and a saved one stays", said.savedPan, { "video-pan-x": "0.0" });
+  check("opening a file ends crop mode without resuming", said.crop, [false]);
+  check("a file waiting for its volume is opened after the previous one ends", said.endedWhileWaiting, [1, "b.mkv"]);
+  check("and after the closed one's background task ends late, which still stops it", said.lateTask, [1, "b.mkv"]);
+  check("closing a playing window still cancels a waiting file", said.userClosed, ["a.mkv"]);
+  check("a queued close leaves a file that is already loading", said.queuedClose, [true, true]);
+  check("a file waiting for the stop is not opened during Quit", said.quitPending, 0);
+  check("mpv gets the address with its password", said.password, "http://u:secret@host/x.mkv");
+  check("and the log gets it without", said.logged, [true, 0]);
+  check("nor do the Now Playing, history and external track lines hold it", said.otherLogs, [7, 0]);
+  check("a failed load is shown in the Open URL window that waits for it", said.ownFailure, [1, 0]);
+  check("and as an alert when that window is loading for another player", said.otherFailure, [0, 1]);
 }
 behaviour();
+
+/** Compiles one program and returns the object it prints last, or null with a failed check. */
+function runSwift(name, code, args = []) {
+  if (spawnSync("/usr/bin/xcrun", ["-f", "swiftc"]).status !== 0) return skip(name, "no swiftc"), null;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "player-fixes-"));
+  process.on("exit", () => fs.rmSync(work, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(work, "main.swift"), code);
+  const built = spawnSync("/usr/bin/xcrun",
+    ["swiftc", "-suppress-warnings", "-swift-version", "5", "-o", path.join(work, "run"), path.join(work, "main.swift")],
+    { encoding: "utf8" });
+  ok(name + ": compiles", built.status === 0, (built.stderr || "").slice(0, 900));
+  if (built.status !== 0) return null;
+  const ran = spawnSync(path.join(work, "run"), [work, ...args], { encoding: "utf8", timeout: 30000 });
+  ok(name + ": runs to its end", ran.status === 0, (ran.stderr || "").slice(0, 600));
+  return ran.status === 0 ? JSON.parse(ran.stdout.trim().split("\n").pop()) : null;
+}
+
+// A screenshot that is only copied is deleted from the app's cache, and from nowhere else
+{
+  const got = runSwift("screenshot cleanup", `import Foundation
+struct Preference {
+  enum Key { case screenshotSaveToFile, screenshotCopyToClipboard, screenshotShowPreview }
+  static var preview = false
+  static func bool(for key: Key) -> Bool { key == .screenshotCopyToClipboard || (key == .screenshotShowPreview && preview) }
+}
+struct MPVOption { struct Screenshot { static let screenshotDir = "screenshot-dir" } }
+struct Utility {
+  static let screenshotCacheURL = URL(fileURLWithPath: CommandLine.arguments[1] + "/cache")
+${decl(utility, "static func getLatestScreenshot(")}
+}
+extension URL {
+${decl(extensions, "var creationDate: Date?")}
+}
+final class NSPasteboard {
+  static let general = NSPasteboard()
+  func clearContents() {}
+  func writeObjects(_ objects: [Any]) {}
+}
+extension NSSize { func shrink(toSize: NSSize) -> NSSize { self } }
+struct Image { var size = NSSize() }
+final class ScreenshotOSDView {
+  let view = 0
+  func setImage(_ image: Image, size: NSSize, fileURL: URL?) {}
+}
+enum OSD { case screenshot }
+final class MPVController {
+  var folder = ""
+  func getString(_ name: String) -> String? { folder }
+}
+final class PlayerCore {
+  let mpv = MPVController()
+  var readable = true
+  func createImage(_ url: URL) -> Image? { readable ? Image() : nil }
+  func log(_ message: String, level: Level = .verbose) {}
+  func sendOSD(_ message: OSD, forcedTimeout: Double = 0, accessoryView: Int? = nil, context: Any? = nil) {}
+${decl(core, "func screenshotCallback()")}
+}
+enum Level { case verbose }
+var said: [String: Bool] = [:]
+for (name, folder) in [("cache", Utility.screenshotCacheURL.path), ("own", CommandLine.arguments[1] + "/own")] {
+  for (branch, readable, preview) in [("unreadable", false, false), ("plain", true, false), ("preview", true, true)] {
+    try! FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let file = folder + "/shot.png"
+    FileManager.default.createFile(atPath: file, contents: nil)
+    Preference.preview = preview
+    let player = PlayerCore()
+    player.mpv.folder = folder
+    player.readable = readable
+    player.screenshotCallback()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    said[name + " " + branch] = FileManager.default.fileExists(atPath: file)
+  }
+}
+print(String(data: try! JSONSerialization.data(withJSONObject: said), encoding: .utf8)!)
+`);
+  if (got) {
+    check("the cache copy of a screenshot is removed", [got["cache unreadable"], got["cache plain"], got["cache preview"]],
+      [false, false, false]);
+    check("a file in a folder set by the user's options stays", [got["own unreadable"], got["own plain"], got["own preview"]],
+      [true, true, true]);
+  }
+}
+
+// Sleep prevention follows all the players that play, and music mode
+{
+  const got = runSwift("sleep prevention", `import Foundation
+struct Logger {
+  enum Level { case verbose }
+  static func log(_ message: String, level: Level) {}
+}
+struct Preference {
+  enum Key { case preventScreenSaver, allowScreenSaverForAudio }
+  static func bool(for key: Key) -> Bool { true }
+}
+var activity = "none"
+final class ProcessInfo {
+  enum ActivityOptions { case idleSystemSleepDisabled, idleDisplaySleepDisabled }
+  static let processInfo = ProcessInfo()
+  func beginActivity(options: ActivityOptions, reason: String) -> NSObjectProtocol {
+    activity = options == .idleDisplaySleepDisabled ? "display" : "system"
+    return NSObject()
+  }
+  func endActivity(_ token: NSObjectProtocol) { activity = "none" }
+}
+enum PlayerState { case playing, paused }
+enum IsAudio { case isAudio, notAudio }
+final class PlayerCore {
+  static var nonIdle: [PlayerCore] = []
+  final class Info { var state = PlayerState.playing; var isAudio = IsAudio.notAudio }
+  let info = Info()
+${core.includes("var isInMiniPlayer = false {") ? decl(core, "var isInMiniPlayer = false") : "  var isInMiniPlayer = false"}
+}
+enum JavascriptAPIGlobalController { static var nonIdle: [PlayerCore] = [] }
+${sleep}
+var said: [String] = []
+let music = PlayerCore(), video = PlayerCore()
+music.info.isAudio = .isAudio
+PlayerCore.nonIdle = [music]
+SleepPreventer.updateSleepPrevention()
+said.append(activity)
+PlayerCore.nonIdle = [music, video]
+SleepPreventer.updateSleepPrevention()
+said.append(activity)
+video.isInMiniPlayer = true
+said.append(activity)
+video.isInMiniPlayer = false
+said.append(activity)
+music.info.state = .paused
+video.info.state = .paused
+SleepPreventer.updateSleepPrevention()
+said.append(activity)
+print(String(data: try! JSONSerialization.data(withJSONObject: ["said": said]), encoding: .utf8)!)
+`);
+  if (got) check("audio, then a video, then music mode and back, then paused", got.said,
+    ["system", "display", "system", "display", "none"]);
+}
 
 // Sorting keeps each entry, and with it the options it was added with
 {
@@ -1031,8 +1343,9 @@ if (process.platform !== "darwin") {
 } else {
   const observed = between(app, "  private let observedPrefKeys", "\n");
   const said = run("media control setting", `import Foundation
+struct SleepPreventer { static func updateSleepPrevention() {} }
 struct Preference {
-  enum Key: String { case logLevel, thumbnailWidth, useMediaKeys }
+  enum Key: String { case logLevel, thumbnailWidth, useMediaKeys, preventScreenSaver, allowScreenSaverForAudio }
   static func bool(for key: Key) -> Bool { UserDefaults.standard.bool(forKey: key.rawValue) }
 }
 struct Logger { enum Level: Int { case debug; static var preferred = Level.debug } }

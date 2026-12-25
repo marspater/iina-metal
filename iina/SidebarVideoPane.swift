@@ -212,7 +212,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
   }
 
   class ScrollView: NSScrollView {
-    var parent: HorizontalScrollViewWithIndicator!
+    weak var parent: HorizontalScrollViewWithIndicator!
 
     override init(frame frameRect: NSRect) {
       super.init(frame: frameRect)
@@ -253,7 +253,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
       let originX      = contentView.bounds.origin.x
 
       guard contentWidth > visibleWidth else {
-        parent.indicatorDirection = .hidden
+        parent?.indicatorDirection = .hidden
         return
       }
 
@@ -261,7 +261,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
       let hasTrailing  = originX <= eps
       let hasLeading = originX + visibleWidth >= contentWidth - eps
 
-      parent.indicatorDirection = hasLeading ? .leading : hasTrailing ? .trailing : .hidden
+      parent?.indicatorDirection = hasLeading ? .leading : hasTrailing ? .trailing : .hidden
     }
 
     /// Translate vertical scrolling events to horizontal for mouse control

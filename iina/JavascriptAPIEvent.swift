@@ -32,8 +32,8 @@ class JavascriptAPIEvent: JavascriptAPI, JavascriptAPIEventExportable {
     let splitted = event.split(separator: ".")
     let isEventListener = splitted.count == 2
     let isPropertyChangedListener = splitted.count == 3 && splitted[2] == "changed"
-    let isMpv = splitted[0] == "mpv"
-    let isIINA = splitted[0] == "iina"
+    let isMpv = splitted.first == "mpv"
+    let isIINA = splitted.first == "iina"
     guard (isEventListener || isPropertyChangedListener) && (isMpv || isIINA) else {
       throwError(withMessage: "Incorrect event name syntax: \"\(event)\"")
       return nil

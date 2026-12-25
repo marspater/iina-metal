@@ -86,7 +86,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   // MARK: - Logs
-  private let observedPrefKeys: [Preference.Key] = [.logLevel, .thumbnailWidth, .useMediaKeys]
+  private let observedPrefKeys: [Preference.Key] = [.logLevel, .thumbnailWidth, .useMediaKeys, .preventScreenSaver, .allowScreenSaverForAudio]
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
     guard let keyPath, let change else { return }
@@ -100,6 +100,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       ThumbnailCache.clearThumbnailCache()
     case Preference.Key.useMediaKeys.rawValue:
       NowPlayingInfoManager.shared.updateInfo(withTitle: true)
+    case Preference.Key.preventScreenSaver.rawValue, Preference.Key.allowScreenSaverForAudio.rawValue:
+      DispatchQueue.main.async { SleepPreventer.updateSleepPrevention() }
 
     default:
       return
@@ -395,7 +397,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var iinaArgFilenames: [String] = []
     var dropNextArg = false
 
-    Logger.log("Command-line args: \(arguments)")
+    Logger.log("Command-line args: \(arguments.count)")
     for arg in arguments {
       if dropNextArg {
         dropNextArg = false
@@ -420,8 +422,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     commandLineStatus.parseArguments(iinaArgs)
-    Logger.log("Filenames from args: \(iinaArgFilenames)")
-    Logger.log("Derived mpv properties from args: \(commandLineStatus.mpvArguments)")
+    Logger.log("Filenames from args: \(iinaArgFilenames.count)")
+    Logger.log("Derived mpv properties from args: \(commandLineStatus.mpvArguments.map(\.0))")
 
     print("IINA \(version) Build \(build)")
 
@@ -570,6 +572,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // If the user has not enabled the setting then no need to check anything else.
     guard Preference.bool(for: .quitWhenNoOpenedWindow) else { return false }
+    // A player with a file on its way closes its window first.
+    guard !PlayerCore.playerCores.contains(where: \.isOpening) else { return false }
     let player = PlayerCore.active
     guard !player.info.state.active else { return false }
     guard player.mainWindow.loaded || player.initialWindow.loaded else { return false }
@@ -596,7 +600,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // The first priority was to shutdown any new input from the user. The second priority is to
     // send a logout request if logged into an online subtitles provider as that needs time to
     // complete.
+    var logoutRequested = false
     if OnlineSubtitle.loggedIn {
+      logoutRequested = true
       // Force the logout request to timeout earlier than the overall termination timeout. This
       // request taking too long does not represent an error in the shutdown code, whereas the
       // intention of the overall termination timeout is to recover from some sort of hold up in the
@@ -738,7 +744,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Logger.log("All players have shutdown")
       }
       // If still logged in to subtitle providers then continue waiting.
-      guard !OnlineSubtitle.loggedIn else { return }
+      if OnlineSubtitle.loggedIn {
+        // A login that answered after the quit began was not logged out above.
+        if !logoutRequested {
+          logoutRequested = true
+          OnlineSubtitle.logout(timeout: max(1, timer.fireDate.timeIntervalSinceNow - 1))
+        }
+        return
+      }
       // If still saving playback history then continue waiting.
       guard HistoryController.shared.tasksOutstanding == 0 else { return }
       // All players have shutdown. No longer logged into an online subtitles provider and saving of
@@ -951,7 +964,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     guard !isTerminating else { return }
     openFileCalled = true
     guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
-    Logger.log("URL event: \(url)")
+    Logger.log("URL event")
     if isReady {
       parsePendingURL(url)
     } else {
@@ -976,11 +989,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
      Options starting with `no-` are not supported.
    */
   private func parsePendingURL(_ url: String) {
-    Logger.log("Parsing URL \(url)")
     guard let parsed = URLComponents(string: url) else {
       Logger.log("Cannot parse URL using URLComponents", level: .warning)
       return
     }
+    // Not the whole URL: it can hold a login.
+    Logger.log("Parsing URL, scheme \(parsed.scheme ?? "none"), host \(parsed.host ?? "none")")
     
     if parsed.scheme != "iina" {
       // try to open the URL directly
@@ -1433,7 +1447,7 @@ struct CommandLineStatus {
   }
 
   func applyMPVArguments(to playerCore: PlayerCore) {
-    Logger.log("Setting mpv properties from arguments: \(mpvArguments)")
+    Logger.log("Setting mpv properties from arguments: \(mpvArguments.map(\.0))")
     for argPair in mpvArguments {
       if argPair.0 == "shuffle" && argPair.1 == "yes" {
         // Special handling for this one

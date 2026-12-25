@@ -112,6 +112,8 @@ fileprivate class PluginInstallView: SettingsAccessory.Base {
     let panel = PluginStorePanel()
     panel.contentMaxSize = NSSize(width: 800, height: 600)
     view.window!.beginSheet(panel) { _ in
+      // The hosted SwiftUI view holds the panel.
+      panel.contentView = nil
       self.page.listView.reload()
     }
   }

@@ -154,6 +154,9 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
     if let content = pendingContent {
       _simpleModeSetContent(content)
     }
+    // The next simple mode page must not get them again.
+    pendingStyle = nil
+    pendingContent = nil
   }
 
   private func _simpleModeSetStyle(_ style: String) {

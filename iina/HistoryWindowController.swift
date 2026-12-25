@@ -290,8 +290,13 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   private func removeFileAfterConfirmation(_ entries: [PlaybackHistory]) {
     Utility.quickAskPanel("delete_file", sheetWindow: window) { respond in
       guard respond == .alertFirstButtonReturn else { return }
-      entries.forEach {
-        try? FileManager.default.trashItem(at: $0.url, resultingItemURL: nil)
+      // A stream has no file to move.
+      for entry in entries where entry.url.isFileURL {
+        do {
+          try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
+        } catch {
+          Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
+        }
       }
       self.reloadData()
     }

@@ -205,14 +205,14 @@ class JavascriptPlugin: NSObject {
   static func info(ofPackageAt url: URL) -> (identifier: String, version: String)? {
     let listing = Process.run(["/usr/bin/unzip", "-Z1", url.path])
     guard listing.process.terminationStatus == 0 else { return nil }
-    let entries = (String(data: listing.stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+    let entries = (String(data: listing.stdout, encoding: .utf8) ?? "")
       .split(separator: "\n")
     guard let infoEntry = entries.filter({ $0.hasSuffix("Info.json") }).min(by: { $0.count < $1.count }) else {
       return nil
     }
     let contents = Process.run(["/usr/bin/unzip", "-p", url.path, String(infoEntry)])
     guard contents.process.terminationStatus == 0 else { return nil }
-    let data = contents.stdout.fileHandleForReading.readDataToEndOfFile()
+    let data = contents.stdout
     guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
     guard let identifier = json["identifier"] as? String, let version = json["version"] as? String else { return nil }
     return (identifier, version)
@@ -251,8 +251,8 @@ class JavascriptPlugin: NSObject {
     let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd, "sh", url.path], at: pluginsRoot)
 
     guard process.terminationStatus == 0 else {
-      let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-      let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
+      let outText = String(data: stdout, encoding: .utf8) ?? "None"
+      let errText = String(data: stderr, encoding: .utf8) ?? "None"
       removeTempPluginFolder()
       throw PluginError.cannotUnpackage(outText, errText)
     }
@@ -341,8 +341,8 @@ class JavascriptPlugin: NSObject {
     let (process, stdout, stderr) = Process.run(["/bin/sh", "-c", cmd, "sh", githubMasterURL], at: pluginsRoot)
 
     guard process.terminationStatus == 0 else {
-      let outText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
-      let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "None"
+      let outText = String(data: stdout, encoding: .utf8) ?? "None"
+      let errText = String(data: stderr, encoding: .utf8) ?? "None"
       removeTempPluginFolder()
       throw PluginError.cannotDownload(outText, errText)
     }

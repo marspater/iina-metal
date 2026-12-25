@@ -44,7 +44,7 @@ class StreamReader  {
     while !atEof {
       if let range = buffer.range(of: delimData) {
         // Convert complete line (excluding the delimiter) to a string:
-        let line = String(data: buffer.subdata(in: 0..<range.lowerBound), encoding: encoding)
+        let line = decode(buffer.subdata(in: 0..<range.lowerBound))
         // Remove line (and the delimiter) from the buffer:
         buffer.removeSubrange(0..<range.upperBound)
         return line
@@ -57,13 +57,18 @@ class StreamReader  {
         atEof = true
         if buffer.count > 0 {
           // Buffer contains last line in file (not terminated by delimiter).
-          let line = String(data: buffer as Data, encoding: encoding)
+          let line = decode(buffer)
           buffer.count = 0
           return line
         }
       }
     }
     return nil
+  }
+
+  /// A line that cannot be decoded is returned with replacement characters: nil would read as the end of the file.
+  private func decode(_ data: Data) -> String {
+    return String(data: data, encoding: encoding) ?? String(decoding: data, as: UTF8.self)
   }
 
   /// Start reading from the beginning of file.

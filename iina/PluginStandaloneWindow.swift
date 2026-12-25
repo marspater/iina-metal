@@ -86,6 +86,9 @@ class PluginStandaloneWindow: NSWindow, WKNavigationDelegate, WKUIDelegate {
     if let content = pendingContent {
       _simpleModeSetContent(content)
     }
+    // The next simple mode page must not get them again.
+    pendingStyle = nil
+    pendingContent = nil
   }
 
   func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
