@@ -36,58 +36,38 @@ fileprivate let extraSetupScript = """
 iina.subtitle.CUSTOM_IMPLEMENTATION = "custom-implementation";
 
 iina.subtitle.__invokeSearch = (id, complete, fail) => {
-  const provider = iina.subtitle.__providers[id];
-  if (typeof provider !== "object") {
-    fail(`The provider with id "${id}" is not registered.`);
-    return;
-  }
-  function checkAsync(name) {
-    const func = provider[name];
-    if (func) return true;
-    fail(`provider.${name} doesn't exist or is not an async function.`);
-    return false;
-  }
-  for (name of ["search", "download"]) {
-    if (!checkAsync(name)) return;
-  }
-  function createDownloadCallback(sub) {
-    return (complete, fail) => {
-      provider.download(sub).then(
-        (urls) => {
-          if (!Array.isArray(urls)) {
-            fail(`provider.download should return an array of strings.`);
-            return;
-          }
-          complete(urls);
-        },
-        (err) => {
-          fail(err.toString());
-        }
-      );
-    };
-  }
-  provider.search().then(
-    (subs) => {
-      iina.console.log(subs);
-      if (subs === iina.subtitle.CUSTOM_IMPLEMENTATION) {
-        complete(null);
-        return;
-      }
-      if (!Array.isArray(subs)) {
-        fail(`provider.search should return an array of subtitle items.`);
-        return;
-      }
-      const hasDescFunction = typeof provider.description === "function";
-      for (const sub of subs) {
-        if (hasDescFunction && !sub.desc) sub.desc = provider.description(sub);
-        sub.__setDownloadCallback(createDownloadCallback(sub));
-      }
-      complete(subs);
-    },
-    (err) => {
-      fail(err.toString());
+  // A provider may throw, return no promise or return malformed items. All of it must reach `fail`,
+  // otherwise the search never ends.
+  const search = async () => {
+    const provider = iina.subtitle.__providers[id];
+    if (typeof provider !== "object") {
+      throw `The provider with id "${id}" is not registered.`;
     }
-  );
+    for (const name of ["search", "download"]) {
+      if (!provider[name]) throw `provider.${name} doesn't exist or is not an async function.`;
+    }
+    function createDownloadCallback(sub) {
+      return (complete, fail) => {
+        const download = async () => {
+          const urls = await provider.download(sub);
+          if (!Array.isArray(urls)) throw `provider.download should return an array of strings.`;
+          return urls;
+        };
+        download().then(complete, (err) => fail(String(err)));
+      };
+    }
+    const subs = await provider.search();
+    iina.console.log(subs);
+    if (subs === iina.subtitle.CUSTOM_IMPLEMENTATION) return null;
+    if (!Array.isArray(subs)) throw `provider.search should return an array of subtitle items.`;
+    const hasDescFunction = typeof provider.description === "function";
+    for (const sub of subs) {
+      if (hasDescFunction && !sub.desc) sub.desc = provider.description(sub);
+      sub.__setDownloadCallback(createDownloadCallback(sub));
+    }
+    return subs;
+  };
+  search().then(complete, (err) => fail(String(err)));
 };
 
 iina.subtitle.__providers = {};

@@ -72,6 +72,9 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
 
   private var historyData: [String: [PlaybackHistory]] = [:]
   private var historyDataKeys: [String] = []
+  /// Groups the user collapsed, remembered across updates and searches.
+  private var collapsedGroups: Set<String> = []
+  private var isShowingSearch = false
 
   private var emptyHistoryLabel: NSTextField!
 
@@ -158,6 +161,18 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   /// Shows the history that matches the search field, or all of it when the field is empty.
   func reloadData() {
     let searchString = searchToolbarItem?.searchField.stringValue ?? ""
+    // Search results are shown expanded, so they say nothing about what the user collapsed.
+    if !isShowingSearch {
+      // Only items handed out by the outline view are asked about, as it may not know an equal string.
+      collapsedGroups = []
+      for index in 0..<outlineView.numberOfChildren(ofItem: nil) {
+        let item = outlineView.child(index, ofItem: nil)
+        if let key = item as? String, !outlineView.isItemExpanded(item) {
+          collapsedGroups.insert(key)
+        }
+      }
+    }
+    isShowingSearch = !searchString.isEmpty
     if searchString.isEmpty {
       prepareData()
     } else {
@@ -174,6 +189,14 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     adjustTimeColumnMinWidth()
     outlineView.reloadData()
     outlineView.expandItem(nil, expandChildren: true)
+    if !isShowingSearch {
+      for index in 0..<outlineView.numberOfChildren(ofItem: nil) {
+        let item = outlineView.child(index, ofItem: nil)
+        if let key = item as? String, collapsedGroups.contains(key) {
+          outlineView.collapseItem(item)
+        }
+      }
+    }
     updateExpandCollapseSegmentState()
     emptyHistoryLabel.isHidden = outlineView.numberOfRows > 0
   }
@@ -485,7 +508,11 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
 
   private var selectedEntries: [PlaybackHistory] {
     var indexSet = outlineView.selectedRowIndexes
-    indexSet.insert(outlineView.clickedRow)
+    // A right click outside the selection acts on that row alone. Without a click the row is -1.
+    let clickedRow = outlineView.clickedRow
+    if clickedRow >= 0, !indexSet.contains(clickedRow) {
+      indexSet = IndexSet(integer: clickedRow)
+    }
     return indexSet.compactMap { outlineView.item(atRow: $0) as? PlaybackHistory }
   }
 

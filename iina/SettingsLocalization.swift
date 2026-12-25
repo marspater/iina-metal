@@ -186,7 +186,6 @@ extension SettingsLocalization.Key {
   static let text_DefaultApplication = SettingsLocalization.Key("$DefaultApplication")
   static let text_ClearCache = SettingsLocalization.Key("$ClearCache")
   static let text_SetIINAAsTheDefault = SettingsLocalization.Key("$SetIINAAsTheDefault")
-  static let text_Firefox = SettingsLocalization.Key("$Firefox")
   static let text_ClearThumbnailCache = SettingsLocalization.Key("$ClearThumbnailCache")
   static let text_Cancel = SettingsLocalization.Key("$Cancel")
   static let text_RestoreAlerts = SettingsLocalization.Key("$RestoreAlerts")

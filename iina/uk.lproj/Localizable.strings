@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Не вдалося завантажити сторінку.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Шрифт";
 "settings.$GetBrowserExtensionsForIINA" = "Отримати розширення браузерів для IINA";
 "settings.$GetPlugins" = "Get Plugins…";

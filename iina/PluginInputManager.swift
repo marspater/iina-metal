@@ -57,16 +57,14 @@ class PluginInputManager: NSObject {
   }
   
   func addListener(forInput input: String, event: Event, callback: JSValue?, priority: Int, owner: Any) {
-    if listeners[input] == nil {
-      listeners[input] = [:]
-    }
-    if let previousCallback = listeners[input]![event] {
-      JSContext.current()!.virtualMachine.removeManagedReference(previousCallback, withOwner: owner)
+    // The new callback replaces the previous one; null or undefined only removes it.
+    if let previous = listeners[input]?.removeValue(forKey: event)?.callback {
+      JSContext.current()!.virtualMachine.removeManagedReference(previous, withOwner: owner)
     }
     if let callback, callback.isObject {
       let managed = JSManagedValue(value: callback)!
-      listeners[input]![event] = Listener(callback: managed,
-                                          priority: Priority(rawValue: priority))
+      listeners[input, default: [:]][event] = Listener(callback: managed,
+                                                       priority: Priority(rawValue: priority))
       JSContext.current()!.virtualMachine.addManagedReference(managed, withOwner: owner)
     }
   }

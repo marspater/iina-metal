@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Ändra inte storlek";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "Det gick inte att läsa in sidan.";
-"settings.$Firefox" = "Firefox";
 "settings.$Font" = "Typsnitt";
 "settings.$GetBrowserExtensionsForIINA" = "Skaffa webbläsartillägg till IINA";
 "settings.$GetPlugins" = "Hämta plugins…";

@@ -34,6 +34,14 @@ const suites = [
   "plugin-net.test.js",
   "l10n-parity.test.js",
   "i18n-fallback.test.js",
+  "history-fixes.test.js",
+  "plugin-host-fixes.test.js",
+  "plugin-api-fixes.test.js",
+  "keybinding-fixes.test.js",
+  "player-fixes.test.js",
+  "media-fixes.test.js",
+  "diag-fixes.test.js",
+  "tooling-fixes.test.js",
 ];
 
 const json = process.argv.includes("--json");
@@ -49,6 +57,7 @@ if (process.env.IINA_SOURCE_REF) {
   env.IINA_SOURCE_ROOT = root;
 }
 const totals = { suites: 0, passed: 0, failed: 0, skipped: 0, ran: 0, names: [] };
+const skips = [];
 
 for (const suite of suites) {
   const result = spawnSync(process.execPath, [path.join(__dirname, suite)], { encoding: "utf8", env: env });
@@ -64,6 +73,7 @@ for (const suite of suites) {
     continue;
   }
   totals.ran += 1;
+  for (const line of output.match(/^SKIP: .*$/gm) || []) skips.push(`${suite}: ${line.slice(6)}`);
   totals.passed += Number(summary[1]);
   totals.failed += Number(summary[2]);
   totals.skipped += Number(summary[3]);
@@ -72,6 +82,14 @@ for (const suite of suites) {
 
 const unfinished = totals.suites - totals.ran;
 const exit = unfinished > 0 ? 2 : totals.failed > 0 ? 1 : 0;
+
+// On a CI runner a skipped check is otherwise a line deep in a green job's log.
+if (process.env.GITHUB_STEP_SUMMARY && skips.length) {
+  require("node:fs").appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `### Skipped suite checks (${skips.length})\n\n${skips.map((skip) => "- " + skip).join("\n")}\n\n`
+  );
+}
 
 if (json) {
   console.log(

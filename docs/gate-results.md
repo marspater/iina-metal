@@ -38,7 +38,7 @@ Each needs a window and a person. Time measurements under `scripts/lock.sh`.
 | Decode | `hwdec-current` on 8-bit H.264 and 10-bit HEVC clips |
 | HDR | per-scene peak detection in `vo-passes`; a screenshot against standalone mpv on the same frame (PSNR at least 40 dB); mean luminance with the upscaler on and off (within 2%) |
 | HDR | full screen, Picture in Picture and mini player readings (`scripts/hdr-check.sh --ui`); 100% and then 50% display brightness during playback |
-| Endurance | 20 minutes of 4K HDR on battery with no dropped or delayed frames (`scripts/hdr-check.sh --endurance`) |
+| Endurance | 20 minutes of 4K HDR on battery with no dropped or delayed frames (`HDR_CHECK_LAUNCH_ROOT="$PWD/.build" scripts/lock.sh bench scripts/hdr-check.sh --only endurance --endurance`) |
 | Plugins | enable the upscaler and VR360, disable VR360, read `glsl-shaders` back |
 | Lifecycle | a playlist of video, audio-only, video: no crash and no stale frame |
 | Threads | 60 s of playback with continuous resizing under the Main Thread Checker |

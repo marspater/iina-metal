@@ -5,10 +5,11 @@ name: CI
 # The app draws through mpv's Vulkan renderer on KosmicKrisp, and links the libmpv and FFmpeg that
 # the dependency repo builds: three build phases stop the build when that drop is missing rather
 # than produce a bundle without a driver (docs/BUILD.md §2-4). No stock runner can build it or
-# download it, so the two jobs here are split by that fact and each one says which state it is in.
+# download it, so the jobs here are split by that fact and each one says which state it is in.
 #
 #   static  scripts/verify.sh --source-only: the source, suite and script rows of the fork's
 #           acceptance gate. Needs no drop, no bundle and no window, so it runs on every push.
+#   suites  the same node suites on a Mac, where the ones that compile Swift can run.
 #   build   the Xcode build and the gate's bundle rows. Skipped, by name and by condition, unless
 #           a drop is published in the IINA_METAL_DEPS_URL repository variable (docs/CI.md).
 #
@@ -32,7 +33,7 @@ concurrency:
 
 jobs:
   static:
-    name: static gate
+    name: source gate
     # Nothing here needs a Mac, and GitHub often has none free: the job was cancelled after 15 minutes
     # in the queue, before its first step.
     runs-on: ubuntu-latest
@@ -46,14 +47,14 @@ jobs:
           printf '%s\n' '#!/bin/sh' 'exec jq -er --arg key "$2" ".[\$key]" "$6"' | sudo tee /usr/local/bin/plutil > /dev/null
           sudo chmod +x /usr/local/bin/plutil
 
-      - name: Fork static gate
+      - name: Fork source gate
         run: scripts/verify.sh --source-only
 
       - name: What this job did not cover
         if: always()
         run: |
           {
-            echo "### Static gate"
+            echo "### Source gate"
             echo
             echo "Ran \`scripts/verify.sh --source-only\`: the OpenGL, CGL, CVDisplayLink and"
             echo "CoreDisplay bans, the bundled plugin directories, the repo's node suites, and the"
@@ -68,6 +69,19 @@ jobs:
             echo
             echo "All of it needs the dependency drop. See the \`build\` job and docs/CI.md."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  suites:
+    name: Swift-backed suites (macOS)
+    # The source gate runs on Ubuntu, where the suites that compile Swift skip for lack of swiftc. Its
+    # own job, so that a queue for a Mac runner does not hold that gate up. run.js lists what skipped
+    # in the job summary.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Repo suites
+        run: node test/run.js
 
   build:
     name: build and bundle gate (needs the dependency drop)

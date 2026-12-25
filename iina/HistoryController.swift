@@ -35,17 +35,28 @@ class HistoryController: NSObject {
     read()
   }
 
+  private var isFileUnread = false
+
   private func read() {
     // Avoid logging a scary error if the file does not exist.
     guard FileManager.default.fileExists(atPath: plistURL.path) else { return }
+    let data: Data
     do {
       MemoryUsage.shared.logUsage("before reading history")
-      let data = try Data(contentsOf: plistURL)
+      data = try Data(contentsOf: plistURL)
+    } catch {
+      // The file may be fine, so it stays where the next launch looks for it.
+      log("Failed to read playback history file \(plistURL.path): \(error)", level: .error)
+      isFileUnread = true
+      return
+    }
+    do {
       let object = try NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSArray.self, PlaybackHistory.self],
                                                           from: data)
       guard let history = object as? [PlaybackHistory] else {
         // Secure coding should ensure that this never occurs.
         log("Unable to convert object read from playback history file to [PlaybackHistory]", level: .error)
+        moveUnreadableFileAside()
         return
       }
       self.history = history
@@ -67,7 +78,19 @@ class HistoryController: NSObject {
       }
 #endif
     } catch {
-      log("Failed to read playback history file \(plistURL.path): \(error)", level: .error)
+      log("Failed to decode playback history file \(plistURL.path): \(error)", level: .error)
+      moveUnreadableFileAside()
+    }
+  }
+
+  /// The next save would replace a file that could not be read, so keep it under another name.
+  private func moveUnreadableFileAside() {
+    let backup = plistURL.appendingPathExtension("unreadable-\(UUID().uuidString)")
+    do {
+      try FileManager.default.moveItem(at: plistURL, to: backup)
+      log("Moved unreadable playback history file to \(backup.path)", level: .error)
+    } catch {
+      log("Failed to move unreadable playback history file to \(backup.path): \(error)", level: .error)
     }
   }
 
@@ -93,8 +116,10 @@ class HistoryController: NSObject {
   }
 
   private func save() {
+    // It would replace the history that could not be read.
+    guard !isFileUnread else { return }
     do {
-      // A copy, so nobody waits for the disk to read the history. The entries do not change once created.
+      // A copy, so nobody waits for the disk to read the history. Only the progress of an entry changes, and it is not saved.
       let snapshot = history
       log("Saving \(snapshot.count) playback history entries")
       let data = try NSKeyedArchiver.archivedData(withRootObject: snapshot, requiringSecureCoding: true)
@@ -117,15 +142,36 @@ class HistoryController: NSObject {
     saveInBackground { [self] in
       let mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePath)
       $history.withLock { history in
-        if let existingItem = history.first(where: { $0.mpvMd5 == mpvMd5 }),
-           let index = history.firstIndex(of: existingItem) {
+        let entry = PlaybackHistory(url: url, duration: duration, title: title, mpvMd5: mpvMd5)
+        // mpv deletes the watch later file when it resumes, so fall back to what was known before.
+        entry.mpvProgress = Utility.playbackProgressFromWatchLater(mpvMd5)
+        if let index = history.firstIndex(where: { $0.mpvMd5 == mpvMd5 }) {
+          entry.mpvProgress = entry.mpvProgress ?? history[index].mpvProgress
           history.remove(at: index)
         }
-        let entry = PlaybackHistory(url: url, duration: duration, title: title, mpvMd5: mpvMd5)
         history.insert(entry, at: 0)
         log("Adding to history: \(String(describing: entry))", level: .verbose)
       }
       NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
+    }
+  }
+
+  /// Reads the progress again after mpv has written the watch later file.
+  func refreshProgress(_ url: URL, _ ignorePath: Bool) {
+    queue.async { [self] in
+      let mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePath)
+      let progress = Utility.playbackProgressFromWatchLater(mpvMd5)
+      // The entry is changed on the main thread, where the history window reads it.
+      DispatchQueue.main.async { [self] in
+        let found = $history.withLock { history in
+          guard let entry = history.first(where: { $0.mpvMd5 == mpvMd5 }) else { return false }
+          entry.mpvProgress = progress
+          return true
+        }
+        if found {
+          NotificationCenter.default.post(Notification(name: .iinaHistoryUpdated))
+        }
+      }
     }
   }
 

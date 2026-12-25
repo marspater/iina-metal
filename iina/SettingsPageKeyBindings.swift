@@ -112,33 +112,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
 
   var mappingController: NSArrayController
 
-  static let defaultConfigMap: KeyValuePairs<String, String> = [
-    "IINA Default": "iina-default-input",
-    "mpv Default": "input",
-    "VLC Default": "vlc-default-input",
-    "Movist Default": "movist-default-input",
-    "Movist v2 Default": "movist-v2-default-input",
-  ]
-
   let fallbackDefault = "IINA Default"
-
-  static var defaultConfigs: [String: String] = {
-    var configs: [String: String] = [:]
-    for (key, value) in defaultConfigMap {
-      configs[key] = Bundle.main.path(forResource: value, ofType: "conf", inDirectory: "config")!
-    }
-    return configs
-  }()
-
-  static var userConfigs: [String: String] {
-    do {
-      let files = try FileManager.default.contentsOfDirectory(at: Utility.userInputConfDirURL, includingPropertiesForKeys: nil)
-      let configFiles = files.filter { $0.pathExtension == "conf" }
-      return Dictionary(uniqueKeysWithValues: configFiles.map { ($0.deletingPathExtension().lastPathComponent, $0.path) })
-    } catch {
-      Logger.fatal("Cannot get user config file!")
-    }
-  }
 
   var configNames: [String] {
     return KC.defaultConfigMap.map { $0.key } + Array(KC.userConfigs.keys).sorted()
@@ -302,6 +276,8 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   func saveToConfFile(_ sender: Notification) {
+    // A built-in set lives in the app bundle; writing it would break the signature
+    guard isCurrentConfigEditable() else { return }
     let predicate = mappingController.filterPredicate
     mappingController.filterPredicate = nil
     let keyMappings = mappingController.arrangedObjects as! [KeyMapping]
@@ -336,7 +312,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     menu.addItem(.separator())
     menu.addItem(withTitle: ui.localized(.text_ShowTheConfigFileIn),
                  action: #selector(showConfFileAction), target: self)
-    NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: addConfBtn)
+    menu.popUp(at: addConfBtn)
   }
 
   @objc func newConfFileAction(_ sender: AnyObject) {
@@ -368,16 +344,24 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   @objc func importConfigAction(_ sender: Any) {
     Utility.quickOpenPanel(title: ui.localized("$ImportAnExistingConfigFile"), chooseDir: false, sheetWindow: view.window, allowedFileTypes: ["conf"]) { url in
       guard url.isFileURL, url.lastPathComponent.hasSuffix(".conf") else { return }
-      let newFilePath = Utility.userInputConfDirURL.appendingPathComponent(url.lastPathComponent).path
-      let newName = url.deletingPathExtension().lastPathComponent
-      // copy file
-      do {
-        try FileManager.default.copyItem(atPath: url.path, toPath: newFilePath)
-      } catch let error {
-        Utility.showAlert("config.cannot_create", arguments: [error.localizedDescription], sheetWindow: self.view.window)
-        return
+      let importAs = { (newName: String) in
+        let newFilePath = Utility.userInputConfDirURL.appendingPathComponent(newName + ".conf").path
+        // copy file
+        do {
+          try FileManager.default.copyItem(atPath: url.path, toPath: newFilePath)
+        } catch let error {
+          Utility.showAlert("config.cannot_create", arguments: [error.localizedDescription], sheetWindow: self.view.window)
+          return
+        }
+        self.loadConfigFile(newName)
       }
-      self.loadConfigFile(newName)
+      let name = url.deletingPathExtension().lastPathComponent
+      // A built-in name would hide the imported set behind the built-in one, so ask for another
+      if KC.defaultConfigs[name] != nil {
+        Utility.quickPromptPanel("config.import_builtin", validator: self.configNameValidator, sheetWindow: self.view.window, callback: importAs)
+      } else {
+        importAs(name)
+      }
     }
   }
 
@@ -424,7 +408,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func removeKeyMappingAction(_ sender: ButtonWithObject) {
-    guard let km = sender.object else { return }
+    guard isCurrentConfigEditable(), let km = sender.object else { return }
     mappingController.remove(km)
     NotificationCenter.default.post(Notification(name: .iinaKeyBindingChanged))
   }
@@ -621,6 +605,9 @@ fileprivate class KeyMappingCell: NSTableCellView {
       removeButton.isHidden = !selected
       lockHelpButton.isHidden = true
     } else {
+      // Cells are reused, so a button shown for an editable set must be hidden again
+      editButton.isHidden = true
+      removeButton.isHidden = true
       lockHelpButton.isHidden = !selected
     }
   }

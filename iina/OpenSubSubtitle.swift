@@ -194,7 +194,7 @@ class OpenSub {
           return file.readData(ofLength: chunkSize).chksum64
           }.reduce(0, &+)
 
-        hash += fileSize
+        hash &+= fileSize
 
         resolver.fulfill(String(format: "%016qx", hash))
       }

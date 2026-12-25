@@ -176,7 +176,8 @@ final class Delegate: WebSocketServerDelegate {
       for host in CommandLine.arguments.dropFirst() {
         let probe = Process()
         probe.launchPath = "/usr/bin/nc"
-        probe.arguments = ["-z", "-w", "2", host, port]
+        // -G bounds the connect itself: to a VPN address -w alone leaves it waiting far longer.
+        probe.arguments = ["-z", "-G", "2", "-w", "2", host, port]
         probe.standardError = FileHandle.nullDevice
         try! probe.run()
         probe.waitUntilExit()

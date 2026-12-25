@@ -11,7 +11,7 @@ import JavaScriptCore
 
 @objc protocol JavascriptAPIPreferencesExportable: JSExport {
   func get(_ key: String) -> Any?
-  func set(_ key: String, _ value: Any)
+  func set(_ key: String, _ value: Any?)
   func sync()
 }
 
@@ -28,7 +28,16 @@ class JavascriptAPIPreferences: JavascriptAPI, JavascriptAPIPreferencesExportabl
     return nil
   }
 
-  @objc func set(_ key: String, _ value: Any) {
+  @objc func set(_ key: String, _ value: Any?) {
+    // null or undefined removes the key; a value a plist cannot hold would stop every later save
+    guard let value, !(value is NSNull) else {
+      pluginInstance?.plugin?.preferences[key] = nil
+      return
+    }
+    guard PropertyListSerialization.propertyList(value, isValidFor: .xml) else {
+      log("preferences.set: the value of \(key) cannot be saved.", level: .error)
+      return
+    }
     pluginInstance?.plugin?.preferences[key] = value
   }
 

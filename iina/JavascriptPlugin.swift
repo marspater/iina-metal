@@ -10,7 +10,9 @@ import Foundation
 import JavaScriptCore
 import Just
 
-fileprivate let githubRepoRegex = Regex("^[\\w-]+/[\\w-]+$")
+// The repository name may hold dots, but "." and ".." would turn the URL into another one, and a clone
+// URL's ".git" is not part of the name.
+fileprivate let githubRepoRegex = Regex("^[\\w-]+/(?!\\.{1,2}$|[\\w.-]*\\.git$)[\\w.-]+$")
 fileprivate let idRegex = Regex("^([\\w-_]+\\.)+[\\w-_]+$")
 
 class JavascriptPlugin: NSObject {
@@ -37,6 +39,7 @@ class JavascriptPlugin: NSObject {
     case invalidURL(String)
     case cannotDownload(String, String)
     case cannotLoadPlugin
+    case linkedPlugin
   }
 
   static var hasYTDL: Bool {
@@ -267,7 +270,7 @@ class JavascriptPlugin: NSObject {
     if githubRepoRegex.matches(urlString) {
       formatted = "https://github.com/\(urlString)"
     } else {
-      guard Regex("^https://github.com/[\\w-]+/[\\w-]+/?$").matches(urlString) else {
+      guard Regex.githubURL.matches(urlString) else {
         throw PluginError.invalidURL(urlString)
       }
       formatted = urlString
@@ -548,6 +551,38 @@ class JavascriptPlugin: NSObject {
     }
   }
 
+  /// The links in the plugins folder that load a development plugin.
+  var developmentLinks: [URL] {
+    get throws {
+      guard isExternal else { return [] }
+      let fileManager = FileManager.default
+      return try fileManager.contentsOfDirectory(at: Utility.pluginsURL, includingPropertiesForKeys: nil).filter {
+        $0.pathExtension == "iinaplugin-dev" &&
+          (try? fileManager.destinationOfSymbolicLink(atPath: $0.path)) != nil &&
+          $0.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
+      }
+    }
+  }
+
+  /// Deletes what loads the plugin at launch. False, after saying so, when some of it stays on disk.
+  func deleteFiles() -> Bool {
+    // A linked development plugin's root is the user's own source folder: only the link to it goes.
+    do {
+      for url in isExternal ? try developmentLinks : [root] {
+        do {
+          try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {}
+      }
+    } catch CocoaError.fileReadNoSuchFile {
+      // No plugins folder, so no link in it.
+    } catch {
+      Logger.log("Cannot delete the plugin at \(root.path): \(error)", level: .error)
+      Utility.showAlert("error_deleting_file")
+      return false
+    }
+    return true
+  }
+
   @discardableResult
   func remove() -> Int? {
     unloadGlobalInstance()
@@ -555,13 +590,14 @@ class JavascriptPlugin: NSObject {
     if let pos {
       JavascriptPlugin.plugins.remove(at: pos)
     }
-    try? FileManager.default.removeItem(at: root)
+    _ = deleteFiles()
     return pos
   }
 
   func checkNewVersion() async throws -> String? {
     try await withCheckedThrowingContinuation { continuation in
-      guard let ghVersion = githubVersion, let ghRepo = githubRepo else {
+      // A linked development plugin is never updated.
+      guard !isExternal, let ghVersion = githubVersion, let ghRepo = githubRepo else {
         continuation.resume(returning: nil)
         return
       }
@@ -649,6 +685,21 @@ class JavascriptPlugin: NSObject {
 
       return (name: localize("name"), desc: desc, isDangerous: permission.isDangerous)
     }
+  }
+
+  /// Web views load the listed sites without the network permission, which is where the list is shown otherwise.
+  func localizedWebPagesDisclosure() -> (name: String, desc: String, isDangerous: Bool)? {
+    guard !domainList.isEmpty, !permissions.contains(.networkRequest) else { return nil }
+    let sites = domainList.contains("*") ? [UIHelper.string("permissions.network-request.any_site")] : domainList
+    let desc = UIHelper.string("permissions.web-pages.desc") + "\n- " + sites.joined(separator: "\n- ")
+    return (name: UIHelper.string("permissions.web-pages.name"), desc: desc, isDangerous: false)
+  }
+
+  /// Every plugin can read the playback history and the recent files.
+  static func localizedHistoryDisclosure() -> (name: String, desc: String, isDangerous: Bool) {
+    return (name: UIHelper.string("permissions.viewing-history.name"),
+            desc: UIHelper.string("permissions.viewing-history.desc"),
+            isDangerous: false)
   }
 }
 

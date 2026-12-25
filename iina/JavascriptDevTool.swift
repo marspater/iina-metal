@@ -411,14 +411,16 @@ fileprivate struct ConsoleView: View {
         let array = result.toArray()!
         jsResult = .array(
           "Array (\(array.count))", array.enumerated().map { ("\($0.offset)", "\($0.element)") } )
-      } else {
-        let object = result.toObject()!
+      } else if let object = result.toObject() {
         if let dict = object as? [String: Any] {
           jsResult = .object(
             result.toString() ?? "", dict.keys.map { ($0, "\(dict[$0] ?? "nil")") })
         } else {
-          jsResult = .opaqueObject(result.toString())
+          jsResult = .opaqueObject(result.toString() ?? "")
         }
+      } else {
+        // a symbol has no object and no string form
+        jsResult = .opaqueObject("Symbol")
       }
       events.addResult(jsResult)
       events.postChange()

@@ -12,7 +12,7 @@ import JavaScriptCore
 @objc protocol JavascriptAPIPlaylistExportable: JSExport {
   func list() -> [[String: Any]]
   func count() -> Int
-  func add(_ url: JSValue, _ at: Int) -> Any
+  func add(_ url: JSValue, _ at: JSValue) -> Any
   func remove(_ index: JSValue) -> Any
   func move(_ index: Int, _ to: Int) -> Any
   func play(_ index: Int)
@@ -51,11 +51,14 @@ class JavascriptAPIPlaylist: JavascriptAPI, JavascriptAPIPlaylistExportable {
     return player!.info.$playlist.withLock { $0.count }
   }
 
-  func add(_ url: JSValue, _ at: Int = -1) -> Any {
-    guard isPlaying() else { return false }
+  func add(_ url: JSValue, _ at: JSValue) -> Any {
+    // A file on its way counts as playing: what is added now follows it.
+    guard player!.isOpening || isPlaying() else { return false }
+    // an `Int` parameter would turn an omitted index into 0 instead of "append"
+    let at = at.isUndefined || at.isNull ? -1 : Int(at.toInt32())
 
     let count = player!.info.$playlist.withLock { $0.count }
-    guard at < count else {
+    guard at < count || player!.isOpening else {
       log("playlist.add: Invalid index.", level: .error)
       return false
     }

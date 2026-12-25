@@ -24,10 +24,31 @@ paths and the `@` prefixes are accepted. Upscaler and VR360 do not call it on a 
 
 `utils.ask` and `utils.prompt` need `show-alert`. Without it they throw, and no alert is shown.
 
-`ws.createServer` needs `network-request`, and the server listens on 127.0.0.1 only: a page or program on this Mac can
-connect, another device cannot. Upstream asks for no permission and listens on every interface.
+`ws.createServer` needs `network-request`, and the server listens on 127.0.0.1 only: a program on this Mac can
+connect, another device cannot. Web pages are refused by their `Origin` header (`http:`, `https:` and `null`, which
+`file:` pages and sandboxed frames send); programs, which send none, and browser extensions can connect. This includes
+the plugin's own overlay, sidebar and window pages, which use `postMessage` instead. Upstream asks for no permission,
+listens on every interface and checks no origin.
 
 OSD text a plugin shows (`core.osd`) is literal: `{{` is never a template, so `{{position}}` shows as typed.
+
+## Viewing history and web pages
+
+Two things need no permission, so the app discloses them on the install sheet and the plugin's About page. Every plugin
+can read the playback history and the recent files. A plugin's web views can load the sites in its `allowedDomains`
+without `network-request`. The sheet is shown for every plugin installed by hand, with or without permissions. This is
+disclosure only: nothing is newly refused.
+
+## Plugin behaviour
+
+- `preferences.set(key, null)` or `undefined` removes the key, so the default applies again. A value a property list
+  cannot hold is refused with a log message.
+- `input.onKeyDown`, `onKeyUp` and the mouse listeners replace the previous listener for the same key and event.
+  Passing `null` instead of a function removes it.
+- A linked development plugin (`.iinaplugin-dev`) is never updated or reinstalled over, and the app never deletes its
+  source folder. Uninstall removes only the link in the plugins folder, and is unavailable for a development folder placed
+  there itself.
+- A sidebar page that finishes loading does not send `iina.plugin-overlay-loaded`.
 
 ## How they get into the app
 

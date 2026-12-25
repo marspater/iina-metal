@@ -15,7 +15,7 @@ final class Regex: Sendable {
   static let url = Regex("^(([^:\\/?#]+):)(\\/\\/([^/?#]*))?([^?#]*)(\\?([^#]*))?(#(.*))?")
   static let filePath = Regex("^(/[^/]+)+$")
   static let geometry = Regex("^((\\d+%?)?(x(\\d+%?))?)?((\\+|\\-)(\\d+%?)(\\+|\\-)(\\d+%?))?$")
-  static let githubURL = Regex("^https://github.com/[\\w-]+/[\\w-]+/?$")
+  static let githubURL = Regex("^https://github.com/[\\w-]+/(?!(\\.{1,2}|[\\w.-]*\\.git)/?$)[\\w.-]+/?$")
   static let githubRepo = Regex("^([^/]+)/([^/]+)/?$")
 
   let regex: NSRegularExpression?

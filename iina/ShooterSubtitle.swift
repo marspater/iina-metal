@@ -112,7 +112,7 @@ class Shooter {
           return file.readData(ofLength: chunkSize).md5
           }.joined(separator: ";")
 
-        resolver.fulfill(FileInfo(hashValue: hash, path: url.path))
+        resolver.fulfill(FileInfo(hashValue: hash, path: url.lastPathComponent))
       }
     }
 

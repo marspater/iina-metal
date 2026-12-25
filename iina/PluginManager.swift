@@ -64,9 +64,9 @@ class PluginManager {
         return (.cancelled, nil)
       }
 
-      // Alert the user if the update adds permissions or changes the allowed domains.
+      // Alert the user if the update adds permissions or changes the allowed domains. Dropping them all adds nothing.
       var permissionCleared = newPlugin.permissions.subtracting(plugin.permissions).isEmpty &&
-        newPlugin.domainList == plugin.domainList
+        (newPlugin.domainList == plugin.domainList || newPlugin.domainList.isEmpty)
       if (!permissionCleared) {
         permissionCleared = await showPermissionsSheet(forPlugin: newPlugin, previousPlugin: plugin)
       }
@@ -117,6 +117,8 @@ class PluginManager {
         message = String(format: str, err)
       case .cannotLoadPlugin:
         message = NSLocalizedString("plugin.install_error.cannot_load", comment: "")
+      case .linkedPlugin:
+        message = UIHelper.string("plugin.install_error.linked")
       }
     } else {
       message = error.localizedDescription
@@ -132,11 +134,17 @@ class PluginManager {
 
   @MainActor
   private func install(_ plugin: JavascriptPlugin) async -> Result {
-    if !plugin.permissions.isEmpty {
-      guard await showPermissionsSheet(forPlugin: plugin) else {
-        plugin.remove()
-        return .cancelled
-      }
+    // A linked development plugin is the user's own checkout: it is not replaced, and a copy beside it
+    // would share its identifier.
+    guard !JavascriptPlugin.plugins.contains(where: { $0.isExternal && $0.identifier == plugin.identifier }) else {
+      plugin.remove()
+      handleInstallationError(JavascriptPlugin.PluginError.linkedPlugin)
+      return .cancelled
+    }
+    // Shown for every plugin: each can read the viewing history, permissions or not.
+    guard await showPermissionsSheet(forPlugin: plugin) else {
+      plugin.remove()
+      return .cancelled
     }
     // check whether a duplicate plugin exists, if yes, replace
     if let pos = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == plugin.identifier }) {
@@ -152,11 +160,14 @@ class PluginManager {
       plugin.normalizePath()
       JavascriptPlugin.plugins.insert(plugin, at: pos)
       plugin.enabled = true
+      UserDefaults.standard.removeObject(forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
       return .reinstalled
     } else {
       plugin.normalizePath()
       JavascriptPlugin.plugins.append(plugin)
       plugin.enabled = true
+      // Installed again by hand: a bundled plugin receives its upgrades again.
+      UserDefaults.standard.removeObject(forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
       return .installed
     }
   }
@@ -191,13 +202,29 @@ class PluginManager {
 
   @MainActor
   func uninstall(_ plugin: JavascriptPlugin) async -> Bool {
-    guard await Dialogs.ask("plugin_uninstall", titleArgs: [plugin.name]).show(in: window) else {
+    // Uninstalling a linked plugin only removes its link, so the question says so.
+    let question = plugin.isExternal ? "plugin_uninstall_linked" : "plugin_uninstall"
+    guard await Dialogs.ask(question, titleArgs: [plugin.name]).show(in: window) else {
       return false
     }
-    plugin.enabled = false
-    plugin.remove()
-    // Remember the choice, so the install step does not bring a bundled default plugin back.
-    UserDefaults.standard.set(true, forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
+    // Every copy that a link to the same folder loaded goes with the links.
+    let folder = plugin.root.resolvingSymlinksInPath().path
+    let copies = plugin.isExternal ? JavascriptPlugin.plugins.filter {
+      $0.isExternal && $0.root.resolvingSymlinksInPath().path == folder
+    } : [plugin]
+    let enabled = copies.map(\.enabled)
+    copies.forEach { $0.enabled = false }
+    // Still on disk, so it stays in the list and can be tried again.
+    guard copies.allSatisfy({ $0.deleteFiles() }) else {
+      zip(copies, enabled).forEach { $0.enabled = $1 }
+      return false
+    }
+    copies.forEach { $0.remove() }
+    // Remember the choice, so the install step does not bring a bundled default plugin back. Unlinking a development
+    // copy is not that choice.
+    if !plugin.isExternal {
+      UserDefaults.standard.set(true, forKey: JavascriptPlugin.removedDefaultPluginKey + plugin.identifier)
+    }
     return true
   }
 }

@@ -118,7 +118,7 @@ const volumes = sources.functionBody(read("iina/Utility.swift"), "static func wh
 ok("D10 a late answer is ignored while the app quits", /DispatchQueue\.main\.async \{[^}]*guard !AppDelegate\.shared\.isTerminating else \{ return \}\s*if responds/.test(volumes));
 ok("D10 the alert names a file that did not answer", /unanswered\.withLock \{ \$0\.first \}/.test(volumes));
 const core = read("iina/PlayerCore.swift");
-ok("D11 every way to open a file counts as the newest request", (core.match(/openRequest \+= 1/g) || []).length === 3 && /guard request == openRequest/.test(core) && (core.match(/then: ifStillWanted/g) || []).length === 2);
+ok("D11 every way to open a file counts as the newest request", (core.match(/(?<!func )newOpenRequest\(\)/g) || []).length === 2 && /func newOpenRequest\(\) \{[^]{0,200}openRequest \+= 1/.test(core) && /guard request == openRequest/.test(core) && (core.match(/(?<!func )whenVolumesAnswer\(/g) || []).length === 2 && /let answered = ifStillWanted\(body\)/.test(core) && /let openListed = ifStillWanted/.test(core));
 const inspector = read("iina/InspectorWindowController.swift");
 ok("D12 the watch list stays reachable with no video open", /isHidden = !info\.state\.active && !\(selectedTabVC is StatusVC\)/.test(inspector) && /selectedTabViewItemIndex = sender\.selectedSegment\s*hideStaleValues\(\)/.test(inspector));
 ok("D13 a failed or running plugin check is not shown as a count", /guard case \.foundUpdate = page\.updateView\.status else \{ return \}/.test(read("iina/SettingsPagePlugin.swift")));

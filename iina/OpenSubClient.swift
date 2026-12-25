@@ -210,7 +210,8 @@ class OpenSubClient {
   func downloadFileContents(_ url: URL) -> Promise<Data> {
     return after(seconds: rateLimiter.delayBeforeCall()).then { [self] in
       Promise { resolver in
-        Just.get(url, headers: formHeaders(), asyncCompletionHandler: onMain { [self] result in
+        // The link is temporary and needs no credentials, and it may lead to another host.
+        Just.get(url, headers: ["Accept": "*/*", "User-Agent": userAgent], asyncCompletionHandler: onMain { [self] result in
           logHTTPResult(result)
           if let error = result.error {
             resolver.reject(error)

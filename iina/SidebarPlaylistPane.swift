@@ -330,7 +330,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     menu.addItem(withTitle: NSLocalizedString("playlist.sorting.filename_descending", comment: "Filename Descending"), action: #selector(sortNameDesecnding), keyEquivalent: "")
     menu.addItem(withTitle: NSLocalizedString("playlist.sorting.path_ascending", comment: "File Path Ascending"), action: #selector(sortPathAscending), keyEquivalent: "")
     menu.addItem(withTitle: NSLocalizedString("playlist.sorting.path_descending", comment: "File Path Descending"), action: #selector(sortPathDesecnding), keyEquivalent: "")
-    NSMenu.popUpContextMenu(menu, with: NSApplication.shared.currentEvent!, for: sender)
+    menu.popUp(at: sender)
   }
 
   @objc func sortNameAscending() { sortName(ascending: true) }

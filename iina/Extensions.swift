@@ -327,6 +327,15 @@ extension Array {
 }
 
 extension NSMenu {
+  /// Opens at `view`. A button pressed through accessibility has no current event to place the menu by.
+  func popUp(at view: NSView) {
+    if let event = NSApp.currentEvent {
+      NSMenu.popUpContextMenu(self, with: event, for: view)
+    } else {
+      popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height : 0), in: view)
+    }
+  }
+
   @discardableResult
   func addItem(withTitle string: String, image: [String]? = nil,
                action selector: Selector? = nil, target: AnyObject? = nil,
@@ -538,7 +547,12 @@ extension Data {
   }
   
   func saveToFolder(_ url: URL, filename: String) -> URL? {
-    let fileUrl = url.appendingPathComponent(filename)
+    // The name comes from a subtitle server, and a slash in it would name a folder. A division slash looks like one.
+    // The names that have one already, or the mark for that, are marked, so no two names become the same file.
+    let name = filename.replacingOccurrences(of: "⧸", with: "⧸⧸")
+      .replacingOccurrences(of: "∕", with: "⧸∕")
+      .replacingOccurrences(of: "/", with: "∕")
+    let fileUrl = url.appendingPathComponent(name)
     do {
       try self.write(to: fileUrl)
     } catch {

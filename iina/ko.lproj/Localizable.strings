@@ -1002,7 +1002,6 @@
 "settings.$DoNotResize" = "Do not resize";
 "settings.$DuplicateCurrentSet" = "Duplicate current set…";
 "settings.$FailedToLoadThePage" = "페이지를 불러오는 데 실패했습니다.";
-"settings.$Firefox" = "FireFox";
 "settings.$Font" = "서체";
 "settings.$GetBrowserExtensionsForIINA" = "IINA용 브라우저 확장 프로그램 가져오기";
 "settings.$GetPlugins" = "Get Plugins…";

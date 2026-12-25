@@ -20,6 +20,7 @@ protocol WebSocketServerDelegate: AnyObject {
 
 /// The listener and the connections call back on `serverQueue`. Those callbacks only forward to main, which owns the
 /// connection table and calls the delegate. Only this Mac can connect: messages are neither encrypted nor authenticated.
+/// Web pages are refused by their `Origin` header; programs, which send none, and browser extensions can connect.
 class WebSocketServer {
   let label: String
   weak var delegate: WebSocketServerDelegate?
@@ -40,6 +41,15 @@ class WebSocketServer {
 
     let wsOptions = NWProtocolWebSocket.Options()
     wsOptions.autoReplyPing = true
+    wsOptions.setClientRequestHandler(.global()) { _, headers in
+      // "null" is what sandboxed frames and file pages send, and any web page can make such a frame. This also refuses
+      // a plugin's own file pages, which have `postMessage` instead.
+      let isWebPage = headers.contains { name, value in
+        let origin = value.lowercased()
+        return name.lowercased() == "origin" && (origin == "null" || origin.hasPrefix("http:") || origin.hasPrefix("https:"))
+      }
+      return NWProtocolWebSocket.Response(status: isWebPage ? .reject : .accept, subprotocol: nil)
+    }
     parameters.defaultProtocolStack.applicationProtocols.insert(wsOptions, at: 0)
 
     do {
@@ -93,10 +103,12 @@ class WebSocketServer {
     func receive() {
        connection.receiveMessage { [weak self, subsystem] (data, context, isComplete, error) in
         guard self != nil else { return }
-        if let data, let context {
+        let opcode = (context?.protocolMetadata.first as? NWProtocolWebSocket.Metadata)?.opcode
+        // An empty message has no data. Without the next receive the connection would go silent.
+        let isEmptyMessage = data == nil && error == nil && (opcode == .text || opcode == .binary)
+        if let data = isEmptyMessage ? Data() : data, let context {
           // handle ping frames
-          if let metadata = context.protocolMetadata as? [NWProtocolWebSocket.Metadata],
-             metadata[0].opcode == .ping {
+          if opcode == .ping {
             Logger.log("Ping (\(connID))", subsystem: subsystem)
             let pongContext = NWConnection.ContentContext(
               identifier: "pong",

@@ -89,11 +89,10 @@ class NowPlayingInfoManager {
   /// Now Playing module.
   /// - Important: This method **must** be run on the main thread because it references `PlayerCore.lastActive`.
   func updateInfo(withTitle: Bool = false) {
-    guard RemoteCommandController.useSystemMediaControl else { return }
-
     let center = MPNowPlayingInfoCenter.default()
     let player = PlayerCore.lastActive
-    guard player.info.state.active else {
+    // Turning the setting off ends the session like the last player stopping does.
+    guard RemoteCommandController.useSystemMediaControl, player.info.state.active else {
       if isActive {
         RemoteCommandController.shared.disable()
         if let url {

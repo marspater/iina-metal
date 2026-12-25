@@ -42,6 +42,7 @@ class AboutWindowController: NSWindowController {
   private let tabView = NSTabView()
   private let contributorsCollectionView = NSCollectionView()
   private let contributorsFooterView = NSVisualEffectView()
+  private let contributorsErrorLabel = ui.label("contributors_failed")
 
   private lazy var contributors = getContributors()
 
@@ -293,6 +294,10 @@ class AboutWindowController: NSWindowController {
     contributorsBtn.center(.x, with: contributorsFooterView)
     contributorsBtn.bottomAnchor.constraint(equalTo: contributorsFooterView.bottomAnchor, constant: -8).isActive = true
 
+    contributorsErrorLabel.isHidden = true
+    view.addSubview(contributorsErrorLabel)
+    contributorsErrorLabel.center(.x, with: scrollView).center(.y, with: scrollView)
+
     let crowdinLabel = ui.label("crowdin", canCompress: false)
     view.addSubview(crowdinLabel)
     crowdinLabel.padding(.leading, .trailing(greaterThan: 0)).spacing(.top(8), to: scrollView)
@@ -362,7 +367,11 @@ extension AboutWindowController: NSCollectionViewDataSource {
     var next: URL? = url
     while let page = next {
       guard let (data, response) = try? await URLSession.shared.data(from: page),
-            let new = try? JSONDecoder().decode([Contributor].self, from: data), !new.isEmpty else { return }
+            let new = try? JSONDecoder().decode([Contributor].self, from: data), !new.isEmpty else {
+        // A later page that fails leaves the avatars already shown, without a message over them.
+        contributorsErrorLabel.isHidden = !contributors.isEmpty
+        return
+      }
       let first = contributors.count
       contributors += new
       contributorsCollectionView.insertItems(
