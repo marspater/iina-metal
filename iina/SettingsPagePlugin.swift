@@ -413,7 +413,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
                          target: plugin.isExternal && plugin.developmentLinks.isEmpty ? nil : listView, obj: plugin)
       actionMenu.addItem(withTitle: ui.localized(.text_ShowInFinder), image: ["folder"],
                          action: #selector(showPluginInFinderAction), target: listView, obj: plugin)
-      NSMenu.popUpContextMenu(actionMenu, with: NSApp.currentEvent!, for: sender)
+      actionMenu.popUp(at: sender)
     }
 
     @objc func aboutBtnAction(_ sender: NSButton) {

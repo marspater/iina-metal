@@ -312,7 +312,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     menu.addItem(.separator())
     menu.addItem(withTitle: ui.localized(.text_ShowTheConfigFileIn),
                  action: #selector(showConfFileAction), target: self)
-    NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: addConfBtn)
+    menu.popUp(at: addConfBtn)
   }
 
   @objc func newConfFileAction(_ sender: AnyObject) {

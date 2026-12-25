@@ -2563,7 +2563,7 @@ class MainWindowController: PlayerWindowController {
         return f1.filename.localizedStandardCompare(f2.filename) == .orderedAscending
       }.forEach(addMenuItem)
     }
-    NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: view)
+    menu.popUp(at: view)
   }
 
   @objc func chosenSubFromMenu(_ sender: NSMenuItem) {

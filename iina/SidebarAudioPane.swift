@@ -115,10 +115,11 @@ fileprivate class AudioDelayView: SidebarSliderView {
   }
 
   override func sliderAction() {
-    let eventType = NSApp.currentEvent!.type
+    // nil when the slider is moved through accessibility
+    let eventType = NSApp.currentEvent?.type
     let sliderValue: Double
     switch eventType {
-    case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+    case .leftMouseDown?, .leftMouseDragged?, .leftMouseUp?:
       // When dragging slider with the mouse, snap to the nearest 50ms (1/20 sec)
       // Although it is possible to show tick marks at every step of 0.05 in the slider, it is visually unpleasant.
       // So we draw less tick marks, and keep "Only stop on tick marks" disabled, and add our own logic to stop on
@@ -130,10 +131,9 @@ fileprivate class AudioDelayView: SidebarSliderView {
     }
     input.doubleValue = sliderValue
     updateIndicator()
-    if let event = NSApp.currentEvent {
-      if event.type == .leftMouseUp {
-        player.setAudioDelay(sliderValue)
-      }
+    // Apply when the drag ends, or at once without a drag
+    if eventType == nil || eventType == .leftMouseUp {
+      player.setAudioDelay(sliderValue)
     }
   }
 

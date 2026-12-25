@@ -327,6 +327,15 @@ extension Array {
 }
 
 extension NSMenu {
+  /// Opens at `view`. A button pressed through accessibility has no current event to place the menu by.
+  func popUp(at view: NSView) {
+    if let event = NSApp.currentEvent {
+      NSMenu.popUpContextMenu(self, with: event, for: view)
+    } else {
+      popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.height : 0), in: view)
+    }
+  }
+
   @discardableResult
   func addItem(withTitle string: String, image: [String]? = nil,
                action selector: Selector? = nil, target: AnyObject? = nil,

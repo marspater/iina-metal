@@ -174,7 +174,7 @@ state()
 // another name, and the prompt says why.
 {
   const menu = func(page, "private func addConfBtnAction()")
-    .replace(/NSMenu\.popUpContextMenu\([^\n]*/, "shown = menu");
+    .replace(/(NSMenu\.popUpContextMenu\(|menu\.popUp\(at:)[^\n]*/, "shown = menu");
   const tables = ["Base", "en"].map((l) => path.join(src.root, "iina", l + ".lproj", "Localizable.strings"));
   const said = run("import", `import AppKit
 struct UI {
@@ -252,5 +252,57 @@ for table in ${JSON.stringify(tables)} {
 check("N8: one declaration of the config tables",
   ["static let defaultConfigMap", "static var defaultConfigs", "static var userConfigs"].map((d) => page.split(d).length - 1),
   [1, 1, 1]);
+
+// A control operated through accessibility has no current event. It must still work, not trap.
+{
+  const extensions = src.read("iina/Extensions.swift") || "";
+  const playlist = src.read("iina/SidebarPlaylistPane.swift") || "";
+  const audio = src.read("iina/SidebarAudioPane.swift") || "";
+  // Absent before the fix: the old actions call AppKit's popup themselves
+  const helper = src.functionBody(extensions, "func popUp(at view: NSView)");
+  const said = run("noevent", `import Foundation
+import CoreGraphics
+typealias NSPoint = CGPoint
+class NSEvent { enum EventType { case leftMouseDown, leftMouseDragged, leftMouseUp, keyDown }; var type: EventType; init(_ t: EventType) { type = t } }
+struct App { var currentEvent: NSEvent? = nil; static let shared = App() }
+var NSApp = App()
+typealias NSApplication = App
+class NSView { var isFlipped = false; var bounds = CGRect(x: 0, y: 0, width: 10, height: 10) }
+class NSButton: NSView {}
+class NSMenuItem { static func sectionHeader(title: String) -> NSMenuItem { NSMenuItem() }; static func separator() -> NSMenuItem { NSMenuItem() } }
+class NSMenu {
+  func addItem(_ item: NSMenuItem) {}
+  func addItem(withTitle: String, action: Any?, target: AnyObject?) {}
+  func addItem(withTitle: String, image: [String], action: Any?, target: AnyObject?, obj: Any?) {}
+  func addItem(withTitle: String, action: Any?, keyEquivalent: String) {}
+  static func popUpContextMenu(_ m: NSMenu, with: NSEvent, for: NSView) { print("menu at the click") }
+  func popUp(positioning: NSMenuItem?, at: NSPoint, in: NSView) { print("menu at the control") }
+${helper === null ? "" : "  func popUp(at view: NSView)" + helper}
+}
+func NSLocalizedString(_ k: String, comment: String) -> String { k }
+struct UI { func localized(_ k: Key) -> String { "" }; enum Key { case text_NewKeyBindingSet, text_CreateAnEmptySet, text_DuplicateCurrentSet, text_ImportAnExistingConfigFile, text_ShowTheConfigFileIn, text_Uninstall, text_ShowInFinder } }
+class Page {
+  let ui = UI(), addConfBtn = NSButton()
+  struct Plugin { let isExternal = false; let developmentLinks: [String] = [] }
+  let plugin = Plugin(), listView = NSButton()
+  ${method(page, "addConfBtnAction").replace(/#selector\(\w+\)/g, "0")}
+  ${method(src.read("iina/SettingsPagePlugin.swift") || "", "actionsBtnAction").replace(/#selector\(\w+\)/g, "0")}
+  ${method(playlist, "sortBtnAction").replace(/#selector\(\w+\)/g, "0")}
+}
+struct Slider { var doubleValue = 0.0 }
+class Player { func setAudioDelay(_ v: Double) { print("delay \\(v)") } }
+class Pane { var slider = Slider(), input = Slider(); let player = Player(); func updateIndicator() {}
+  ${method(audio, "sliderAction")}
+}
+func press() { let p = Page(); p.addConfBtnAction(); p.actionsBtnAction(NSButton()); p.sortBtnAction(NSButton()) }
+press()
+let pane = Pane(); pane.slider.doubleValue = 0.33; pane.sliderAction(); fflush(stdout)
+NSApp.currentEvent = NSEvent(.leftMouseDragged); pane.sliderAction()
+NSApp.currentEvent = NSEvent(.leftMouseUp); press(); pane.sliderAction()
+`);
+  if (said !== null) check("menus open and the delay applies with no current event, and as before with one", said.trim().split("\n"),
+    ["menu at the control", "menu at the control", "menu at the control", "delay 0.33",
+     "menu at the click", "menu at the click", "menu at the click", "delay 0.35"]);
+}
 
 finish("KEY BINDING CHECKS");

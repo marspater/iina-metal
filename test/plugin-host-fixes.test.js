@@ -275,6 +275,7 @@ final class NSMenu: AppKit.NSMenu {
 }
 extension AppKit.NSMenu {
   ${whole(read("Extensions.swift"), "func addItem(withTitle string: String").replace(/if let image \{[\s\S]*?\n    \}\n/, "")}
+  ${whole(read("Extensions.swift"), "func popUp(at view: NSView)")}
 }
 struct App {
   let currentEvent = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
