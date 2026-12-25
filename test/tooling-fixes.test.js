@@ -14,6 +14,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { ok, check, skip, finish } = require("./harness");
+const sources = require("./sources");
 
 const root = process.env.TOOLING_ROOT || path.join(__dirname, "..");
 const deps = process.env.TOOLING_DEPS || path.join(root, "..", "deps");
@@ -282,7 +283,7 @@ if (!fs.existsSync(path.join(deps, "package.sh")) || !mac) {
       `console.log("SKIP: a check — no compiler");console.log("SUMMARY passed=0 failed=0 skipped=1");`);
   }
   const summary = path.join(work, "summary.md");
-  const r = run(process.execPath, [path.join(dir, "run.js")], { env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+  const r = run(process.execPath, [path.join(dir, "run.js")], { env: { ...process.env, IINA_SOURCE_REF: "", GITHUB_STEP_SUMMARY: summary } });
   ok("run.js lists each skipped check in the job summary",
     read(summary).includes("- video-zoom.test.js: a check — no compiler"), said(r));
   ok("CI runs the suites on a Mac",
@@ -296,14 +297,100 @@ if (!fs.existsSync(path.join(deps, "package.sh")) || !mac) {
 {
   const left = [];
   if (fs.existsSync(path.join(root, "browser", "Firefox_Open_In_IINA"))) left.push("browser/Firefox_Open_In_IINA");
-  const sources = [".gitignore", "iina/AppData.swift", "iina/SettingsLocalization.swift", "iina/SettingsPageUtilities.swift",
+  const referring = [".gitignore", "iina/AppData.swift", "iina/SettingsLocalization.swift", "iina/SettingsPageUtilities.swift",
     ...fs.readdirSync(path.join(root, "iina")).filter((d) => d.endsWith(".lproj")).map((d) => `iina/${d}/Localizable.strings`)];
-  for (const file of sources) if (/firefox/i.test(read(path.join(root, file)))) left.push(file);
+  for (const file of referring) if (/firefox/i.test(read(path.join(root, file)))) left.push(file);
   check("nothing refers to the removed Firefox extension", left, []);
 
-  ok("a contributor list that fails to load says so",
-    /else \{[^}]*contributorsErrorLabel\.isHidden = !contributors\.isEmpty[^}]*return/.test(
-      read(path.join(root, "iina", "AboutWindowController.swift"))));
+}
+
+// ---------------------------------------------------------------------------
+// N8: a contributor list that fails to load says so (IINA_SOURCE_REF reads an older revision)
+// ---------------------------------------------------------------------------
+
+if (!mac) {
+  skip("contributor list message", "AppKit is macOS only");
+} else {
+  const src = sources.at(process.env.IINA_SOURCE_REF);
+  const about = src.read("iina/AboutWindowController.swift") || "";
+  const cut = (from, to) => {
+    const a = about.indexOf(from);
+    const b = about.indexOf(to, a);
+    return a >= 0 && b > a ? about.slice(a, b) : null;
+  };
+  const model = cut("fileprivate extension NSUserInterfaceItemIdentifier", "fileprivate let ui");
+  const view = cut("  private func makeContributorsView()", "  @objc func openCommitLink");
+  const list = cut("extension AboutWindowController: NSCollectionViewDataSource", "class AboutWindowButton");
+  ok("the contributors view and its loader can be cut out", model !== null && view !== null && list !== null);
+  if (model !== null && view !== null && list !== null) {
+    const label = (about.match(/^.*let contributorsErrorLabel = .*$/m) || [""])[0];
+    const swift = `
+enum Preference {
+  enum Key: String { case compactUI }
+  static func bool(for key: Key) -> Bool { false }
+}
+struct UIHelper {
+  func label(_ key: String, canCompress: Bool = true) -> NSTextField {
+    let label = NSTextField(labelWithString: key)
+    label.translatesAutoresizingMaskIntoConstraints = false
+    return label
+  }
+}
+let ui = UIHelper()
+extension NSImage {
+  static func sf(_ name: String, withConfiguration: NSImage.SymbolConfiguration) -> NSImage? { nil }
+}
+extension Array {
+  subscript(at index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+class AboutWindowContributorAvatarItem: NSCollectionViewItem { var avatarURL = "" }
+${model}
+class AboutWindowController: NSWindowController {
+  private let contributorsCollectionView = NSCollectionView()
+  private let contributorsFooterView = NSVisualEffectView()
+${label}
+  var contributors: [Contributor] = []
+  @objc func contributorsBtnAction(_ sender: Any) {}
+  @objc func translatorsBtnAction(_ sender: Any) {}
+${view}
+  /// Loads a list that cannot be read and says whether the message can be seen afterwards.
+  @MainActor
+  func attempt(_ name: String, listed: [Contributor]) async {
+    contributors = listed
+    let content = makeContributorsView()
+    func message() -> String {
+      let found = content.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "contributors_failed" }
+      return found.map { $0.isHidden ? "hidden" : "shown" } ?? "absent"
+    }
+    let before = message()
+    await loadContributors(from: URL(fileURLWithPath: "/nonexistent/contributors.json"))
+    print(name, before, message())
+  }
+}
+${list}
+@main struct Run {
+  @MainActor static func main() async {
+    await AboutWindowController(window: nil).attempt("empty", listed: [])
+    await AboutWindowController(window: nil).attempt("listed", listed: [Contributor(avatarURL: "a")])
+  }
+}
+`;
+    const dir = folder("about");
+    const files = [["about.swift", swift], ...["ConstraintsSugar.swift", "LayoutValue.swift"]
+      .map((name) => [name, src.read("iina/" + name)])].map(([name, text]) => {
+      fs.writeFileSync(path.join(dir, name), "import Cocoa\n" + text);
+      return path.join(dir, name);
+    });
+    const built = run("/usr/bin/xcrun", ["swiftc", "-suppress-warnings", "-parse-as-library", "-o", path.join(dir, "run"),
+      ...files], { timeout: 180000 });
+    ok("contributor list: compiles", built.status === 0, said(built));
+    if (built.status === 0) {
+      const r = run(path.join(dir, "run"), []);
+      const out = r.stdout.split("\n");
+      ok("a contributor list that fails to load says so", out.includes("empty hidden shown"), said(r));
+      ok("a failed later page leaves the list without a message over it", out.includes("listed hidden hidden"), said(r));
+    }
+  }
 }
 
 finish("TOOLING FIX CHECKS");

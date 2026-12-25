@@ -101,6 +101,15 @@ struct Promise<T> {
     const main = at("objc/main.m", `#import <Cocoa/Cocoa.h>
 #import "FFmpegController.h"
 #import "IINA-Swift.h"
+#import <libavformat/avformat.h>
+// Stands in for FFmpeg's probe, to hand the thumbnail code a stream without a start time on demand.
+static BOOL forgetStreamStart;
+int probe_stream_info(AVFormatContext *context, AVDictionary **options) {
+  int result = avformat_find_stream_info(context, options);
+  if (forgetStreamStart)
+    for (unsigned i = 0; i < context->nb_streams; i++) context->streams[i]->start_time = AV_NOPTS_VALUE;
+  return result;
+}
 @implementation FFmpegLogger
 + (void)debug:(NSString *)message {}
 + (void)error:(NSString *)message {}
@@ -112,7 +121,8 @@ struct Promise<T> {
 @implementation Delegate
 - (void)didUpdateThumbnails:(NSArray<FFThumbnail *> *)thumbnails forFile:(NSString *)file withProgress:(NSInteger)progress {}
 - (void)didGenerateThumbnails:(NSArray<FFThumbnail *> *)thumbnails forFile:(NSString *)file succeeded:(BOOL)succeeded {
-  printf("%d %lu %.1f\\n", succeeded, thumbnails.count, thumbnails.count ? thumbnails[0].realTime : -1);
+  printf("%d %lu %.1f %.1f\\n", succeeded, thumbnails.count, thumbnails.count ? thumbnails.firstObject.realTime : -1,
+    thumbnails.count ? thumbnails.lastObject.realTime : -1);
   dispatch_semaphore_signal(self.done);
 }
 @end
@@ -123,6 +133,7 @@ int main(int argc, char **argv) {
     FFmpegController *controller = [FFmpegController new];
     controller.delegate = delegate;
     for (int i = 1; i < argc; i++) {
+      if (!strcmp(argv[i], "--no-stream-start")) { forgetStreamStart = YES; continue; }
       [controller generateThumbnailForFile:@(argv[i]) thumbWidth:80];
       if (dispatch_semaphore_wait(delegate.done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC))) return 1;
     }
@@ -132,14 +143,19 @@ int main(int argc, char **argv) {
 `);
     const libraries = fs.readdirSync(path.join(deps, "lib")).filter((f) => /^lib(avcodec|avformat|avutil|swscale)\.\d+\.dylib$/.test(f));
     const said = run("thumbnails", "clang", ["-fobjc-arc", "-w", "-I", at("objc"), "-I", path.join(deps, "include"), main,
-      at("objc/FFmpegController.m", read("iina/FFmpegController.m")), ...libraries.map((f) => path.join(deps, "lib", f)),
+      at("objc/FFmpegController.m",
+        "#define avformat_find_stream_info probe_stream_info\n" + read("iina/FFmpegController.m")), ...libraries.map((f) => path.join(deps, "lib", f)),
       "-Wl,-rpath," + path.join(deps, "lib"), "-framework", "Cocoa", "-framework", "Accelerate", "-framework", "QuartzCore"],
-      [late, empty]);
+      [late, empty, "--no-stream-start", late]);
     if (said !== null) {
-      const [first, second] = said.split("\n").map((line) => line.split(" "));
+      const [first, second, unknown] = said.split("\n").map((line) => line.split(" "));
       check("a video that starts late has thumbnails", [first[0], Number(first[1]) > 0], ["1", true]);
       check("their times are on the player's timeline", Math.abs(Number(first[2]) - 1) < 0.5 || first[2], true);
       check("a video without a decodable frame is a failure", second.slice(0, 2), ["0", "0"]);
+      // Without the fallback every seek lands before the file, on one and the same frame.
+      const [, count, from, to] = unknown.map(Number);
+      check("a stream without a start time still has thumbnails across the video",
+        (count > 1 && Math.abs(from - 1) < 0.5 && to > 3.5 && to < 5.5) || unknown, true);
     }
   }
   const version = read("iina/ThumbnailCache.swift").match(/version: CacheVersion = (\d+)/);
