@@ -153,6 +153,10 @@ class JavascriptPlugin: NSObject {
   static func create(fromGitURL url: String) throws -> JavascriptPlugin { next }
   func updated() throws -> JavascriptPlugin? { JavascriptPlugin.next }
   @discardableResult func normalizePath() -> Bool { true }
+  /// The settings, and those in the file: a new version starts from the file.
+  static var saved: [String: String] = [:]
+  lazy var preferences: String? = Self.saved[identifier]
+  func syncPreferences() { Self.saved[identifier] = preferences }
   func reloadGlobalInstance() {}
   func unloadGlobalInstance() {}
   ${whole(plugin, "var developmentLinks: [URL]")}
@@ -326,6 +330,15 @@ _ = await manager.update(versions(of: "c.declined").old)
 print("a declined update keeps only the installed providers=\\(JavascriptPlugin.providers == ["c.declined:old"])")
 _ = await install(versions(of: "c.refused").new)
 print("so does a declined reinstall=\\(JavascriptPlugin.providers == ["c.refused:old"])")
+accepts = true
+let edited = versions(of: "d.updated")
+edited.old.preferences = "changed"
+_ = await manager.update(edited.old)
+print("an update keeps settings not saved yet=\\(edited.new.preferences == "changed")")
+let reinstalled = versions(of: "d.reinstalled")
+reinstalled.old.preferences = "changed"
+_ = await install(reinstalled.new)
+print("so does a reinstall=\\(reinstalled.new.preferences == "changed")")
 `,
   [],
   [
@@ -358,6 +371,8 @@ print("so does a declined reinstall=\\(JavascriptPlugin.providers == ["c.refused
     "an update drops the old version's providers",
     "a declined update keeps only the installed providers",
     "so does a declined reinstall",
+    "an update keeps settings not saved yet",
+    "so does a reinstall",
   ]
 );
 
@@ -552,8 +567,9 @@ run(
   `
 import Foundation
 ${LOGGER}
-class Plugin { var preferences: [String: Any] = [:]; let name = "p" }
-let plugin = Plugin()
+class JavascriptPlugin { static var plugins: [JavascriptPlugin] = []; var preferences: [String: Any] = [:]; let name = "p", identifier = "p" }
+let plugin = JavascriptPlugin()
+${whole(page, "private var installedPlugin")}
 func post(_ prefName: String, _ value: Any) {
   let name = "set"
   let data: [Any] = [prefName, value]
@@ -569,9 +585,13 @@ print("null removes the key=\\(plugin.preferences["a"] == nil && writable())")
 post("b", 1)
 post("b", [1, NSNull()] as [Any])
 print("a value a plist cannot hold is refused=\\(plugin.preferences["b"] as? Int == 1 && writable())")
+let updated = JavascriptPlugin()
+JavascriptPlugin.plugins = [updated]
+post("c", "y")
+print("after an update the new version gets the value=\\(updated.preferences["c"] as? String == "y" && plugin.preferences["c"] == nil)")
 `,
   [],
-  ["a value is saved", "null removes the key", "a value a plist cannot hold is refused"]
+  ["a value is saved", "null removes the key", "a value a plist cannot hold is refused", "after an update the new version gets the value"]
 );
 
 // ---------------------------------------------------------------------------

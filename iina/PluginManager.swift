@@ -82,6 +82,7 @@ class PluginManager {
           resetSubProviders(of: newPlugin)
           return (.cancelled, nil)
         }
+        plugin.syncPreferences()  // the new one reads them from the file
         if let pos = plugin.remove() {
           JavascriptPlugin.plugins.insert(newPlugin, at: pos)
         }
@@ -178,6 +179,7 @@ class PluginManager {
       // uninstall the old plugins
       let oldPlugin = JavascriptPlugin.plugins[pos]
       oldPlugin.enabled = false
+      oldPlugin.syncPreferences()
       oldPlugin.remove()
       // install the new plugin
       plugin.normalizePath()

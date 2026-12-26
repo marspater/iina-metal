@@ -543,6 +543,14 @@ class PlayerCore: NSObject {
     openRequest += 1
   }
 
+  /// The user closes the window. `stop` cannot tell that from the close which follows the end of a file, so it leaves
+  /// a waiting file alone once nothing is open.
+  func cancelWaitingOpen() {
+    openRequest += 1
+    pendingUrl = nil
+    editsForPendingOpen = []
+  }
+
   private func ifStillWanted(_ body: @escaping () -> Void) -> () -> Void {
     newOpenRequest()
     let request = openRequest
@@ -660,10 +668,7 @@ class PlayerCore: NSObject {
       AppDelegate.shared.openURLWindow.showLoadingScreen(playerCore: self)
     }
 
-    let _ = mainWindow.window
-    mainWindow.pendingShow = true
-    miniPlayer.pendingShow = true
-    initialWindow.close()
+    prepareWindow()
 
     if !mpv.getFlag(MPVOption.PlaybackControl.pause) {
       log("Pausing playback before running load command")
@@ -701,6 +706,20 @@ class PlayerCore: NSObject {
     }
     pendingAppends = rest[...]
     sendPendingAppends()
+  }
+
+  /// Has the window shown once the size of the video is known.
+  private func prepareWindow() {
+    let _ = mainWindow.window
+    mainWindow.pendingShow = true
+    miniPlayer.pendingShow = true
+    initialWindow.close()
+  }
+
+  /// mpv starts a file that IINA did not open while nothing is open, such as from a `loadfile` sent through IPC.
+  func prepareWindowForExternalFile() {
+    prepareWindow()
+    mpv.setStringAsync(MPVOption.Window.forceWindow, "immediate", level: .verbose)
   }
 
   /// The options in the form `loadfile` takes. With its length in bytes in front, mpv takes a value as it is, commas

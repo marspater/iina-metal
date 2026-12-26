@@ -51,27 +51,29 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     Utility.revealInFinder([url])
   }
 
-  @objc func menuDeleteCurrentFile(_ sender: NSMenuItem) {
+  private func deleteCurrentFile(_ delete: (_ url: URL) throws -> Void) {
     guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
+    func playlist() -> [[String: Any]] { player.mpv.getNode(MPVProperty.playlist) as? [[String: Any]] ?? [] }
+    // Deleting can take a while, and an index may stand for another entry by then.
+    let id = playlist().first { $0["current"] as? Bool == true }?["id"] as? Int64
     do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-      player.playlistRemove(index)
+      try delete(url)
     } catch let error {
       Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
+      return
     }
+    if let id, let index = playlist().firstIndex(where: { $0["id"] as? Int64 == id }) {
+      player.playlistRemove(index)
+    }
+  }
+
+  @objc func menuDeleteCurrentFile(_ sender: NSMenuItem) {
+    deleteCurrentFile { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
   }
 
   // currently only being used for key command
   @objc func menuDeleteCurrentFileHard(_ sender: NSMenuItem) {
-    guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
-    do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      try FileManager.default.removeItem(at: url)
-      player.playlistRemove(index)
-    } catch let error {
-      Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
-    }
+    deleteCurrentFile { try FileManager.default.removeItem(at: $0) }
   }
 
 }

@@ -613,6 +613,14 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     performMouseAction(action)
   }
   
+  // MARK: - Window delegate: Close
+
+  /// Only the user's own close asks this, not `close()`.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    player.cancelWaitingOpen()
+    return true
+  }
+
   // MARK: - Window delegate: Activeness status
 
   func windowDidBecomeMain(_ notification: Notification) {

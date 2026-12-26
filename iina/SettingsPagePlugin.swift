@@ -541,6 +541,10 @@ extension PluginListView {
 
 fileprivate class PluginDetailsWindow: NSWindow {
   private let plugin: JavascriptPlugin  // an update behind this sheet drops it from the list
+  /// The one that holds the settings in use: an update may have replaced the plugin meanwhile.
+  private var installedPlugin: JavascriptPlugin {
+    JavascriptPlugin.plugins.first { $0.identifier == plugin.identifier } ?? plugin
+  }
   private let okButton: NSButton
   private var webView: WKWebView!
   private let segControl: NSSegmentedControl
@@ -654,7 +658,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
   @objc private func changeTab(_ sender: NSSegmentedControl) {
     guard sender.selectedSegment != currentTab.rawValue else { return }
     // save settings to disk on tab change; it's fast so no need to check current tab
-    plugin.syncPreferences()
+    installedPlugin.syncPreferences()
 
     currentTab = .init(rawValue: sender.selectedSegment)!
 
@@ -778,7 +782,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
   }
 
   @objc func dismissSheet() {
-    plugin.syncPreferences()
+    installedPlugin.syncPreferences()
     // The content controller retains its handler, which is this window.
     webView.configuration.userContentController.removeScriptMessageHandler(forName: "iina")
     window.endSheet(self)
@@ -858,15 +862,15 @@ extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
     if name == "set" {
       // null removes the key; a value a plist cannot hold would stop every later save
       if data[1] is NSNull {
-        plugin.preferences[prefName] = nil
+        installedPlugin.preferences[prefName] = nil
       } else if PropertyListSerialization.propertyList(data[1], isValidFor: .xml) {
-        plugin.preferences[prefName] = data[1]
+        installedPlugin.preferences[prefName] = data[1]
       } else {
         Logger.log("JS:\(plugin.name) Preference page: the value of \(prefName) cannot be saved", level: .error)
       }
     } else if name == "get" {
       var value: Any? = nil
-      if let v = plugin.preferences[prefName] {
+      if let v = installedPlugin.preferences[prefName] {
         value = v
       } else if let v = plugin.defaultPreferences[prefName] {
         value = v

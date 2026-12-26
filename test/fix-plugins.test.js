@@ -175,9 +175,19 @@ let top = menu.pluginInstance.menuItems[0]
 let actions = [top, top.items[0], top.items[0].items[0]].map { ObjectIdentifier($0.action!) }
 print("the item is removed=\\(context.evaluateScript("menu.removeAt(0)")!.toBool() && menu.pluginInstance.menuItems.isEmpty)")
 print("with the actions of its whole submenu=\\(actions.allSatisfy { machine.released.contains($0) })")
+context.evaluateScript("""
+  var shared = menu.item('shared', function () {}, {})
+  menu.addItem(menu.item('one', function () {}, {}).addSubMenuItem(shared))
+  menu.addItem(menu.item('two', function () {}, {}).addSubMenuItem(shared))
+  """)
+let action = ObjectIdentifier(menu.pluginInstance.menuItems[0].items[0].action!)
+context.evaluateScript("menu.removeAt(0)")
+print("an item also in another menu keeps its action=\\(!machine.released.contains(action))")
+context.evaluateScript("menu.removeAllItems()")
+print("until that one goes too=\\(machine.released.contains(action))")
 `,
   API_FILES,
-  ["the item is removed", "with the actions of its whole submenu"]
+  ["the item is removed", "with the actions of its whole submenu", "an item also in another menu keeps its action", "until that one goes too"]
 );
 
 // ---------------------------------------------------------------------------

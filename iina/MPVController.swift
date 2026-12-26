@@ -1430,6 +1430,7 @@ class MPVController: NSObject {
           guard player.info.state == .idle else { return }  // it opened the file that waited for the stop
         }
         guard ![.stopping, .shuttingDown, .shutDown].contains(player.info.state) else { return }
+        if player.info.state == .idle { player.prepareWindowForExternalFile() }
         player.info.state = .starting
         player.fileStarted(path: path)
         let url = player.info.currentURL

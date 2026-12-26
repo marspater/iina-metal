@@ -89,6 +89,15 @@ Utility.answer()
 p.mpv.drain()
 said["userClosed"] = names(p)
 
+// so does the user's close after the previous file ended, when stop() leaves the waiting one alone
+p = playingA()
+p.openURL(b)
+p.idleActiveChanged()
+p.cancelWaitingOpen()  // what the window's close button does
+Utility.answer()
+p.mpv.drain()
+said["userClosedIdle"] = names(p)
+
 // the next file is loading before the queued close comes to its turn
 p = playingA()
 Utility.slowVolume = false
@@ -452,6 +461,8 @@ ${[
   "func openURLsWhenReady(",
   "func openURLString(",
   "private func openMainWindow(",
+  "private func prepareWindow(",
+  "func cancelWaitingOpen(",
   "func afterPendingAppends(",
   "private func sendPendingAppends(",
   "func playlistAppendFinished(",
@@ -977,6 +988,7 @@ function behaviour() {
   check("a file waiting for its volume is opened after the previous one ends", said.endedWhileWaiting, [1, "b.mkv"]);
   check("and after the closed one's background task ends late, which still stops it", said.lateTask, [1, "b.mkv"]);
   check("closing a playing window still cancels a waiting file", said.userClosed, ["a.mkv"]);
+  check("even once that one has ended", said.userClosedIdle, ["a.mkv"]);
   check("a queued close leaves a file that is already loading", said.queuedClose, [true, true]);
   check("a file waiting for the stop is not opened during Quit", said.quitPending, 0);
   check("mpv gets the address with its password", said.password, "http://u:secret@host/x.mkv");

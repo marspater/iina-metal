@@ -71,6 +71,8 @@ final class Player {
   var isStopExecuted = false
   var waiting = false
   func idleActiveChanged() { info.state = waiting ? .loading : .idle }
+  var windows = 0
+  func prepareWindowForExternalFile() { windows += 1 }
 }
 final class Controller {
   let player = Player()
@@ -94,7 +96,7 @@ withUnsafeMutableBytes(of: &entry) { bytes in
     c.handle(&event)
     c.player.info.state = state
     spin()
-    said["\\(state)"] = ["\\(c.player.info.state)", "\\(c.player.started)"]
+    said["\\(state)"] = ["\\(c.player.info.state)", "\\(c.player.started)", "\\(c.player.windows)"]
   }
   for waiting in [false, true] {
     let c = Controller()
@@ -103,19 +105,50 @@ withUnsafeMutableBytes(of: &entry) { bytes in
     c.player.isStopExecuted = true
     c.player.waiting = waiting
     spin()
-    said[waiting ? "newFileWithOneWaiting" : "newFile"] = ["\\(c.player.info.state)", "\\(c.player.started)"]
+    said[waiting ? "newFileWithOneWaiting" : "newFile"] = ["\\(c.player.info.state)", "\\(c.player.started)", "\\(c.player.windows)"]
   }
 }
 ${EMIT}
 `);
   if (said) check("PB-2: a late start of file leaves a stopping player alone", said, {
-    idle: ["starting", "1"], loading: ["starting", "1"],
+    idle: ["starting", "1", "1"], loading: ["starting", "1", "0"],
+    // the last number: a file that IINA did not open gets a window
     // mpv went from the stopped file straight to one loaded through IPC
-    newFile: ["starting", "1"], newFileWithOneWaiting: ["loading", "0"],
-    shutDown: ["shutDown", "0"], shuttingDown: ["shuttingDown", "0"], stopping: ["stopping", "0"],
+    newFile: ["starting", "1", "1"], newFileWithOneWaiting: ["loading", "0", "0"],
+    shutDown: ["shutDown", "0", "0"], shuttingDown: ["shuttingDown", "0", "0"], stopping: ["stopping", "0", "0"],
   });
   ok("each stop waits for its own reply", /info\.state = \.stopping\s*isStopExecuted = false/.test(decl(read("PlayerCore.swift"), "func stop()")) &&
     /UserData\.stop \{\s*DispatchQueue\.main\.async \{\s*self\.player\.isStopExecuted = true/.test(controller));
+}
+
+// Delete Current File takes away the entry it deleted, wherever the playlist has moved it meanwhile.
+{
+  const said = run("delete current", `import Foundation
+enum MPVProperty { static let playlist = "playlist" }
+enum Utility { static func showAlert(_ key: String, arguments: [CVarArg]) {} }
+final class Player {
+  struct Info { var currentURL: URL? = URL(fileURLWithPath: "/b.mkv"); var isNetworkResource = false }
+  final class MPV {
+    var ids: [Int64] = [1, 2, 3], current: Int64 = 2
+    func getNode(_ name: String) -> Any? { ids.map { $0 == current ? ["id": $0, "current": true] : ["id": $0] as [String: Any] } }
+  }
+  let info = Info(), mpv = MPV()
+  func playlistRemove(_ index: Int) { mpv.ids.remove(at: index) }
+}
+let player = Player()
+${decl(read("MainMenuActions.swift"), "private func deleteCurrentFile(")}
+struct Failed: Error {}
+var said: [[Int64]] = []
+deleteCurrentFile { _ in throw Failed() }
+said.append(player.mpv.ids)
+deleteCurrentFile { _ in player.mpv.ids = [3, 1, 2]; player.mpv.current = 3 }
+said.append(player.mpv.ids)
+player.mpv.current = 1
+deleteCurrentFile { _ in player.mpv.ids = [3] }
+said.append(player.mpv.ids)
+${EMIT}
+`);
+  if (said) check("deleting the current file removes its own entry, or none", said, [[1, 2, 3], [3, 1], [3]]);
 }
 
 // mpv quits on its own while alerts wait to be closed: the main queue keeps running and the application still quits.
