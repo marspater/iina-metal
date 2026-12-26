@@ -50,7 +50,8 @@ class SettingsPageKeyBindings: SettingsPage {
       let configFiles = files.filter { $0.pathExtension == "conf" }
       return Dictionary(uniqueKeysWithValues: configFiles.map { ($0.deletingPathExtension().lastPathComponent, $0.path) })
     } catch {
-      Logger.fatal("Cannot get user config file!")
+      Logger.log("Cannot get user config file: \(error)", level: .error)
+      return [:]
     }
   }
 
@@ -139,6 +140,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
     self.kbTableView = NSTableView()
     self.searchField = NSSearchField()
     searchField.translatesAutoresizingMaskIntoConstraints = false
+    searchField.setAccessibilityLabel(UIHelper.shared.localized("settings.search"))
 
     self.chooserPopupButton = NSPopUpButton()
     chooserPopupButton.translatesAutoresizingMaskIntoConstraints = false
@@ -224,7 +226,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   /// If the target config file cannot be found, or the file cannot be parsed correctly, it will fallback to the default config.
   /// - Parameter configName: the target config name
   private func loadConfigFile(_ configName: String?, _ initialSetup: Bool = false) {
-    guard configName != Preference.string(for: .currentInputConfigName) || initialSetup else { return }
+    guard configName != currentConfName || initialSetup else { return }
     isLoadingConfig = true
 
     func fallback() {
@@ -232,6 +234,9 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
       DispatchQueue.main.async {
         Utility.showAlert("keybinding_config.error", arguments: [configName ?? "Unknown"], sheetWindow: self.view.window)
       }
+      // The chooser still shows the set that failed, and the reload does nothing if the default is already shown
+      populateChooser(select: currentConfName)
+      guard configName != fallbackDefault else { return }  // the default itself failed: keep what is loaded, if anything
       loadConfigFile(fallbackDefault)
     }
 
@@ -240,11 +245,12 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
       return
     }
 
+    // Take on the new set only once it is read, so that edits are never written over a set that was not loaded
+    guard let mapping = KeyMapping.parseInputConf(at: confFilePath) else { fallback(); return }
+
     populateChooser(select: configName)
     currentConfName = configName
     currentConfFilePath = confFilePath
-
-    guard let mapping = KeyMapping.parseInputConf(at: currentConfFilePath) else { fallback(); return }
 
     mappingController.content = nil
     mappingController.add(contentsOf: mapping)
@@ -328,6 +334,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func duplicateConfFileAction(_ sender: AnyObject) {
+    guard currentConfFilePath != nil else { return }
     Utility.quickPromptPanel("config.duplicate", validator: configNameValidator, sheetWindow: addConfBtn.window) { newName in
       guard let newFilePath = self.newConfigFilePath(forName: newName) else { return }
 
@@ -366,6 +373,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func showConfFileAction(_ sender: AnyObject) {
+    guard currentConfFilePath != nil else { return }
     let url = URL(fileURLWithPath: currentConfFilePath)
     NSWorkspace.shared.activateFileViewerSelecting([url])
   }
@@ -409,7 +417,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
 
   @objc func removeKeyMappingAction(_ sender: ButtonWithObject) {
     guard isCurrentConfigEditable(), let km = sender.object else { return }
-    mappingController.remove(km)
+    mappingController.removeObject(km)
     NotificationCenter.default.post(Notification(name: .iinaKeyBindingChanged))
   }
 
@@ -480,7 +488,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   func isCurrentConfigEditable() -> Bool {
-    return KC.defaultConfigs[currentConfName] == nil
+    return currentConfName != nil && KC.defaultConfigs[currentConfName] == nil
   }
 
   private func setKeybindingsForPlayerCore() {

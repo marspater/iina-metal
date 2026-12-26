@@ -112,6 +112,8 @@ fileprivate class PluginInstallView: SettingsAccessory.Base {
     let panel = PluginStorePanel()
     panel.contentMaxSize = NSSize(width: 800, height: 600)
     view.window!.beginSheet(panel) { _ in
+      // The hosted SwiftUI view holds the panel.
+      panel.contentView = nil
       self.page.listView.reload()
     }
   }
@@ -220,6 +222,7 @@ fileprivate class PluginListView: SettingsAccessory.Base {
   }
 
   static var pluginHasUpdate: [String: Bool] = [:]
+  static var updating: Set<String> = []
   static var updateCheckFailed = false
   static var isCheckingForUpdates: Bool = false
 
@@ -319,21 +322,20 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         enabledSwitch.action = #selector(enabledSwitchAction)
 
         versionLabel = NSTextField(labelWithString: plugin.version)
-        versionLabel.textColor = .tertiaryLabelColor
+        versionLabel.textColor = .secondaryLabelColor
         versionLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
 
         updateBtn = NSButton()
         updateBtn.isBordered = false
         updateBtn.image = .sf("arrow.up.circle")
         updateBtn.contentTintColor = .systemOrange
-        updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         updateBtn.target = self
         updateBtn.action = #selector(updateBtnAction)
         updateBtn.setIconLabel(UIHelper.shared.localized("settings.update_plugin"))
 
         devLabel = NSTextField(labelWithString: "DEV")
         devLabel.isHidden = !plugin.isExternal
-        devLabel.textColor = .black
+        devLabel.textColor = .textBackgroundColor
         devLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize * 0.8, weight: .bold)
         devLabel.drawsBackground = true
         devLabel.backgroundColor = .systemIndigo
@@ -347,7 +349,6 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 
         self.progressIndicator = NSProgressIndicator()
         progressIndicator.style = .spinning
-        progressIndicator.isHidden = true
         progressIndicator.controlSize = .mini
 
         self.actionsBtn = NSButton()
@@ -391,12 +392,22 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
           .center(.y, with: self)
       } else {
         nameLabel.stringValue = plugin.name
-        versionLabel.stringValue = plugin.version
-        updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         devLabel.isHidden = !plugin.isExternal
         enabledSwitch.state = plugin.enabled ? .on : .off
         descLabel.stringValue = plugin.desc ?? "No description"
-        progressIndicator.isHidden = true
+      }
+      enabledSwitch.setAccessibilityLabel(plugin.name)
+      showUpdateState()
+    }
+
+    private func showUpdateState() {
+      let isUpdating = PluginListView.updating.contains(plugin.identifier)
+      versionLabel.stringValue = isUpdating ? NSLocalizedString("plugin.updating", comment: "") : plugin.version
+      updateBtn.isHidden = isUpdating || !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
+      progressIndicator.isHidden = !isUpdating
+      if isUpdating {
+        progressIndicator.startAnimation(nil)
+      } else {
         progressIndicator.stopAnimation(nil)
       }
     }
@@ -422,31 +433,22 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
     }
 
     @objc func updateBtnAction(_ sender: NSButton) {
-      self.versionLabel.stringValue = NSLocalizedString("plugin.updating", comment: "")
-      self.updateBtn.isHidden = true
-      self.progressIndicator.isHidden = false
-      self.progressIndicator.startAnimation(nil)
+      // Reloading the list during the download may point this cell at another plugin.
+      guard let plugin = self.plugin else { return }
+      PluginListView.updating.insert(plugin.identifier)
+      showUpdateState()
       Task { @MainActor in
-        let (res, newPlugin) = await self.pluginManager.update(self.plugin)
+        let (res, newPlugin) = await self.pluginManager.update(plugin)
+        PluginListView.updating.remove(plugin.identifier)
 
         if res == .noUpdate {
           PluginListView.pluginHasUpdate[plugin.identifier] = false
         } else if res == .installed, let newPlugin {
-          self.plugin = newPlugin
           PluginListView.pluginHasUpdate[newPlugin.identifier] = false
         }
         // labels and buttons will be reset on reload
-        reloadRow()
-        listView.showUpdateCount()
-      }
-    }
-
-    private func reloadRow() {
-      if let row = JavascriptPlugin.plugins.firstIndex(of: plugin) {
-        self.listView.tableView.reloadData(forRowIndexes: IndexSet([row]), columnIndexes: IndexSet([0]))
-      } else {
-        Logger.log("New plugin not found in plugin list after update")
         self.listView.tableView.reloadData()
+        listView.showUpdateCount()
       }
     }
   }
@@ -538,7 +540,11 @@ extension PluginListView {
 
 
 fileprivate class PluginDetailsWindow: NSWindow {
-  private unowned let plugin: JavascriptPlugin
+  private let plugin: JavascriptPlugin  // an update behind this sheet drops it from the list
+  /// The one that holds the settings in use: an update may have replaced the plugin meanwhile.
+  private var installedPlugin: JavascriptPlugin {
+    JavascriptPlugin.plugins.first { $0.identifier == plugin.identifier } ?? plugin
+  }
   private let okButton: NSButton
   private var webView: WKWebView!
   private let segControl: NSSegmentedControl
@@ -652,7 +658,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
   @objc private func changeTab(_ sender: NSSegmentedControl) {
     guard sender.selectedSegment != currentTab.rawValue else { return }
     // save settings to disk on tab change; it's fast so no need to check current tab
-    plugin.syncPreferences()
+    installedPlugin.syncPreferences()
 
     currentTab = .init(rawValue: sender.selectedSegment)!
 
@@ -776,7 +782,7 @@ fileprivate class PluginDetailsWindow: NSWindow {
   }
 
   @objc func dismissSheet() {
-    plugin.syncPreferences()
+    installedPlugin.syncPreferences()
     // The content controller retains its handler, which is this window.
     webView.configuration.userContentController.removeScriptMessageHandler(forName: "iina")
     window.endSheet(self)
@@ -856,15 +862,15 @@ extension PluginDetailsWindow: WKScriptMessageHandler, WKNavigationDelegate {
     if name == "set" {
       // null removes the key; a value a plist cannot hold would stop every later save
       if data[1] is NSNull {
-        plugin.preferences[prefName] = nil
+        installedPlugin.preferences[prefName] = nil
       } else if PropertyListSerialization.propertyList(data[1], isValidFor: .xml) {
-        plugin.preferences[prefName] = data[1]
+        installedPlugin.preferences[prefName] = data[1]
       } else {
         Logger.log("JS:\(plugin.name) Preference page: the value of \(prefName) cannot be saved", level: .error)
       }
     } else if name == "get" {
       var value: Any? = nil
-      if let v = plugin.preferences[prefName] {
+      if let v = installedPlugin.preferences[prefName] {
         value = v
       } else if let v = plugin.defaultPreferences[prefName] {
         value = v

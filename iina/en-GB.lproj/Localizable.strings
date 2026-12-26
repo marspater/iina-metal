@@ -914,7 +914,7 @@
 "settings.disableVolumeSliderScrolling.label" = "Prevent scroll wheel from changing volume";
 "settings.displayTimeAndBatteryInFullScreen.label" = "Display time and battery info when in full screen";
 "settings.enableOSD.label" = "Enable OSD";
-"settings.enableThumbnailForRemoteFiles.label" = "Include files on a mounted remote driv";
+"settings.enableThumbnailForRemoteFiles.label" = "Include files on a mounted remote drive";
 "settings.enableThumbnailPreview.label" = "Enable thumbnail preview";
 "settings.maxThumbnailPreviewCacheSize.label" = "Maximum cache size";
 "settings.oscPosition.items.0" = "Floating";

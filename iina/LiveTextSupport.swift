@@ -41,23 +41,13 @@ class LiveTextController: NSObject {
       && !mainWindow.videoZoom.isZoomed
   }
   private var wasUIHiddenByLiveText: Bool = false
+  private let prefObserver = Preference.Observer()
 
   init(mainWindow: MainWindowController) {
     self.mainWindow = mainWindow
     super.init()
 
-    UserDefaults.standard.addObserver(self, forKeyPath: PK.compactUI.rawValue, context: nil)
-  }
-
-  override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
-    guard let keyPath else { return }
-
-    switch keyPath {
-    case PK.compactUI.rawValue:
-      updateOverlayInsets()
-    default:
-      return
-    }
+    prefObserver.add(.compactUI) { [unowned self] _ in updateOverlayInsets() }
   }
 
   func updateOverlayInsets() {
@@ -143,6 +133,8 @@ extension LiveTextController: ImageAnalysisOverlayViewDelegate {
             liveTextLog("Image analysis results discarded due to change of player state")
             return
           }
+          // Only the latest overlay is remembered, so an earlier one goes now.
+          self.overlayView?.removeFromSuperview()
           let overlay = self.setupLiveTextOverlay()
           overlay.analysis = analysis
           overlay.frame = videoViewContainer.bounds

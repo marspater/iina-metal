@@ -91,13 +91,14 @@ class NSScrollView {
   var drawsBackground = true
   var documentView: Any?
 }
+var accepts = true
 class NSAlert {
   enum Style { case warning, informational }
   enum Response { case alertFirstButtonReturn, other }
   var messageText = "", informativeText = "", alertStyle = Style.warning, accessoryView: Any?
   func addButton(withTitle: String) {}
   func layout() {}
-  func beginSheetModal(for window: NSWindow) async -> Response { sheets += 1; return .alertFirstButtonReturn }
+  func beginSheetModal(for window: NSWindow) async -> Response { sheets += 1; return accepts ? .alertFirstButtonReturn : .other }
 }
 class PrefPluginPermissionListView {
   var translatesAutoresizingMaskIntoConstraints = false
@@ -118,7 +119,9 @@ func worded(_ language: String) -> Bool {
   let strings = NSDictionary(contentsOfFile: file) as? [String: String] ?? [:]
   return ["title", "message"].allSatisfy { strings["alert." + asked + "." + $0] != nil }
 }
-struct Dialog { func show(in window: NSWindow) async -> Bool { true } }
+/// What happens while a question is open, such as Reload All Plugins.
+var whileAsked: (() -> Void)?
+struct Dialog { func show(in window: NSWindow) async -> Bool { whileAsked?(); whileAsked = nil; return true } }
 enum Dialogs {
   static func ask(_ key: String, titleArgs: [CVarArg]? = nil, messageArgs: [CVarArg]? = nil) -> Dialog { asked = key; return Dialog() }
   static func alert(_ key: String, style: NSAlert.Style) -> Dialog { Dialog() }
@@ -133,6 +136,10 @@ class JavascriptPlugin: NSObject {
   let identifier: String, root: URL, isExternal: Bool
   var name = "p", version = "1.0", enabled = false
   var permissions: Set<String> = [], domainList: [String] = []
+  /// Subtitle providers as "identifier:name", added by loading and only removed by identifier.
+  static var providers: Set<String> = []
+  func registerSubProviders() { Self.providers.insert(identifier + ":" + name) }
+  func removeSubProviders() { Self.providers = Self.providers.filter { !$0.hasPrefix(identifier + ":") } }
   let githubRepo: String? = "a/b", githubVersion: Int? = 1
   init(_ identifier: String, _ folder: URL, external: Bool = false) {
     self.identifier = identifier
@@ -146,6 +153,10 @@ class JavascriptPlugin: NSObject {
   static func create(fromGitURL url: String) throws -> JavascriptPlugin { next }
   func updated() throws -> JavascriptPlugin? { JavascriptPlugin.next }
   @discardableResult func normalizePath() -> Bool { true }
+  /// The settings, and those in the file: a new version starts from the file.
+  static var saved: [String: String] = [:]
+  lazy var preferences: String? = Self.saved[identifier]
+  func syncPreferences() { Self.saved[identifier] = preferences }
   func reloadGlobalInstance() {}
   func unloadGlobalInstance() {}
   ${whole(plugin, "var developmentLinks: [URL]")}
@@ -274,6 +285,60 @@ let inPlace = fresh("dev.inplace", "plugins/inplace.iinaplugin-dev", external: t
 JavascriptPlugin.plugins = [inPlace]
 _ = await manager.uninstall(inPlace)
 print("a development folder that is not a link is kept=\\(inPlace.intact)")
+
+// The list is replaced or reordered while a question is open
+let kept = fresh("b.kept", "kept"), replaced = fresh("b.replaced", "replaced")
+let update = fresh("b.replaced", "replacement")
+JavascriptPlugin.plugins = [kept, replaced]
+whileAsked = { JavascriptPlugin.plugins = [replaced, kept] }
+var result = await install(update)
+print("a reorder during the question replaces the right plugin=\\(result == .reinstalled && JavascriptPlugin.plugins == [update, kept] && kept.intact && !replaced.intact)")
+
+let only = fresh("b.only", "only"), back = fresh("b.only", "only-again")
+JavascriptPlugin.plugins = [only]
+whileAsked = { JavascriptPlugin.plugins = [] }
+result = await install(back)
+print("a plugin gone during the question is installed=\\(result == .installed && JavascriptPlugin.plugins == [back])")
+
+let stale = fresh("b.reload", "reload")
+let loaded = fresh("b.reload", "reload")
+loaded.enabled = true
+JavascriptPlugin.plugins = [stale]
+whileAsked = { JavascriptPlugin.plugins = [loaded] }
+let removed = await manager.uninstall(stale)
+print("uninstalling after a reload takes the loaded plugin=\\(removed && JavascriptPlugin.plugins.isEmpty && !loaded.enabled)")
+
+// Subtitle providers follow the plugin that stays installed
+func versions(of id: String) -> (old: JavascriptPlugin, new: JavascriptPlugin) {
+  let old = fresh(id, id + "-old"), new = fresh(id, id + "-new")
+  old.name = "old"
+  new.name = "new"
+  old.enabled = true
+  new.enabled = true
+  new.permissions = ["network-request"]
+  JavascriptPlugin.plugins = [old]
+  JavascriptPlugin.providers = []
+  old.registerSubProviders()
+  new.registerSubProviders()
+  JavascriptPlugin.next = new
+  return (old, new)
+}
+_ = await manager.update(versions(of: "c.updated").old)
+print("an update drops the old version's providers=\\(JavascriptPlugin.providers == ["c.updated:new"])")
+accepts = false
+_ = await manager.update(versions(of: "c.declined").old)
+print("a declined update keeps only the installed providers=\\(JavascriptPlugin.providers == ["c.declined:old"])")
+_ = await install(versions(of: "c.refused").new)
+print("so does a declined reinstall=\\(JavascriptPlugin.providers == ["c.refused:old"])")
+accepts = true
+let edited = versions(of: "d.updated")
+edited.old.preferences = "changed"
+_ = await manager.update(edited.old)
+print("an update keeps settings not saved yet=\\(edited.new.preferences == "changed")")
+let reinstalled = versions(of: "d.reinstalled")
+reinstalled.old.preferences = "changed"
+_ = await install(reinstalled.new)
+print("so does a reinstall=\\(reinstalled.new.preferences == "changed")")
 `,
   [],
   [
@@ -300,6 +365,14 @@ print("a development folder that is not a link is kept=\\(inPlace.intact)")
     "a failed unlink is not an uninstall",
     "links that cannot be listed are not an uninstall",
     "a development folder that is not a link is kept",
+    "a reorder during the question replaces the right plugin",
+    "a plugin gone during the question is installed",
+    "uninstalling after a reload takes the loaded plugin",
+    "an update drops the old version's providers",
+    "a declined update keeps only the installed providers",
+    "so does a declined reinstall",
+    "an update keeps settings not saved yet",
+    "so does a reinstall",
   ]
 );
 
@@ -396,6 +469,60 @@ print("a development folder that is not a link cannot be=\\(!folder.enabled && !
 );
 
 // ---------------------------------------------------------------------------
+// One finished update leaves the others alone
+// ---------------------------------------------------------------------------
+
+run(
+  "plugin updates",
+  `
+import Cocoa
+class JavascriptPlugin {
+  let identifier: String, version = "1"
+  init(_ id: String) { identifier = id }
+}
+enum Result { case noUpdate, installed }
+class Manager {
+  var running: [String: CheckedContinuation<Void, Never>] = [:]
+  @MainActor func update(_ plugin: JavascriptPlugin) async -> (Result, JavascriptPlugin?) {
+    await withCheckedContinuation { running[plugin.identifier] = $0 }
+    return (.noUpdate, nil)
+  }
+}
+class Table { var rows: [PluginListView.ItemView] = []; func reloadData() { rows.forEach { $0.showUpdateState() } } }
+class PluginListView {
+  class ItemView: NSObject {
+    var plugin: JavascriptPlugin!
+    let versionLabel = NSTextField(labelWithString: ""), updateBtn = NSButton(), progressIndicator = NSProgressIndicator()
+    let pluginManager = Manager()
+    var listView: PluginListView!
+    ${whole(page, "private func showUpdateState()").replace("private ", "")}
+    ${whole(page, "@objc func updateBtnAction(")}
+  }
+  static var pluginHasUpdate = ["a": true, "b": true]
+  static var updating: Set<String> = []
+  let tableView = Table()
+  func showUpdateCount() {}
+}
+let list = PluginListView()
+let rows = ["a", "b"].map { id in
+  let row = PluginListView.ItemView()
+  row.plugin = JavascriptPlugin(id); row.listView = list
+  return row
+}
+list.tableView.rows = rows
+rows.forEach { $0.updateBtnAction($0.updateBtn) }
+func wait(_ done: () -> Bool) async { for _ in 0..<500 where !done() { try! await Task.sleep(nanoseconds: 10_000_000) } }
+await wait { rows.allSatisfy { !$0.pluginManager.running.isEmpty } }
+rows[0].pluginManager.running["a"]!.resume()
+await wait { !PluginListView.updating.contains("a") }
+print("a finished update is shown as such=\\(rows[0].versionLabel.stringValue == "1" && rows[0].progressIndicator.isHidden && rows[0].updateBtn.isHidden)")
+print("the other one stays busy=\\(rows[1].versionLabel.stringValue != "1" && !rows[1].progressIndicator.isHidden && rows[1].updateBtn.isHidden)")
+`,
+  [],
+  ["a finished update is shown as such", "the other one stays busy"]
+);
+
+// ---------------------------------------------------------------------------
 // B24: key listeners
 // ---------------------------------------------------------------------------
 
@@ -440,8 +567,9 @@ run(
   `
 import Foundation
 ${LOGGER}
-class Plugin { var preferences: [String: Any] = [:]; let name = "p" }
-let plugin = Plugin()
+class JavascriptPlugin { static var plugins: [JavascriptPlugin] = []; var preferences: [String: Any] = [:]; let name = "p", identifier = "p" }
+let plugin = JavascriptPlugin()
+${whole(page, "private var installedPlugin")}
 func post(_ prefName: String, _ value: Any) {
   let name = "set"
   let data: [Any] = [prefName, value]
@@ -457,9 +585,13 @@ print("null removes the key=\\(plugin.preferences["a"] == nil && writable())")
 post("b", 1)
 post("b", [1, NSNull()] as [Any])
 print("a value a plist cannot hold is refused=\\(plugin.preferences["b"] as? Int == 1 && writable())")
+let updated = JavascriptPlugin()
+JavascriptPlugin.plugins = [updated]
+post("c", "y")
+print("after an update the new version gets the value=\\(updated.preferences["c"] as? String == "y" && plugin.preferences["c"] == nil)")
 `,
   [],
-  ["a value is saved", "null removes the key", "a value a plist cannot hold is refused"]
+  ["a value is saved", "null removes the key", "a value a plist cannot hold is refused", "after an update the new version gets the value"]
 );
 
 // ---------------------------------------------------------------------------

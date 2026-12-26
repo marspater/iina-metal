@@ -30,7 +30,7 @@ final class PlaySliderLoopKnob: NSView {
   /// A Boolean value indicating whether the view uses a flipped coordinate system.
   ///
   /// Knobs match the behavior of the slider.
-  override var isFlipped: Bool { slider.isFlipped }
+  override var isFlipped: Bool { slider?.isFlipped ?? true }  // AppKit may ask while the slider is freed
 
   // MARK:- Private Properties
 
@@ -46,7 +46,7 @@ final class PlaySliderLoopKnob: NSView {
   // The x coordinate of the last mouse location when dragging.
   private var lastDragLocation: CGFloat = 0
 
-  private var slider: PlaySlider!
+  private weak var slider: PlaySlider!
 
   /// The knob's x coordinate associated with the current value.
   ///

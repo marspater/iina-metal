@@ -69,7 +69,7 @@ class DurationDisplayTextField: NSTextField {
     case .duration: "osc.duration"
     case .remaining: "osc.remaining_time"
     }
-    setAccessibilityLabel(NSLocalizedString(labelKey, comment: labelKey))
+    setAccessibilityLabel(UIHelper.string(labelKey))
     setAccessibilityRole(mode == .current ? .staticText : .button)
     setAccessibilityValue(stringValue)
   }

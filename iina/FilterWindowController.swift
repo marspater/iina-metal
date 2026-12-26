@@ -310,6 +310,8 @@ extension FilterWindowController: NSTableViewDelegate, NSTableViewDataSource {
     guard let value = object as? String, tableColumn?.identifier == .value else { return }
 
     if tableView == currentFiltersTableView {
+      // The list may have changed while the cell was being edited.
+      guard filters.indices.contains(row) else { return }
       if let newFilter = MPVFilter(rawString: value) {
         filters[row] = newFilter
         setFilters()

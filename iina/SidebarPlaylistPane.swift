@@ -201,7 +201,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     case .file: "playlist.loop_file"
     case .playlist: "playlist.loop_playlist"
     }
-    loopBtn.setAccessibilityValue(NSLocalizedString(stateKey, comment: stateKey))
+    loopBtn.setAccessibilityValue(UIHelper.string(stateKey))
   }
 
   func updateShuffleBtnStatus() {
@@ -467,7 +467,7 @@ extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
     do {
       let indexesData = try NSKeyedArchiver.archivedData(withRootObject: rowIndexes, requiringSecureCoding: true)
       let filePaths = player.info.$playlist.withLock { playlist in
-        rowIndexes.map { playlist[$0].filename }
+        rowIndexes.compactMap { playlist[at: $0]?.filename }
       }
       pboard.declareTypes([.iinaPlaylistItem, .nsFilenames], owner: tableView)
       pboard.setData(indexesData, forType: .iinaPlaylistItem)
@@ -485,8 +485,8 @@ extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
       // Files on a remote volume are accepted before the volume has answered.
       var accepted = true
       Utility.whenVolumesRespond(to: paths) { [self] in
-        let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.map {
-          $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)!
+        let playableFiles = Utility.resolveURLs(player.getPlayableFiles(in: paths.compactMap {
+          $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0)
         }))
         accepted = playableFiles.count != 0
         guard accepted else { return }

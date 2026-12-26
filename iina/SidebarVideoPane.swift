@@ -212,7 +212,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
   }
 
   class ScrollView: NSScrollView {
-    var parent: HorizontalScrollViewWithIndicator!
+    weak var parent: HorizontalScrollViewWithIndicator!
 
     override init(frame frameRect: NSRect) {
       super.init(frame: frameRect)
@@ -253,7 +253,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
       let originX      = contentView.bounds.origin.x
 
       guard contentWidth > visibleWidth else {
-        parent.indicatorDirection = .hidden
+        parent?.indicatorDirection = .hidden
         return
       }
 
@@ -261,7 +261,7 @@ fileprivate class HorizontalScrollViewWithIndicator: NSView {
       let hasTrailing  = originX <= eps
       let hasLeading = originX + visibleWidth >= contentWidth - eps
 
-      parent.indicatorDirection = hasLeading ? .leading : hasTrailing ? .trailing : .hidden
+      parent?.indicatorDirection = hasLeading ? .leading : hasTrailing ? .trailing : .hidden
     }
 
     /// Translate vertical scrolling events to horizontal for mouse control
@@ -316,6 +316,7 @@ fileprivate class AspectRatioView: HorizontalScrollViewWithIndicator {
 
     self.input = NSTextField()
     input.usesSingleLineMode = true
+    input.setAccessibilityLabel(ui.localized("sidebar.aspect_ratio"))
     input.size(width: 40, height: 24)
     input.target = self
     input.action = #selector(aspectRatioAction)
@@ -659,6 +660,7 @@ fileprivate class EqualizerView: NSView {
       let label = ui.label("sidebar.\(c.labelKey)", isSmall: true, canCompress: false)
 
       let slider = NSSlider()
+      slider.setAccessibilityLabel(label.stringValue)
       slider.tag = c.tag
       slider.controlSize = .small
       slider.minValue = -100

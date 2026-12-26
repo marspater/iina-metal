@@ -100,6 +100,7 @@ fileprivate class SliderView: SettingsAccessory.Base {
     label.translatesAutoresizingMaskIntoConstraints = false
     let slider = NSSlider()
     slider.translatesAutoresizingMaskIntoConstraints = false
+    slider.setAccessibilityLabel(label.stringValue)
 
     slider.allowsTickMarkValuesOnly = true
     slider.numberOfTickMarks = 4

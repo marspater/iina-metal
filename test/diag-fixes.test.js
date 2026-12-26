@@ -1,8 +1,8 @@
 "use strict";
 
 // F3: the Inspector's Diagnostics tab. The text is compiled as it is with stand-in mpv values, and the
-// window controller runs with real AppKit controls, never shown, against a stand-in player and a
-// private pasteboard.
+// window controller runs with real AppKit controls, never shown, against a stand-in player and
+// pasteboard.
 //
 //   node test/diag-fixes.test.js
 
@@ -64,8 +64,15 @@ const cut = (from, to) => {
 };
 
 const STAND_INS = `
-// Shadows AppKit's class, so the copy button writes to a pasteboard of its own.
-enum NSPasteboard { static let general = AppKit.NSPasteboard.withUniqueName() }
+// Shadows AppKit's class, so the copy button leaves the clipboard alone. In memory, as under load the real service
+// now and then returns nothing.
+final class NSPasteboard {
+  static let general = NSPasteboard()
+  private var text: String?
+  func clearContents() { text = nil }
+  func setString(_ string: String, forType type: AppKit.NSPasteboard.PasteboardType) { text = string }
+  func string(forType type: AppKit.NSPasteboard.PasteboardType) -> String? { text }
+}
 enum Preference {
   enum Key: String { case compactUI }
   static func bool(for key: Key) -> Bool { false }
@@ -137,7 +144,6 @@ if let button = shown.view.subviews.compactMap({ $0 as? NSButton }).first {
 }
 let copied = board.string(forType: .string) ?? ""
 print("copied", copied.split(separator: "\\n").first.map(String.init) ?? "nothing")
-board.releaseGlobally()
 `;
 
 const window = cut("fileprivate let topPadding", "extension NSGridView");

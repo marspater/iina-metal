@@ -41,14 +41,14 @@ class SettingsPageUtilities: SettingsPage {
         SettingsList(title: .text_DefaultApplication) {
           SettingsItem.General(title: .text_SetIINAAsTheDefault)
             .image(name: ["app.badge.checkmark.fill", "app"])
-            .extraViews(actionButton(action: #selector(setIINAAsDefaultAction)))
+            .extraViews(actionButton(.text_SetIINAAsTheDefault, action: #selector(setIINAAsDefaultAction)))
         }
       }
       section {
         SettingsList(title: .text_RestoreAlerts) {
           SettingsItem.General(title: .text_RestoreSuppressedAlerts)
             .image(name: "arrow.counterclockwise")
-            .extraViews(actionButton(action: #selector(resetSuppressedAlertsBtnAction)))
+            .extraViews(actionButton(.text_RestoreSuppressedAlerts, action: #selector(resetSuppressedAlertsBtnAction)))
             .hasDescription(content: .text_RestoreAllAlertsThat)
         }
       }
@@ -56,15 +56,15 @@ class SettingsPageUtilities: SettingsPage {
         SettingsList(title: .text_ClearCache) {
           SettingsItem.General(title: .text_ClearSavedPlaybackProgress)
             .image(name: "clock")
-            .extraViews(actionButton(action: #selector(clearWatchLaterBtnAction), symbolName: ["trash"]))
+            .extraViews(actionButton(.text_ClearSavedPlaybackProgress, action: #selector(clearWatchLaterBtnAction), symbolName: ["trash"]))
             .hasDescription(content: .text_DeleteAllWatchLater)
           SettingsItem.General(title: .text_ClearPlaybackHistory)
             .image(name: ["document.badge.clock", "doc.badge.clock", "doc"])
-            .extraViews(actionButton(action: #selector(clearHistoryBtnAction), symbolName: ["trash"]))
+            .extraViews(actionButton(.text_ClearPlaybackHistory, action: #selector(clearHistoryBtnAction), symbolName: ["trash"]))
             .hasDescription(content: .text_DeleteAllPlaybackHistories)
           SettingsItem.General(title: .text_ClearThumbnailCache)
             .image(name: "photo")
-            .extraViews(thumbCacheSizeLabel, actionButton(action: #selector(clearCacheBtnAction), symbolName: ["trash"]))
+            .extraViews(thumbCacheSizeLabel, actionButton(.text_ClearThumbnailCache, action: #selector(clearCacheBtnAction), symbolName: ["trash"]))
         }
       }
       section {
@@ -78,8 +78,10 @@ class SettingsPageUtilities: SettingsPage {
     }
   }
 
-  private func actionButton(action: Selector, symbolName: [String] = []) -> NSButton {
-    return NSButton(title: "", image: .sf(symbolName + ["arrow.right"])!, target: self, action: action)
+  private func actionButton(_ title: SettingsLocalization.Key, action: Selector, symbolName: [String] = []) -> NSButton {
+    let button = NSButton(title: "", image: .sf(symbolName + ["arrow.right"])!, target: self, action: action)
+    button.setIconLabel(ui.localized(title))
+    return button
   }
 
   private var cacheStatRequest = 0

@@ -51,27 +51,29 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     Utility.revealInFinder([url])
   }
 
-  @objc func menuDeleteCurrentFile(_ sender: NSMenuItem) {
+  private func deleteCurrentFile(_ delete: (_ url: URL) throws -> Void) {
     guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
+    func playlist() -> [[String: Any]] { player.mpv.getNode(MPVProperty.playlist) as? [[String: Any]] ?? [] }
+    // Deleting can take a while, and an index may stand for another entry by then.
+    let id = playlist().first { $0["current"] as? Bool == true }?["id"] as? Int64
     do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      player.playlistRemove(index)
-      try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+      try delete(url)
     } catch let error {
       Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
+      return
     }
+    if let id, let index = playlist().firstIndex(where: { $0["id"] as? Int64 == id }) {
+      player.playlistRemove(index)
+    }
+  }
+
+  @objc func menuDeleteCurrentFile(_ sender: NSMenuItem) {
+    deleteCurrentFile { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
   }
 
   // currently only being used for key command
   @objc func menuDeleteCurrentFileHard(_ sender: NSMenuItem) {
-    guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
-    do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      player.playlistRemove(index)
-      try FileManager.default.removeItem(at: url)
-    } catch let error {
-      Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
-    }
+    deleteCurrentFile { try FileManager.default.removeItem(at: $0) }
   }
 
 }
@@ -91,6 +93,7 @@ extension MainMenuActionHandler {
   @objc func menuStop(_ sender: NSMenuItem) {
     // FIXME: handle stop
     player.sendOSD(.stop)
+    player.cancelWaitingOpen()
     player.stop()
   }
 
@@ -305,11 +308,11 @@ extension MainMenuActionHandler {
   }
 
   @objc func menuChangeVolume(_ sender: NSMenuItem) {
-    if let volumeDelta = sender.representedObject as? Int {
-      let newVolume = Double(volumeDelta) + player.info.volume
+    if let volumeDelta = sender.representedObject as? Double {
+      let newVolume = volumeDelta + player.info.volume
       player.setVolume(newVolume)
     } else {
-      Logger.log("sender.representedObject is not int in menuChangeVolume()", level: .error)
+      Logger.log("sender.representedObject is not Double in menuChangeVolume()", level: .error)
     }
   }
 
@@ -406,7 +409,9 @@ extension MainMenuActionHandler {
 
     player.isSearchingOnlineSubtitle = true
     OnlineSubtitle.search(forFile: url, player: player, providerID: sender.representedObject as? String) { urls in
-      if urls.isEmpty {
+      if self.player.info.currentURL != url {
+        Logger.log("Not loading downloaded subtitles, another file is playing now")
+      } else if urls.isEmpty {
         self.player.sendOSD(.foundSub(0))
       } else {
         for url in urls {

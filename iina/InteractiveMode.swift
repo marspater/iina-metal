@@ -122,7 +122,8 @@ class InteractiveModeController: NSObject {
     predefinedAspectSegment.selectedSegment = -1
   }
 
-  func exit(then: @escaping () -> Void = {}) {
+  /// `resume: false` is for a player that is closing or opening another file: nothing is started or analyzed again.
+  func exit(resume: Bool = true, then: @escaping () -> Void = {}) {
     guard isActive, let window = mainWindow.window else { return }
     let player = mainWindow.player
     isActive = false
@@ -142,6 +143,7 @@ class InteractiveModeController: NSObject {
     then()
     // "Custom…" stays selected in the sidebar when the crop is cancelled.
     player.postNotification(.iinaVideoParamsChanged)
+    guard resume else { return }
     if isPausedPriorToInteractiveMode {
       mainWindow.liveText.requestAnalysis()
     } else {
@@ -150,10 +152,10 @@ class InteractiveModeController: NSObject {
   }
 
   func selectedRectUpdated() {
-    guard mainWindow.interactiveMode.isActive else { return }
+    guard mainWindow.interactiveMode.isActive, let videoHeight = mainWindow.player.info.videoHeight else { return }
     let rect = cropBoxView.selectedRect
     cropx = Int(rect.minX)
-    cropy = Int(CGFloat(mainWindow.player.info.videoHeight!) - rect.height - rect.minY)
+    cropy = Int(CGFloat(videoHeight) - rect.height - rect.minY)
     cropw = Int(rect.width)
     croph = Int(rect.height)
     cropRectLabel.stringValue = readableCropString

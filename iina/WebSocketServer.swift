@@ -104,6 +104,8 @@ class WebSocketServer {
        connection.receiveMessage { [weak self, subsystem] (data, context, isComplete, error) in
         guard self != nil else { return }
         let opcode = (context?.protocolMetadata.first as? NWProtocolWebSocket.Metadata)?.opcode
+        // A refused web page ends without a frame. Only a cancelled connection is dropped from the list.
+        guard error == nil, let opcode, opcode != .close else { connection.cancel(); return }
         // An empty message has no data. Without the next receive the connection would go silent.
         let isEmptyMessage = data == nil && error == nil && (opcode == .text || opcode == .binary)
         if let data = isEmptyMessage ? Data() : data, let context {

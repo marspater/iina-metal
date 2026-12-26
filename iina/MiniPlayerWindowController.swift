@@ -323,7 +323,7 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
 
     self.closeButton = NSButton()
     closeButton.image = .sf("xmark.circle.fill")
-    closeButton.action = #selector(self.close)
+    closeButton.action = #selector(closeBtnAction(_:))
     closeButton.target = self
     self.backButton = NSButton()
     backButton.image = .sf("arrow.uturn.backward.circle.fill")
@@ -593,8 +593,8 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
 
   func handleVolumePopover(_ isTrackpadBegan: Bool, _ isTrackpadEnd: Bool, _ isMouse: Bool) {
     hideVolumeControlTask?.cancel()
-    hideVolumeControlTask = DispatchWorkItem {
-      self.hideVolumeControl()
+    hideVolumeControlTask = DispatchWorkItem { [weak self] in
+      self?.hideVolumeControl()
     }
     if isTrackpadBegan {
       showVolumePopover(animated: false)
@@ -705,6 +705,11 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     }
     Preference.set(isVideoVisible, for: .musicModeShowAlbumArt)
     syncButtonStatus()
+  }
+
+  @objc func closeBtnAction(_ sender: NSButton) {
+    player.cancelWaitingOpen()
+    close()
   }
 
   @IBAction func backBtnAction(_ sender: NSButton) {

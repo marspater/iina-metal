@@ -283,4 +283,79 @@ _ = Client().downloadFileContents(URL(string: "https://example.com/subtitle")!)
   check("a web address loses its query and fragment", detect.basename("HTTPS://host/v/Clip_180x180.mp4?t=a/b#top"), "Clip_180x180");
 }
 
+// Force matching leaves no cycle between videos and subtitles, and the preferred subtitles come first
+{
+  const matcher = "iina/AutoFileMatcher.swift";
+  const said = swift("subtitle matching", `import Foundation
+struct Preference {
+  enum Key { case subAutoLoadIINA, subAutoLoadPriorityString }
+  enum IINAAutoLoadAction {
+    case disabled, containingName
+    func shouldLoadSubsMatchedByIINA() -> Bool { false }
+    func shouldLoadSubsContainingVideoName() -> Bool { true }
+  }
+  static func \`enum\`<T>(for key: Key) -> T { IINAAutoLoadAction.containingName as! T }
+  static func string(for key: Key) -> String? { "b, c" }
+}
+enum ObjcUtils { static func levDistance(_ a: String, and b: String) -> UInt { 0 } }
+extension String {
+  func countOccurrences(of part: String, in range: Range<Index>?) -> Int { components(separatedBy: part).count - 1 }
+}
+@propertyWrapper final class Atomic<T> {
+  var wrappedValue: T
+  init(wrappedValue: T) { self.wrappedValue = wrappedValue }
+  var projectedValue: Atomic<T> { self }
+  func withLock<R>(_ body: (inout T) throws -> R) rethrows -> R { try body(&wrappedValue) }
+}
+${declaration("iina/FileGroup.swift", "class FileInfo: Hashable")}
+struct Expired: Error {}
+final class Info {
+  @Atomic var matchedSubs: [String: [URL]] = [:]
+  var currentVideosInfo: [FileInfo] = []
+}
+struct Player { let info = Info() }
+final class Matcher {
+  let player = Player()
+  var mediaFiles: [FileInfo] = [], subtitles: [FileInfo] = [], unmatchedVideos: [FileInfo] = []
+  var ticketsLeft = Int.max
+  func checkTicket() throws {
+    ticketsLeft -= 1
+    if ticketsLeft < 0 { throw Expired() }
+  }
+  func log(_ message: String, level: Level = .debug) {}
+  enum Level { case verbose, debug, warning }
+${declaration(matcher, "private func forceMatchUnmatchedVideos()")}
+${declaration(matcher, "private func matchSubs(withMatchedSeries")}
+  func force() throws { try forceMatchUnmatchedVideos() }
+  func match() throws { try matchSubs(withMatchedSeries: [:]) }
+}
+func file(_ name: String) -> FileInfo { FileInfo(URL(fileURLWithPath: "/m/" + name)) }
+struct Weak { weak var file: FileInfo? }
+
+// left after force matching: in full, and when the ticket expires halfway
+for tickets in [Int.max, 3] {
+  var kept: [Weak] = []
+  do {
+    let matcher = Matcher()
+    matcher.ticketsLeft = tickets
+    let videos = [file("one.mkv"), file("two.mkv")], subs = [file("x.srt"), file("y.srt")]
+    matcher.mediaFiles = videos
+    matcher.unmatchedVideos = videos
+    matcher.subtitles = subs
+    try? matcher.force()
+    kept = (videos + subs).map { Weak(file: $0) }
+  }
+  print(kept.filter { $0.file != nil }.count)
+}
+
+let matcher = Matcher()
+matcher.mediaFiles = [file("movie.mkv")]
+matcher.subtitles = ["movie.a.srt", "movie.b.srt", "movie.c.srt"].map(file)
+try! matcher.match()
+print(matcher.player.info.matchedSubs["/m/movie.mkv"]!.map(\\.lastPathComponent).joined(separator: " "))
+`);
+  if (said !== null) check("no file of a force match stays, and subtitles with priority strings come first",
+    said.split("\n"), ["0", "0", "movie.b.srt movie.c.srt movie.a.srt"]);
+}
+
 finish("MEDIA CHECKS");

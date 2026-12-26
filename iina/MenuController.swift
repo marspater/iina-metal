@@ -465,7 +465,7 @@ class MenuController: NSObject, NSMenuDelegate {
     let chapters = info.chapters
     let padder = { (time: String) -> String in
       let standard = (chapters.last?.time.stringRepresentation ?? "").reversed()
-      return String((time.reversed() + standard[standard.index(standard.startIndex, offsetBy: time.count)...].map {
+      return String((time.reversed() + standard.dropFirst(time.count).map {
         $0 == ":" ? ":" : "0"
       }).reversed())
     }

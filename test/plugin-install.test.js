@@ -168,7 +168,7 @@ check("the download URL reaches the shell as an argument", /"sh", githubMasterUR
 
 // The command-line tool packs with an argument array, so a space or quote in a path is harmless.
 const cli = src.read("iina-plugin/main.swift") || "";
-check("pack runs zip without a shell", /\["\/usr\/bin\/zip", "-ryq", packagePath/.test(cli), true);
+check("pack runs zip without a shell", /\["\/usr\/bin\/zip", "-ryq", newPath/.test(cli), true);
 check("--url reaches its shell as an argument", /"bash", "\\\(templateURL\)"\]/.test(cli), true);
 
 // An external URL with a repeated query key must not trap.

@@ -214,6 +214,7 @@ class VideoView: NSView {
   }
 
   override func draggingEnded(_ sender: NSDraggingInfo) {
+    destroyTimer()
     if playlistShown {
       player.mainWindow.sidebars.hideAllSideBars()
     }

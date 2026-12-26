@@ -122,6 +122,15 @@ class UIHelper {
     spacing.use { [weak stackView] in
       stackView?.spacing = $0
     }
+    // In a row, a control belongs to the label before it.
+    var name: String?
+    for view in views {
+      if let label = view as? NSTextField, !label.isEditable {
+        name = label.stringValue
+      } else if let name {
+        view.nameControls(name)
+      }
+    }
     return stackView
   }
 

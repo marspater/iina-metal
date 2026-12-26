@@ -97,6 +97,19 @@ class Utility {
     }
   }
 
+  /// Shows an alert from code that runs in a block of the main queue, or on another thread.
+  ///
+  /// `showAlert` returns when the alert is closed. In a block of the main queue it holds up the queue until then, and with it
+  /// all events from mpv, the hooks mpv waits for, and quitting. The run loop shows this one, so the queue keeps running.
+  static func showAlertOutsideMainQueue(_ key: String, arguments: [CVarArg]? = nil) {
+    RunLoop.main.perform(inModes: [.default]) {
+      // A player in this list shuts down only when the application quits, and that waits behind an alert shown first.
+      guard !PlayerCore.playerCores.contains(where: { $0.info.state == .shutDown }) else { return }
+      showAlert(key, arguments: arguments)
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
   // MARK: - Panels, Alerts
 
   /**
@@ -570,7 +583,7 @@ class Utility {
         if responds {
           body()
         } else {
-          showAlert("volume_not_responding", arguments: [(late as NSString).lastPathComponent])
+          showAlertOutsideMainQueue("volume_not_responding", arguments: [(late as NSString).lastPathComponent])
         }
       }
     }

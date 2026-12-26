@@ -224,7 +224,17 @@ function at(ref) {
   };
 }
 
-module.exports = {
+// Swift that keeps the defaults of a test program in memory. The real ones are one file per program name, which two runs
+// at the same time would share, and which stays behind in the Preferences folder.
+const memoryDefaults = `final class UserDefaults: NSObject {
+  static let standard = UserDefaults()
+  private var values: [String: Any] = [:]
+  func set(_ value: Any, forKey key: String) { willChangeValue(forKey: key); values[key] = value; didChangeValue(forKey: key) }
+  func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+  override func value(forUndefinedKey key: String) -> Any? { values[key] }
+}`;
+
+module.exports = { memoryDefaults,
   REPO: REPO,
   TEXT_EXTENSIONS: TEXT_EXTENSIONS,
   at: at,

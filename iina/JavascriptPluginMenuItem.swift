@@ -16,7 +16,7 @@ import JavaScriptCore
   var enabled: Bool { get set }
   var keyBinding: String? { get set }
 
-  func addSubMenuItem(_ item: JavascriptPluginMenuItem) -> Self
+  func addSubMenuItem(_ item: JavascriptPluginMenuItem?) -> Self
 }
 
 class JavascriptPluginMenuItem: NSObject, JavascriptPluginMenuItemExportable {
@@ -69,7 +69,9 @@ class JavascriptPluginMenuItem: NSObject, JavascriptPluginMenuItemExportable {
     }
   }
 
-  func addSubMenuItem(_ item: JavascriptPluginMenuItem) -> Self {
+  func addSubMenuItem(_ item: JavascriptPluginMenuItem?) -> Self {
+    // JavaScript passes null, undefined or nothing as nil.
+    guard let item else { return self }
     self.items.append(item)
     return self
   }

@@ -12,7 +12,7 @@ import JavaScriptCore
 @objc protocol JavascriptAPIMenuExportable: JSExport {
   func item(_ title: String, _ action: JSValue, _ options: JSValue) -> JavascriptPluginMenuItem
   func separator() -> JavascriptPluginMenuItem
-  func addItem(_ item: JavascriptPluginMenuItem)
+  func addItem(_ item: JavascriptPluginMenuItem?)
   func items() -> [JavascriptPluginMenuItem]
   func removeAt(_ index: Int) -> Bool
   func removeAllItems()
@@ -40,7 +40,12 @@ class JavascriptAPIMenu: JavascriptAPI, JavascriptAPIMenuExportable {
     return item
   }
 
-  func addItem(_ item: JavascriptPluginMenuItem) {
+  func addItem(_ item: JavascriptPluginMenuItem?) {
+    // JavaScript passes null, undefined or nothing as nil.
+    guard let item else {
+      throwError(withMessage: "menu.addItem requires a menu item.")
+      return
+    }
     pluginInstance?.menuItems.append(item)
   }
 
@@ -52,23 +57,28 @@ class JavascriptAPIMenu: JavascriptAPI, JavascriptAPIMenuExportable {
     guard let pluginInstance, let item = pluginInstance.menuItems[at: index] else {
       return false
     }
-    if let action = item.action {
-      JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
-    }
     pluginInstance.menuItems.remove(at: index)
+    releaseActions(of: [item])
     return true
+  }
+
+  /// Lets go of the actions of removed items, except for those also found under an item that stays.
+  private func releaseActions(of removed: [JavascriptPluginMenuItem]) {
+    var kept: Set<JavascriptPluginMenuItem> = []
+    pluginInstance?.menuItems.forEach { $0.forAllSubItems { kept.insert($0) } }
+    removed.forEach {
+      $0.forAllSubItems {
+        guard let action = $0.action, !kept.contains($0) else { return }
+        JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
+      }
+    }
   }
 
   func removeAllItems() {
     guard let pluginInstance else { return }
-    for item in pluginInstance.menuItems {
-      item.forAllSubItems {
-        if let action = $0.action {
-          JSContext.current()!.virtualMachine.removeManagedReference(action, withOwner: self)
-        }
-      }
-    }
+    let removed = pluginInstance.menuItems
     pluginInstance.menuItems.removeAll()
+    releaseActions(of: removed)
   }
 
   func forceUpdate() {
