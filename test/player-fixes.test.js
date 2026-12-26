@@ -1376,12 +1376,13 @@ ${EMIT}
   if (said) check("B18: History reads the progress after mpv has written it", said, ["written", "read a.mkv"]);
 }
 
-// N8: the app observes the media control setting, through the real defaults of this test program.
+// N8: the app observes the media control setting, through defaults kept in memory.
 if (process.platform !== "darwin") {
   skip("media control setting", "needs key-value observing");
 } else {
   const observed = between(app, "  private let observedPrefKeys", "\n");
   const said = run("media control setting", `import Foundation
+${sources.memoryDefaults}
 struct SleepPreventer { static func updateSleepPrevention() {} }
 struct Preference {
   enum Key: String { case logLevel, thumbnailWidth, useMediaKeys, preventScreenSaver, allowScreenSaverForAudio }
@@ -1428,7 +1429,6 @@ for on in [true, false, true] {
   RunLoop.main.run(until: Date().addingTimeInterval(0.1))
   said.append(NowPlayingInfoManager.shared.isActive)
 }
-UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
 ${EMIT}
 `);
   if (said) check("N8: a change of the media control setting starts and ends the session at once", said, [true, false, true]);

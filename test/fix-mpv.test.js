@@ -142,7 +142,11 @@ final class Controller {
   init(_ player: PlayerCore) { self.player = player }
   func removeObservers() {}
   func mpvUninitRendering() {}
-  ${decl(controller, "func closeDialogsIfMPVQuit()")}
+  var loadingHookID: UInt64? = 1
+  var stopped = false
+  func getFlag(_ name: String) -> Bool { stopped }
+  ${decl(controller, "func closeDialogs()")}
+  ${decl(controller, "func closeDialogsIfLoadingStops(")}
   func handleShutdown() {
     switch 0 {
     ${between(controller, "case MPV_EVENT_SHUTDOWN:", "case MPV_EVENT_LOG_MESSAGE:").replace("case MPV_EVENT_SHUTDOWN:", "case 0:")}
@@ -150,6 +154,7 @@ final class Controller {
     }
   }
 }
+enum MPVProperty { static let playbackAbort = "playback-abort" }
 final class AppDelegate: NSObject, NSApplicationDelegate {
   static let shared = AppDelegate()
   var isTerminating = false
@@ -177,6 +182,28 @@ DispatchQueue.global().asyncAfter(deadline: .now() + 2) { PlayerCore.playerCores
   Utility.showAlertOutsideMainQueue("late")
   PlayerCore.playerCores[0].mpvHasShutdown()
 }`);
+  // mpv sends no event for a quit while it waits for a hook, and the question keeps the hook from finishing.
+  const hook = quitUnderAlerts("quit during a hook", `let mpv = PlayerCore.playerCores[0].mpv
+mpv.closeDialogsIfLoadingStops(1)
+DispatchQueue.main.async {
+  Utility.showAlert("question")
+  Utility.showAlert("and another")
+  finish("hook finished")
+}
+DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+  RunLoop.main.perform(inModes: [.common]) {
+    said["queue"]!.append(NSApp.modalWindow == nil ? "closed too early" : "open")
+    mpv.stopped = true
+  }
+  CFRunLoopWakeUp(CFRunLoopGetMain())
+}`);
+  if (hook && hook.end[0] !== "no window server") {
+    check("a question stays open while the file loads, and closes when mpv is told to quit", [hook.shown, hook.queue, hook.end],
+      [["question", "and another"], ["open"], ["hook finished"]]);
+  }
+  ok("each hook that runs while a file loads is watched for a quit",
+    /loadingHooks = Set\(\[MPVHook\.onLoad, \.onLoadFail, \.onPreLoaded\]/.test(controller) &&
+    /closeDialogsIfLoadingStops\(hookID\)/.test(between(controller, "case MPV_EVENT_HOOK:", "case MPV_EVENT_PROPERTY_CHANGE:")));
   const headless = [said, late].some((s) => s && s.end[0] === "no window server");
   if (headless) skip("quit under alerts", "no window server");
   if (late && !headless) check("an alert on its way does not stop the application from quitting", [late.shown, late.end], [[], ["quit"]]);
@@ -372,6 +399,7 @@ if (process.platform !== "darwin") {
 } else {
   const transformer = between(controller, "    setUserOption(PK.screenshotFormat,", "    setUserOption(PK.screenshotTemplate,");
   const said = run("option observers", `import Foundation
+${sources.memoryDefaults}
 enum ObjcUtils { static func silenced(_ body: () -> Void) { body() } }
 let yes_str = "yes"
 enum MPVOption { enum Screenshot { static let screenshotFormat = "f", screenshotSw = "s" } }
@@ -414,7 +442,6 @@ autoreleasepool {
   said["afterRemoval"] = changes
 }
 said["freed"] = gone == nil
-UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
 ${EMIT}
 `);
   if (said) check("PB-16: a closed controller is freed and observes nothing", said, { afterRemoval: 0, freed: true });
@@ -476,6 +503,7 @@ if (process.platform !== "darwin") {
   skip("sleep settings", "needs key-value observing");
 } else {
   const said = run("sleep settings", `import Foundation
+${sources.memoryDefaults}
 struct Preference { enum Key: String { case logLevel, thumbnailWidth, useMediaKeys, preventScreenSaver, allowScreenSaverForAudio } }
 struct Logger { enum Level: Int { case debug; static var preferred = Level.debug } }
 struct ThumbnailCache { static func clearThumbnailCache() {} }
@@ -499,7 +527,6 @@ for key in ["preventScreenSaver", "allowScreenSaverForAudio"] {
   spin()
   said.append(updates)
 }
-UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
 ${EMIT}
 `);
   if (said) check("P3-2: each sleep setting is applied when it changes", said, [1, 2]);

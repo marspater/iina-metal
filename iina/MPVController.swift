@@ -1279,6 +1279,30 @@ class MPVController: NSObject {
     }
   }
 
+  /// The hooks that run while a file loads. mpv starts them only if nothing has stopped that file yet.
+  private static let loadingHooks = Set([MPVHook.onLoad, .onLoadFail, .onPreLoaded].map(\.rawValue))
+  /// The loading hook mpv waits for.
+  @Atomic private var loadingHookID: UInt64?
+
+  /// Closes the open modal dialogs if mpv is told to quit, or to stop the file, while it waits for the given hook.
+  ///
+  /// The hook cannot finish while a dialog holds up the main queue, or while its own question is open, and mpv
+  /// quits only after the hook. Until then no event tells of the quit.
+  ///
+  /// shortcut: a quit during `on_before_start_file` or `on_unload` waits for the dialog, as mpv does not tell it from
+  /// the end of the file. Needs a property for it in mpv.
+  private func closeDialogsIfLoadingStops(_ hookID: UInt64) {
+    // Not the main queue, for the same reason.
+    RunLoop.main.perform(inModes: [.common]) { [self] in
+      let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] timer in
+        guard let self, loadingHookID == hookID else { return timer.invalidate() }
+        if NSApp.modalWindow != nil, getFlag(MPVProperty.playbackAbort) { closeDialogs() }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
   /// Run the given hook and let mpv continue when it is done.
   ///
   /// Plugins run on the main thread only. mpv waits until `mpv_hook_continue` is called.
@@ -1301,6 +1325,7 @@ class MPVController: NSObject {
 
   private func continueHook(_ hookID: UInt64) {
     hooksInProgress[hookID] = nil
+    loadingHookID = nil  // mpv runs one hook at a time, the next one after this
     guard let mpv else { return }
     mpv_hook_continue(mpv, hookID)
   }
@@ -1337,16 +1362,16 @@ class MPVController: NSObject {
     }
   }
 
-  /// Closes the open modal dialogs when mpv quit on its own, such as by a `quit` command sent through its IPC interface.
+  /// Closes the open modal dialogs. For when mpv quits on its own, such as by a `quit` command sent through its IPC interface.
   ///
   /// A dialog shown from a block of the main queue, such as a question of a plugin, holds that queue up until it is closed,
   /// and with it the response to the shutdown.
-  private func closeDialogsIfMPVQuit() {
+  private func closeDialogs() {
     // Not the main queue: the run loop of a dialog runs this even while the queue is held up.
     RunLoop.main.perform(inModes: [.common]) { [self] in
       guard !quitRequested, !AppDelegate.shared.isTerminating, NSApp.modalWindow != nil else { return }
       NSApp.stopModal(withCode: .abort)
-      closeDialogsIfMPVQuit()  // there may be another one underneath
+      closeDialogs()  // there may be another one underneath
     }
     CFRunLoopWakeUp(CFRunLoopGetMain())
   }
@@ -1357,7 +1382,7 @@ class MPVController: NSObject {
 
     switch eventId {
     case MPV_EVENT_SHUTDOWN:
-      closeDialogsIfMPVQuit()
+      closeDialogs()
       DispatchQueue.main.async {
         self.player.mpvHasShutdown()
       }
@@ -1374,6 +1399,10 @@ class MPVController: NSObject {
       let userData = event.pointee.reply_userdata
       let hookEvent = event.pointee.data.bindMemory(to: mpv_event_hook.self, capacity: 1).pointee
       let hookID = hookEvent.id
+      if Self.loadingHooks.contains(String(cString: hookEvent.name)) {
+        loadingHookID = hookID
+        closeDialogsIfLoadingStops(hookID)
+      }
       DispatchQueue.main.async { self.runHook(userData, hookID: hookID) }
 
     case MPV_EVENT_PROPERTY_CHANGE:
