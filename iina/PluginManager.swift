@@ -72,18 +72,21 @@ class PluginManager {
       }
       if !permissionCleared {
         newPlugin.remove()
+        resetSubProviders(of: newPlugin)
       }
       if permissionCleared {
         // The user may have uninstalled it during the download. Removing the old object then could delete a copy
         // installed again since.
         guard JavascriptPlugin.plugins.contains(where: { $0 === plugin }) else {
           newPlugin.remove()
+          resetSubProviders(of: newPlugin)
           return (.cancelled, nil)
         }
         if let pos = plugin.remove() {
           JavascriptPlugin.plugins.insert(newPlugin, at: pos)
         }
         newPlugin.normalizePath()
+        resetSubProviders(of: newPlugin)
         newPlugin.reloadGlobalInstance()
         PlayerCore.reloadPluginForAll(newPlugin, forced: true)
         return (.installed, newPlugin)
@@ -93,6 +96,14 @@ class PluginManager {
       handleInstallationError(error)
       return (.cancelled, nil)
     }
+  }
+
+  /// Loading a package registers its subtitle providers before it is accepted, and registering only adds.
+  /// Leaves those of the installed plugin with the same identifier.
+  @MainActor
+  private func resetSubProviders(of plugin: JavascriptPlugin) {
+    plugin.removeSubProviders()
+    JavascriptPlugin.plugins.first { $0.identifier == plugin.identifier && $0.enabled }?.registerSubProviders()
   }
 
   @MainActor
@@ -136,22 +147,34 @@ class PluginManager {
   private func install(_ plugin: JavascriptPlugin) async -> Result {
     // A linked development plugin is the user's own checkout: it is not replaced, and a copy beside it
     // would share its identifier.
-    guard !JavascriptPlugin.plugins.contains(where: { $0.isExternal && $0.identifier == plugin.identifier }) else {
+    func discard() {
       plugin.remove()
-      handleInstallationError(JavascriptPlugin.PluginError.linkedPlugin)
-      return .cancelled
+      resetSubProviders(of: plugin)
     }
+    func refusedAsLinked() -> Bool {
+      guard JavascriptPlugin.plugins.contains(where: { $0.isExternal && $0.identifier == plugin.identifier }) else {
+        return false
+      }
+      discard()
+      handleInstallationError(JavascriptPlugin.PluginError.linkedPlugin)
+      return true
+    }
+    guard !refusedAsLinked() else { return .cancelled }
     // Shown for every plugin: each can read the viewing history, permissions or not.
     guard await showPermissionsSheet(forPlugin: plugin) else {
-      plugin.remove()
+      discard()
       return .cancelled
     }
     // check whether a duplicate plugin exists, if yes, replace
-    if let pos = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == plugin.identifier }) {
+    if JavascriptPlugin.plugins.contains(where: { $0.identifier == plugin.identifier }) {
       guard await Dialogs.ask("plugin_reinstall", titleArgs: [plugin.name]).show(in: window) else {
-        plugin.remove()
+        discard()
         return .cancelled
       }
+      guard !refusedAsLinked() else { return .cancelled }
+    }
+    // Looked up after the questions: the list may have been reloaded while one was open.
+    if let pos = JavascriptPlugin.plugins.firstIndex(where: { $0.identifier == plugin.identifier }) {
       // uninstall the old plugins
       let oldPlugin = JavascriptPlugin.plugins[pos]
       oldPlugin.enabled = false
@@ -207,11 +230,13 @@ class PluginManager {
     guard await Dialogs.ask(question, titleArgs: [plugin.name]).show(in: window) else {
       return false
     }
-    // Every copy that a link to the same folder loaded goes with the links.
+    // Every copy that a link to the same folder loaded goes with the links. Looked up by folder after the question:
+    // a reload while it was open replaced the objects.
     let folder = plugin.root.resolvingSymlinksInPath().path
-    let copies = plugin.isExternal ? JavascriptPlugin.plugins.filter {
-      $0.isExternal && $0.root.resolvingSymlinksInPath().path == folder
-    } : [plugin]
+    let loaded = JavascriptPlugin.plugins.filter {
+      $0.isExternal == plugin.isExternal && $0.root.resolvingSymlinksInPath().path == folder
+    }
+    let copies = loaded.isEmpty ? [plugin] : loaded
     let enabled = copies.map(\.enabled)
     copies.forEach { $0.enabled = false }
     // Still on disk, so it stays in the list and can be tried again.

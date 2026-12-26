@@ -73,9 +73,16 @@ struct MPVHookValue {
         next()
         return
       }
-      callback.call(withArguments: [JSValue(object: block, in: context)!])
+      let result = callback.call(withArguments: [JSValue(object: block, in: context)!])
       if callback.forProperty("constructor")?.forProperty("name")?.toString() != "AsyncFunction" {
         next()
+      } else {
+        // A hook that throws before it calls `next` only rejects its promise, and mpv would wait for ever.
+        let rejected: @convention(block) (JSValue) -> Void = { error in
+          JSContext.current()?.exceptionHandler?(JSContext.current(), error)
+          next()
+        }
+        result?.invokeMethod("catch", withArguments: [JSValue(object: rejected, in: context)!])
       }
     } else {
       block!(next)
@@ -394,8 +401,9 @@ class MPVController: NSObject {
     }
 
     // log
-    if Logger.enabled {
-      let path = Logger.logDirectory.appendingPathComponent("mpv.log").path
+    let logPipe = Logger.enabled ? Logger.makeMPVLogPipe() : nil
+    if let logPipe {
+      let path = "/dev/fd/\(logPipe.fileHandleForWriting.fileDescriptor)"
       chkErr(setOptionString(MPVOption.ProgramBehavior.logFile, path, level: .verbose))
     }
 
@@ -414,7 +422,7 @@ class MPVController: NSObject {
                   level: .verbose, transformer: setScreenshotPath)
 
     setUserOption(PK.screenshotFormat, type: .other, forName: MPVOption.Screenshot.screenshotFormat,
-                  verboseIfDefault: true) { key in
+                  verboseIfDefault: true) { [unowned self] key in
       let format: Preference.ScreenshotFormat = Preference.enum(for: key)
       // Workaround for mpv issue  #15107, HDR screenshots are unimplemented (gpu/gpu-next).
       // If the screenshot format is set to AVIF or JPEG XL then set the screenshot-sw option to
@@ -601,9 +609,10 @@ class MPVController: NSObject {
 
     // - Network / cache settings
 
+    // `auto` leaves local files without the read-ahead cache. mpv still caches network streams and volumes.
     setUserOption(PK.enableCache, type: .other, forName: MPVOption.Cache.cache,
                   verboseIfDefault: true) { key in
-      return Preference.bool(for: key) ? "yes" : "no"
+      return Preference.bool(for: key) ? "auto" : "no"
     }
 
     setUserOption(PK.cachePauseInitial, type: .bool, forName: MPVOption.Cache.cachePauseInitial,
@@ -725,6 +734,7 @@ class MPVController: NSObject {
 
     // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
     chkErr(mpv_initialize(mpv))
+    try? logPipe?.fileHandleForWriting.close()  // mpv has its own by now
 
     // Initializing the core applies the user's configuration over the options above.
     reassertVideoOutputOptions()
@@ -853,14 +863,20 @@ class MPVController: NSObject {
   /// Remove observers for IINA preferences.
   private func removeOptionObservers() {
     ObjcUtils.silenced {
-      self.optionObservers.forEach { (k, _) in
-        UserDefaults.standard.removeObserver(self, forKeyPath: k)
+      // A setting used for two mpv options was observed twice, and each removal takes one registration.
+      self.optionObservers.forEach { (k, infos) in
+        infos.forEach { _ in UserDefaults.standard.removeObserver(self, forKeyPath: k) }
       }
     }
+    optionObservers = [:]
   }
+
+  /// Whether IINA asked mpv to quit, rather than mpv quitting on its own. Only used on the main thread.
+  private var quitRequested = false
 
   /// Shutdown this mpv controller.
   func mpvQuit() {
+    quitRequested = true
     // Remove observers for IINA preference. Must not attempt to change a mpv setting
     // in response to an IINA preference change while mpv is shutting down.
     removeOptionObservers()
@@ -890,7 +906,8 @@ class MPVController: NSObject {
   func command(_ command: MPVCommand, args: [String?] = [], checkError: Bool = true,
                level: Logger.Level = .debug, returnValueCallback: ((Int32) -> Void)? = nil) {
     guard mpv != nil else { return }
-    log("Run command: \(command.rawValue) \(args.compactMap{$0}.joined(separator: " "))", level: level)
+    let arguments = args.compactMap{$0}.joined(separator: " ")
+    log("Run command: \(command.rawValue) \(Self.loggable(arguments, for: arguments))", level: level)
     var cargs = makeCArgs(command, args).map { $0.flatMap { UnsafePointer<CChar>(strdup($0)) } }
     defer {
       for ptr in cargs {
@@ -909,7 +926,7 @@ class MPVController: NSObject {
 
   func command(rawString: String, level: Logger.Level = .debug) -> Int32 {
     guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
-    log("Run command: \(rawString)", level: level)
+    log("Run command: \(Self.loggable(rawString, for: rawString))", level: level)
     return mpv_command_string(mpv, rawString)
   }
 
@@ -918,8 +935,8 @@ class MPVController: NSObject {
   func asyncCommand(_ command: MPVCommand, args: [String?] = [], checkError: Bool = true,
                     replyUserdata: UInt64, level: Logger.Level = .debug) -> Bool {
     guard mpv != nil else { return false }
-    log("Asynchronously run command: \(command.rawValue) \(args.compactMap{$0}.joined(separator: " "))",
-        level: level)
+    let arguments = args.compactMap{$0}.joined(separator: " ")
+    log("Asynchronously run command: \(command.rawValue) \(Self.loggable(arguments, for: arguments))", level: level)
     var cargs = makeCArgs(command, args).map { $0.flatMap { UnsafePointer<CChar>(strdup($0)) } }
     defer {
       for ptr in cargs {
@@ -971,32 +988,38 @@ class MPVController: NSObject {
     pluginObservers.removeAll()
   }
 
+  /// mpv may refuse a value, which is no reason to quit.
+  private func logSetError(_ name: String, _ status: Int32) {
+    guard status < 0 else { return }
+    log("Cannot set \(name): \(String(cString: mpv_error_string(status))) (\(status))", level: .error)
+  }
+
   // Set property
   func setFlag(_ name: String, _ flag: Bool, level: Logger.Level = .debug) {
     guard mpv != nil else { return }
     log("Set property: \(name)=\(flag)", level: level)
     var data: Int32 = flag ? 1 : 0
-    mpv_set_property(mpv, name, MPV_FORMAT_FLAG, &data)
+    logSetError(name, mpv_set_property(mpv, name, MPV_FORMAT_FLAG, &data))
   }
 
   func setInt(_ name: String, _ value: Int, level: Logger.Level = .debug) {
     guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = Int64(value)
-    mpv_set_property(mpv, name, MPV_FORMAT_INT64, &data)
+    logSetError(name, mpv_set_property(mpv, name, MPV_FORMAT_INT64, &data))
   }
 
   func setDouble(_ name: String, _ value: Double, level: Logger.Level = .debug) {
     guard mpv != nil else { return }
     log("Set property: \(name)=\(value)", level: level)
     var data = value
-    mpv_set_property(mpv, name, MPV_FORMAT_DOUBLE, &data)
+    logSetError(name, mpv_set_property(mpv, name, MPV_FORMAT_DOUBLE, &data))
   }
 
   @discardableResult
   func setString(_ name: String, _ value: String, level: Logger.Level = .debug) -> Int32 {
     guard mpv != nil else { return MPV_ERROR_UNINITIALIZED.rawValue }
-    log("Set property: \(name)=\(value)", level: level)
+    log("Set property: \(name)=\(Self.loggable(value, for: name))", level: level)
     return mpv_set_property_string(mpv, name, value)
   }
 
@@ -1017,7 +1040,7 @@ class MPVController: NSObject {
   /// overtake them.
   func setStringAsync(_ name: String, _ value: String, level: Logger.Level = .debug) {
     guard mpv != nil else { return }
-    log("Set property: \(name)=\(value)", level: level)
+    log("Set property: \(name)=\(Self.loggable(value, for: name))", level: level)
     value.withCString {
       var data: UnsafePointer<CChar>? = $0
       _ = mpv_set_property_async(mpv, 0, name, MPV_FORMAT_STRING, &data)
@@ -1180,8 +1203,9 @@ class MPVController: NSObject {
 
     // Set the list of filters using the new node that leaves out the filter to be removed.
     log("Set property: \(name)=<a mpv node>")
-    mpv_set_property(mpv, name, MPV_FORMAT_NODE, &newNode)
-    return true
+    let status = mpv_set_property(mpv, name, MPV_FORMAT_NODE, &newNode)
+    logSetError(name, status)
+    return status >= 0
   }
 
   /** Set filter. only "af" or "vf" is supported for name */
@@ -1215,7 +1239,7 @@ class MPVController: NSObject {
       return
     }
     log("Set property: \(name)=<a mpv node>")
-    mpv_set_property(mpv, name, MPV_FORMAT_NODE, &node)
+    logSetError(name, mpv_set_property(mpv, name, MPV_FORMAT_NODE, &node))
     MPVNode.free(node)
   }
 
@@ -1255,6 +1279,30 @@ class MPVController: NSObject {
     }
   }
 
+  /// The hooks that run while a file loads. mpv starts them only if nothing has stopped that file yet.
+  private static let loadingHooks = Set([MPVHook.onLoad, .onLoadFail, .onPreLoaded].map(\.rawValue))
+  /// The loading hook mpv waits for.
+  @Atomic private var loadingHookID: UInt64?
+
+  /// Closes the open modal dialogs if mpv is told to quit, or to stop the file, while it waits for the given hook.
+  ///
+  /// The hook cannot finish while a dialog holds up the main queue, or while its own question is open, and mpv
+  /// quits only after the hook. Until then no event tells of the quit.
+  ///
+  /// shortcut: a quit during `on_before_start_file` or `on_unload` waits for the dialog, as mpv does not tell it from
+  /// the end of the file. Needs a property for it in mpv.
+  private func closeDialogsIfLoadingStops(_ hookID: UInt64) {
+    // Not the main queue, for the same reason.
+    RunLoop.main.perform(inModes: [.common]) { [self] in
+      let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] timer in
+        guard let self, loadingHookID == hookID else { return timer.invalidate() }
+        if NSApp.modalWindow != nil, getFlag(MPVProperty.playbackAbort) { closeDialogs() }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
   /// Run the given hook and let mpv continue when it is done.
   ///
   /// Plugins run on the main thread only. mpv waits until `mpv_hook_continue` is called.
@@ -1277,6 +1325,7 @@ class MPVController: NSObject {
 
   private func continueHook(_ hookID: UInt64) {
     hooksInProgress[hookID] = nil
+    loadingHookID = nil  // mpv runs one hook at a time, the next one after this
     guard let mpv else { return }
     mpv_hook_continue(mpv, hookID)
   }
@@ -1313,12 +1362,27 @@ class MPVController: NSObject {
     }
   }
 
+  /// Closes the open modal dialogs. For when mpv quits on its own, such as by a `quit` command sent through its IPC interface.
+  ///
+  /// A dialog shown from a block of the main queue, such as a question of a plugin, holds that queue up until it is closed,
+  /// and with it the response to the shutdown.
+  private func closeDialogs() {
+    // Not the main queue: the run loop of a dialog runs this even while the queue is held up.
+    RunLoop.main.perform(inModes: [.common]) { [self] in
+      guard !quitRequested, !AppDelegate.shared.isTerminating, NSApp.modalWindow != nil else { return }
+      NSApp.stopModal(withCode: .abort)
+      closeDialogs()  // there may be another one underneath
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
   // Handle the event
   private func handleEvent(_ event: UnsafePointer<mpv_event>) {
     let eventId = event.pointee.event_id
 
     switch eventId {
     case MPV_EVENT_SHUTDOWN:
+      closeDialogs()
       DispatchQueue.main.async {
         self.player.mpvHasShutdown()
       }
@@ -1329,12 +1393,16 @@ class MPVController: NSObject {
       let prefix = String(cString: (msg?.pointee.prefix)!)
       let level = String(cString: (msg?.pointee.level)!)
       let text = String(cString: (msg?.pointee.text)!).trimmingCharacters(in: .newlines)
-      log("[\(prefix)] \(level): \(text)", level: logLevelMap[level] ?? .verbose)
+      log("[\(prefix)] \(level): \(Self.loggable(text))", level: logLevelMap[level] ?? .verbose)
 
     case MPV_EVENT_HOOK:
       let userData = event.pointee.reply_userdata
       let hookEvent = event.pointee.data.bindMemory(to: mpv_event_hook.self, capacity: 1).pointee
       let hookID = hookEvent.id
+      if Self.loadingHooks.contains(String(cString: hookEvent.name)) {
+        loadingHookID = hookID
+        closeDialogsIfLoadingStops(hookID)
+      }
       DispatchQueue.main.async { self.runHook(userData, hookID: hookID) }
 
     case MPV_EVENT_PROPERTY_CHANGE:
@@ -1355,6 +1423,8 @@ class MPVController: NSObject {
       guard let path = getString(MPVProperty.path) else { break }
       DispatchQueue.main.async { [self] in
         guard !isSuperseded(entryID) else { return }
+        // A stop asked for while this block waited wins.
+        guard ![.stopping, .shuttingDown, .shutDown].contains(player.info.state) else { return }
         player.info.state = .starting
         player.fileStarted(path: path)
         let url = player.info.currentURL
@@ -1435,9 +1505,7 @@ class MPVController: NSObject {
           // Unfortunately the mpv API does not provide any details on the failure. The error
           // code returned maps to "error running command", so all the alert can report is
           // that we cannot take a screenshot.
-          DispatchQueue.main.async {
-            Utility.showAlert("screenshot.error_taking")
-          }
+          Utility.showAlertOutsideMainQueue("screenshot.error_taking")
           break
         }
         DispatchQueue.main.async { self.player.screenshotCallback() }
@@ -1885,7 +1953,7 @@ class MPVController: NSObject {
                                verboseIfDefault: Bool = false) -> Int32 {
     let levelToUse: Logger.Level = verboseIfDefault &&
       MPVOptionDefaults.shared.getString(name) == value ? .verbose  : level
-    log("Set option: \(name)=\(value)", level: levelToUse)
+    log("Set option: \(name)=\(Self.loggable(value, for: name))", level: levelToUse)
     return mpv_set_option_string(mpv, name, value)
   }
 
@@ -2038,6 +2106,14 @@ class MPVController: NSObject {
     DispatchQueue.main.async {
       Logger.fatal("mpv API error: \"\(String(cString: mpv_error_string(status)))\", Return value: \(status!).")
     }
+  }
+
+  /// Text for the log, which users attach to bug reports: without the login of any address in it, and hidden
+  /// entirely when `name` mentions an option whose value holds credentials.
+  private static func loggable(_ text: String, for name: String = "") -> String {
+    let secretOptions = ["http-proxy", "http-header-fields", "ytdl-raw-options"]
+    guard !secretOptions.contains(where: name.contains) else { return "<hidden>" }
+    return text.replacingOccurrences(of: #"(?<=://)[^/\s"']*@"#, with: "", options: .regularExpression)
   }
 
   private func log(_ message: @autoclosure () -> String, level: Logger.Level = .debug) {

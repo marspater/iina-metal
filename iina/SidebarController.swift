@@ -326,6 +326,8 @@ class SidebarController: NSObject {
     let margin = panel.visibleEdgeMargin
 
     panel.animationState = .willShow
+    // A fading hide may have been interrupted.
+    panel.view.alphaValue = 1
     panel.widthConstraint.constant = width
     // Position the sidebar before animation: fade-in starts at the visible position with
     // `isHidden=true`; slide-in starts off-screen with `isHidden=false`.
@@ -355,6 +357,8 @@ class SidebarController: NSObject {
         animated: !useFadeForSidebar
       )
     }) {
+      // Hidden again while opening: the hide completion finalizes.
+      guard panel.status != .hidden else { return }
       panel.animationState = .shown
       self.mainWindow.window?.resetCursorRects()
       self.mainWindow.setWindowToolbar()

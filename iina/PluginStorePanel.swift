@@ -45,8 +45,6 @@ fileprivate class RefreshIndicator: ObservableObject {
 
 
 class PluginStorePanel: NSWindow {
-  lazy var pluginManager = PluginManager(window: self)
-
   init() {
     let style: NSWindow.StyleMask = [.titled, .resizable, .fullSizeContentView]
     let rect = NSRect(x: 0, y: 0, width: 600, height: 500)
@@ -82,7 +80,8 @@ class PluginStorePanel: NSWindow {
     } else {
       ""
     }
-    await pluginManager.install(gitHubString: urlString)
+    // Not stored: the manager holds its window, so a stored one would keep the panel alive.
+    await PluginManager(window: self).install(gitHubString: urlString)
   }
 }
 

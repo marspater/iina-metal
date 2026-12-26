@@ -452,10 +452,8 @@ class OpenSubClient {
     do {
       return try self.decoder.decode(type, from: content)
     } catch {
-      guard let text = result.text else {
-        throw error
-      }
-      log("Decoding JSON as \(String(describing: type)) failed: \(text) error thrown: \(error)", level: .error)
+      // Not the reply text: a login reply holds the token. logHTTPResult has logged the reply with it redacted.
+      log("Decoding JSON as \(String(describing: type)) failed, error thrown: \(error)", level: .error)
       throw error
     }
   }

@@ -83,36 +83,34 @@ class Shooter {
 
     private func hash(_ url: URL) -> Promise<FileInfo> {
       return Promise { resolver in
-        let file: FileHandle
+        // The throwing forms: the old ones raise an exception that cannot be caught when a volume drops
         do {
-          file = try FileHandle(forReadingFrom: url)
+          let file = try FileHandle(forReadingFrom: url)
+          defer { try? file.close() }
+
+          let fileSize: UInt64 = try file.seekToEnd()
+
+          guard fileSize >= Shooter.Fetcher.minimumFileSize else {
+            resolver.reject(Error.fileTooSmall(Shooter.Fetcher.minimumFileSize))
+            return
+          }
+
+          let offsets: [UInt64] = [
+            4096,
+            fileSize / 3 * 2,
+            fileSize / 3,
+            fileSize - 8192
+          ]
+
+          let hash = try offsets.map { offset -> String in
+            try file.seek(toOffset: offset)
+            return (try file.read(upToCount: chunkSize) ?? Data()).md5
+            }.joined(separator: ";")
+
+          resolver.fulfill(FileInfo(hashValue: hash, path: url.lastPathComponent))
         } catch {
           resolver.reject(Error.cannotReadFile(error))
-          return
         }
-        defer { file.closeFile() }
-
-        file.seekToEndOfFile()
-        let fileSize: UInt64 = file.offsetInFile
-
-        guard fileSize >= Shooter.Fetcher.minimumFileSize else {
-          resolver.reject(Error.fileTooSmall(Shooter.Fetcher.minimumFileSize))
-          return
-        }
-
-        let offsets: [UInt64] = [
-          4096,
-          fileSize / 3 * 2,
-          fileSize / 3,
-          fileSize - 8192
-        ]
-
-        let hash = offsets.map { offset -> String in
-          file.seek(toFileOffset: offset)
-          return file.readData(ofLength: chunkSize).md5
-          }.joined(separator: ";")
-
-        resolver.fulfill(FileInfo(hashValue: hash, path: url.lastPathComponent))
       }
     }
 

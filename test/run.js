@@ -42,6 +42,10 @@ const suites = [
   "media-fixes.test.js",
   "diag-fixes.test.js",
   "tooling-fixes.test.js",
+  "fix-mpv.test.js",
+  "fix-plugins.test.js",
+  "fix-settings.test.js",
+  "fix-windows.test.js",
 ];
 
 const json = process.argv.includes("--json");

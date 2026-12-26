@@ -90,7 +90,8 @@ class JustXMLRPC {
   private static func toValueElement(_ value: Any) -> XMLElement {
     let valueElement = XMLElement(name: "value")
     switch value {
-    case is Bool:
+    // A number from JavaScript is an NSNumber, and Swift takes 0 and 1 for a Bool too.
+    case is Bool where CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID():
       valueElement.addChild(XMLElement(name: "boolean", stringValue: (value as! Bool) ? "1" : "0"))
     case is Int, is Int8, is Int16, is UInt, is UInt8, is UInt16:
       valueElement.addChild(XMLElement(name: "int", stringValue: "\(value)"))

@@ -146,5 +146,6 @@ class OSDView: TranslucentView {
       stackView.removeArrangedSubview(accessoryView)
       accessoryView.removeFromSuperview()
     }
+    self.accessoryView = nil
   }
 }

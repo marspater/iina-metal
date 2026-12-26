@@ -125,7 +125,7 @@ ok("D13 a failed or running plugin check is not shown as a count", /guard case \
 
 const network = sources.functionBody(read("iina/SettingsPageNetwork.swift"), "override func pageLoaded()") || "";
 ok("D14 enabling the yt-dlp section leaves the switch in charge of its detail rows", /setControlsEnabled\(in: view, enabled: enabled[^]*switchChanged\(nil\)/.test(network));
-ok("D15 closing a player drops a file still waiting for its volume", /func stop\(\) \{\s*guard info\.state != \.shutDown else \{ return \}\s*openRequest \+= 1/.test(read("iina/PlayerCore.swift")));
+ok("D15 closing a player drops a file still waiting for its volume", /func stop\(\) \{\s*guard info\.state != \.shutDown else \{ return \}\s*(?:\/\/[^\n]*\s*)*if info\.state\.active \{\s*openRequest \+= 1/.test(read("iina/PlayerCore.swift")));
 ok("D16 the subtitle delay slider moves without a mouse event", !/NSApp\.currentEvent!/.test(read("iina/SidebarSubtitlesPane.swift")));
 
 // Rows and names that no longer, or never did, stand for anything.

@@ -84,6 +84,7 @@ class TrackSelector: NSScrollView, NSTableViewDelegate, NSTableViewDataSource {
       cell.textField?.stringValue = track?.readableString(includingLanguage: false) ?? Constants.String.trackNone
       cell.selectedIndicator.isHidden = !isChosen
       cell.setLanguage(track?.readableLanguage)
+      cell.setAccessibilitySelected(isChosen)
     default:
       break
     }

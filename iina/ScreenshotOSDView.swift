@@ -60,7 +60,11 @@ class ScreenshotOSDView: NSViewController {
 
   @objc func deleteBtnAction(_ sender: Any) {
     guard let fileURL else { return }
-    try? FileManager.default.removeItem(at: fileURL)
+    do {
+      try FileManager.default.removeItem(at: fileURL)
+    } catch {
+      Logger.log("Cannot delete the screenshot: \(error)", level: .error)
+    }
     PlayerCore.active.hideOSD()
   }
 

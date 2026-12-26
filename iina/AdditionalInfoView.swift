@@ -11,6 +11,7 @@ class AdditionalInfoView: TranslucentView {
   var timeLabel: NSTextField!
   var title: NSTextField!
   var batteryView: NSView!
+  private let separator: NSBox
   var batteryLabel: NSTextField!
 
   weak var mainWindow: MainWindowController!
@@ -42,7 +43,7 @@ class AdditionalInfoView: TranslucentView {
     timeLabel.textColor = .secondaryLabelColor
     timeLabel.translatesAutoresizingMaskIntoConstraints = false
 
-    let separator = NSBox()
+    self.separator = NSBox()
     separator.translatesAutoresizingMaskIntoConstraints = false
     separator.boxType = .separator
     separator.size(width: 2, height: 16)
@@ -91,8 +92,10 @@ class AdditionalInfoView: TranslucentView {
     title.stringValue = window?.representedURL?.lastPathComponent ?? window?.title ?? ""
     if let capacity = PowerSource.getList().filter({ $0.type == "InternalBattery" }).first?.currentCapacity {
       batteryLabel.stringValue = "\(capacity)%"
+      stackView.setVisibilityPriority(.mustHold, for: separator)
       stackView.setVisibilityPriority(.mustHold, for: batteryView)
     } else {
+      stackView.setVisibilityPriority(.notVisible, for: separator)
       stackView.setVisibilityPriority(.notVisible, for: batteryView)
     }
   }

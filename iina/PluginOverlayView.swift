@@ -154,13 +154,16 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
     if let content = pendingContent {
       _simpleModeSetContent(content)
     }
+    // The next simple mode page must not get them again.
+    pendingStyle = nil
+    pendingContent = nil
   }
 
   private func _simpleModeSetStyle(_ style: String) {
     Utility.executeOnMainThread {
       evaluateJavaScript("window.iina._simpleModeSetStyle(\(JavascriptMessageHub.literal(style)))") { (_, error) in
-        if let error {
-          Logger.log(error.localizedDescription, level: .error, subsystem: self.pluginInstance.subsystem)
+        if let error, let pluginInstance = self.pluginInstance {
+          Logger.log(error.localizedDescription, level: .error, subsystem: pluginInstance.subsystem)
         }
       }
     }
@@ -169,8 +172,8 @@ class PluginOverlayView: WKWebView, WKNavigationDelegate {
   private func _simpleModeSetContent(_ content: String) {
     Utility.executeOnMainThread {
       evaluateJavaScript("window.iina._simpleModeSetContent(\(JavascriptMessageHub.literal(content)))") { (_, error) in
-        if let error {
-          Logger.log(error.localizedDescription, level: .error, subsystem: self.pluginInstance.subsystem)
+        if let error, let pluginInstance = self.pluginInstance {
+          Logger.log(error.localizedDescription, level: .error, subsystem: pluginInstance.subsystem)
         }
       }
     }

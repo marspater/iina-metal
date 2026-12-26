@@ -231,6 +231,8 @@ class OSCController {
       if buttonType == .liveText && liveTextEnabled {
         button.image = Preference.ToolBarButton.liveText.alternateImage()
       }
+      // Without a target the action only reaches the key window, so a press while another one is key is lost.
+      button.target = mainWindow
       button.action = #selector(mainWindow.toolBarButtonAction(_:))
       toolbarView.addView(button, in: .trailing)
     }
@@ -255,7 +257,7 @@ class OSCController {
     }
     [leftArrowButton, rightArrowButton].enumerated().forEach { index, button in
       let key = index == 0 ? keys.left : keys.right
-      let label = NSLocalizedString(key, comment: key)
+      let label = UIHelper.string(key)
       button?.toolTip = label
       button?.setAccessibilityLabel(label)
     }

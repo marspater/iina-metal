@@ -112,6 +112,8 @@ fileprivate class PluginInstallView: SettingsAccessory.Base {
     let panel = PluginStorePanel()
     panel.contentMaxSize = NSSize(width: 800, height: 600)
     view.window!.beginSheet(panel) { _ in
+      // The hosted SwiftUI view holds the panel.
+      panel.contentView = nil
       self.page.listView.reload()
     }
   }
@@ -319,7 +321,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         enabledSwitch.action = #selector(enabledSwitchAction)
 
         versionLabel = NSTextField(labelWithString: plugin.version)
-        versionLabel.textColor = .tertiaryLabelColor
+        versionLabel.textColor = .secondaryLabelColor
         versionLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
 
         updateBtn = NSButton()
@@ -333,7 +335,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 
         devLabel = NSTextField(labelWithString: "DEV")
         devLabel.isHidden = !plugin.isExternal
-        devLabel.textColor = .black
+        devLabel.textColor = .textBackgroundColor
         devLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize * 0.8, weight: .bold)
         devLabel.drawsBackground = true
         devLabel.backgroundColor = .systemIndigo
@@ -399,6 +401,7 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         progressIndicator.isHidden = true
         progressIndicator.stopAnimation(nil)
       }
+      enabledSwitch.setAccessibilityLabel(plugin.name)
     }
 
     @objc func enabledSwitchAction(_ sender: NSSwitch) {
@@ -422,31 +425,23 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
     }
 
     @objc func updateBtnAction(_ sender: NSButton) {
+      // Reloading the list during the download may point this cell at another plugin.
+      guard let plugin = self.plugin else { return }
       self.versionLabel.stringValue = NSLocalizedString("plugin.updating", comment: "")
       self.updateBtn.isHidden = true
       self.progressIndicator.isHidden = false
       self.progressIndicator.startAnimation(nil)
       Task { @MainActor in
-        let (res, newPlugin) = await self.pluginManager.update(self.plugin)
+        let (res, newPlugin) = await self.pluginManager.update(plugin)
 
         if res == .noUpdate {
           PluginListView.pluginHasUpdate[plugin.identifier] = false
         } else if res == .installed, let newPlugin {
-          self.plugin = newPlugin
           PluginListView.pluginHasUpdate[newPlugin.identifier] = false
         }
         // labels and buttons will be reset on reload
-        reloadRow()
-        listView.showUpdateCount()
-      }
-    }
-
-    private func reloadRow() {
-      if let row = JavascriptPlugin.plugins.firstIndex(of: plugin) {
-        self.listView.tableView.reloadData(forRowIndexes: IndexSet([row]), columnIndexes: IndexSet([0]))
-      } else {
-        Logger.log("New plugin not found in plugin list after update")
         self.listView.tableView.reloadData()
+        listView.showUpdateCount()
       }
     }
   }
@@ -538,7 +533,7 @@ extension PluginListView {
 
 
 fileprivate class PluginDetailsWindow: NSWindow {
-  private unowned let plugin: JavascriptPlugin
+  private let plugin: JavascriptPlugin  // an update behind this sheet drops it from the list
   private let okButton: NSButton
   private var webView: WKWebView!
   private let segControl: NSSegmentedControl

@@ -119,6 +119,7 @@ class InitialWindowController: NSWindowController {
     infoButton.image = .sf("info.circle")?.tinted(.systemOrange)
     infoButton.target = self
     infoButton.action = #selector(showBetaInfoPopover)
+    infoButton.setIconLabel(UIHelper.shared.localized("settings.more_info"))
     mainView.addSubview(infoButton)
     infoButton.padding(.trailing(16), .top(16))
 
@@ -174,7 +175,7 @@ class InitialWindowController: NSWindowController {
     let emptyHistoryLabel = NSTextField(labelWithString: ui.localized("no_history"))
     emptyHistoryLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyHistoryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-    emptyHistoryLabel.textColor = .tertiaryLabelColor
+    emptyHistoryLabel.textColor = .secondaryLabelColor
     mainView.addSubview(emptyHistoryLabel)
     emptyHistoryLabel.center(with: scrollView)
     self.emptyHistoryLabel = emptyHistoryLabel

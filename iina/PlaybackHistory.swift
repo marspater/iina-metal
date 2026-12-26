@@ -49,7 +49,11 @@ class PlaybackHistory: NSObject, NSSecureCoding {
       duration: \(duration.stringRepresentation)
       """
     if let mpvProgress { description += " progress: \(mpvProgress.stringRepresentation)" }
-    description += "\n  \(url)"
+    // a stream's login must not reach the log
+    var address = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    address?.user = nil
+    address?.password = nil
+    description += "\n  \(address?.string ?? url.lastPathComponent)"
     if let title { description += "\n  \(title)" }
     description += "\n  MD5: \(mpvMd5)"
     return description

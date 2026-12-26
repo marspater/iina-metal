@@ -65,8 +65,9 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
 
   weak var touchBarPlaySlider: TouchBarPlaySlider?
   weak var touchBarPlayPauseBtn: NSButton?
-  var touchBarPosLabels: [DurationDisplayTextField] = []
-  var touchBarPosLabelWidthLayout: NSLayoutConstraint?
+  // AppKit can ask for the same item again, so the labels are held weakly: a dropped item takes its label with it.
+  private let posLabels = NSHashTable<DurationDisplayTextField>.weakObjects()
+  var touchBarPosLabels: [DurationDisplayTextField] { posLabels.allObjects }
   /** The current / remaining time/total time label in Touch Bar. */
   lazy var sizingTouchBarTextField: NSTextField = {
     return NSTextField()
@@ -118,7 +119,7 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
       label.alignment = .center
       label.font = .monospacedDigitSystemFont(ofSize: 0, weight: .regular)
       label.mode = .current
-      self.touchBarPosLabels.append(label)
+      posLabels.add(label)
       item.view = label
       item.customizationLabel = NSLocalizedString("touchbar.time", comment: "Time Position")
       return item
@@ -133,7 +134,7 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
       // minus sign will be drawn on the right side of the time string when displaying time
       // remaining in a right-to-left language.
       label.baseWritingDirection = .leftToRight
-      self.touchBarPosLabels.append(label)
+      posLabels.add(label)
       item.view = label
       item.customizationLabel = NSLocalizedString("touchbar.remainingTimeOrTotalDuration", comment: "Show Remaining Time or Total Duration")
       return item
@@ -228,16 +229,14 @@ class TouchBarSupport: NSObject, NSTouchBarDelegate {
     let duration: VideoTime = player.info.videoDuration ?? .zero
     let pad: CGFloat = 16.0
     sizingTouchBarTextField.stringValue = duration.stringRepresentation
-    if let widthConstant = sizingTouchBarTextField.cell?.cellSize.width, !touchBarPosLabels.isEmpty {
-      if let posConstraint = touchBarPosLabelWidthLayout {
-        posConstraint.constant = widthConstant + pad
-        touchBarPosLabels.forEach { $0.needsDisplay = true }
-      } else {
-        for posLabel in touchBarPosLabels {
-          let posConstraint = NSLayoutConstraint(item: posLabel, attribute: .width, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1.0, constant: widthConstant + pad)
-          posLabel.addConstraint(posConstraint)
-          touchBarPosLabelWidthLayout = posConstraint
-        }
+    if let widthConstant = sizingTouchBarTextField.cell?.cellSize.width {
+      for label in touchBarPosLabels {
+        // The constraint is found on its label, so nothing here outlives a dropped label.
+        let width = label.constraints.first { $0.identifier == "posLabelWidth" } ?? label.widthAnchor.constraint(equalToConstant: 0)
+        width.identifier = "posLabelWidth"
+        width.constant = widthConstant + pad
+        width.isActive = true
+        label.needsDisplay = true
       }
     }
   }
@@ -289,6 +288,14 @@ class TouchBarPlaySlider: NSSlider {
       playerCore.resume()
     }
     super.touchesEnded(with: event)
+  }
+
+  override func touchesCancelled(with event: NSEvent) {
+    isTouching = false
+    if (wasPlayingBeforeTouching) {
+      playerCore.resume()
+    }
+    super.touchesCancelled(with: event)
   }
 
   func resetCachedThumbnails() {

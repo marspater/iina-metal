@@ -124,11 +124,13 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
   }
 
   override func cancelOperation(_ sender: Any?) {
+    // close() does not ask windowShouldClose, so the load is stopped here.
+    playerCore?.stop()
     window?.close()
   }
 
   @IBAction func cancelBtnAction(_ sender: Any) {
-    window?.close()
+    cancelOperation(sender)
   }
 
   @IBAction func stopLoadingBtnAction(_ sender: Any) {
@@ -142,11 +144,15 @@ class OpenURLWindowController: NSWindowController, NSTextFieldDelegate, NSContro
       if rememberPasswordCheckBox.state == .on,
          let host = url.host,
          !usernameField.stringValue.isEmpty {
-        try? KeychainAccess.write(username: usernameField.stringValue,
-                                  password: passwordField.stringValue,
-                                  forService: .httpAuth,
-                                  server: host,
-                                  port: url.port)
+        do {
+          try KeychainAccess.write(username: usernameField.stringValue,
+                                   password: passwordField.stringValue,
+                                   forService: .httpAuth,
+                                   server: host,
+                                   port: url.port)
+        } catch {
+          Logger.log("Cannot save the password in the Keychain: \(error)", level: .error)
+        }
       }
       overlayView.isHidden = false
       // Must not leave the focus in the username or password text fields.

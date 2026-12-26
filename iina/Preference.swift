@@ -1319,6 +1319,7 @@ struct Preference {
   /// - assrtToken Sensitive information
   /// - controlBarPositionHorizontal Not of interest, frequently changed
   /// - controlBarPositionVertical Not of interest, frequently changed
+  /// - httpProxy Sensitive information, can hold a password
   /// - musicModeShowAlbumArt Not of interest
   /// - musicModeShowPlaylist Not of interest
   /// - openSubUsername Sensitive information
@@ -1327,7 +1328,9 @@ struct Preference {
   /// - savedAudioFilters Not of interest, maybe large
   /// - savedVideoFilters Not of interest, maybe large
   /// - softVolume Not of interest, frequently changed
+  /// - userOptions Sensitive information, can hold passwords and cookies
   /// - watchProperties Not of interest, maybe large
+  /// - ytdlRawOptions Sensitive information, can hold passwords and cookies
   ///
   /// Although some values of settings can be determined from log messages emitted by `MPVController` it is easier for
   /// developers to have a concentrated list logged at startup.
@@ -1353,7 +1356,9 @@ struct Preference {
     let doNotLog: [Key] = [.assrtToken, .controlBarPositionHorizontal, .controlBarPositionVertical,
       .musicModeShowAlbumArt, .musicModeShowPlaylist, .openSubUsername, .leadingSidebarWidth,
       .trailingSidebarWidth, .recentDocuments, .savedAudioFilters,
-      .savedVideoFilters, .softVolume, .watchProperties]
+      .savedVideoFilters, .softVolume, .watchProperties,
+      // These can hold passwords and cookies.
+      .userOptions, .httpProxy, .ytdlRawOptions]
     // There isn't an enumeration of the settings, so we use the keys in the dictionary containing
     // the defaults. Filter the list to remove the keys we do not want to log and then sort the keys
     // so the log messages are ordered for easier reading.

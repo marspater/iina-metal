@@ -631,16 +631,18 @@ class MainWindowController: PlayerWindowController {
       NSScreen.logAll(subsystem: subsystem)
       NSScreen.log("Window is on screen", window.screen, details: false, subsystem: subsystem)
 
-      if fsState.isFullscreen && Preference.bool(for: .blackOutMonitor) {
-        removeBlackWindow()
-        blackOutOtherMonitors()
-      }
       // In normal full screen mode AppKit will automatically adjust the window frame if the window
       // is moved to a new screen such as when the window is on an external display and that display
       // is disconnected. In legacy full screen mode IINA is responsible for adjusting the window's
       // frame.
-      guard case .fullscreen(legacy: true, _) = fsState else { return }
-      setWindowFrameForLegacyFullScreen()
+      if case .fullscreen(legacy: true, _) = fsState {
+        setWindowFrameForLegacyFullScreen()
+      }
+      // After the window has moved, or the screen it moves to would be blacked out too.
+      if fsState.isFullscreen && Preference.bool(for: .blackOutMonitor) {
+        removeBlackWindow()
+        blackOutOtherMonitors()
+      }
     }
 
     // Observe the loop knobs on the progress bar and update mpv when the knobs move.
@@ -1202,6 +1204,11 @@ class MainWindowController: PlayerWindowController {
     isWindowHidden = false
     // Give the video view back to its layout if a full screen animation was holding it.
     releaseVideoAfterFullScreenAnimation()
+    // First: leaving legacy full screen below also leaves the mode, and would resume the player being closed.
+    interactiveMode.exit(resume: false)
+    // The window is reused: the next file must not be resumed for a pause this one caused.
+    isPausedDueToInactive = false
+    isPausedDueToMiniaturization = false
     // Close PIP
     if pipStatus == .inPIP {
       exitPIP()
@@ -2665,7 +2672,9 @@ class MainWindowController: PlayerWindowController {
         speedValueIndex = speeds / 2
       }
 
-      if sender.intValue == 0 { // Released
+      if sender.intValue == 0 && maxPressure == 0 { // No press came first: VoiceOver or the keyboard
+        speedValueIndex = max(speedValueIndex - 1, 0)
+      } else if sender.intValue == 0 { // Released
         if maxPressure == 1 &&
           (speedValueIndex < speeds / 2 - 1 ||
           Date().timeIntervalSince(lastClick) < minimumPressDuration) { // Single click ended, 2x speed
@@ -2708,7 +2717,9 @@ class MainWindowController: PlayerWindowController {
         speedValueIndex = speeds / 2
       }
 
-      if sender.intValue == 0 { // Released
+      if sender.intValue == 0 && maxPressure == 0 { // No press came first: VoiceOver or the keyboard
+        speedValueIndex = min(speedValueIndex + 1, speeds - 1)
+      } else if sender.intValue == 0 { // Released
         if maxPressure == 1 &&
           (speedValueIndex > speeds / 2 + 1 ||
           Date().timeIntervalSince(lastClick) < minimumPressDuration) { // Single click ended

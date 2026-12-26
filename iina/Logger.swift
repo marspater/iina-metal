@@ -235,6 +235,41 @@ class Logger: NSObject {
     return "\(time) [\(subsystem.rawValue)][\(level.shortForm)] \(message)\(appendNewlineAtTheEnd ? "\n" : "")"
   }
 
+  /// Text for the logs, which users attach to bug reports: without the login and the query values of any address in it,
+  /// and without the rest of a line once it names an option whose value holds credentials.
+  static func redacted(_ text: String) -> String {
+    [(#"(?<=://)[^/\s"']*@"#, ""),
+     (#"([?&#][^=?&#\s"']+=)[^&#\s"']+"#, "$1<hidden>"),
+     (#"(http-proxy|http-header-fields|ytdl-raw-options|--[\w-]*(?:username|password|twofactor|proxy|headers?))\b.*"#, "$1 <hidden>"),
+    ].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+  }
+
+  /// A pipe for mpv to write its log to, as mpv writes addresses in full. Each line goes on to `mpv.log` through `redacted`.
+  /// Close the writing end once mpv has opened `/dev/fd/<its descriptor>`: the pipe then ends with that mpv core.
+  ///
+  /// shortcut: a crash loses the lines still in the pipe, write a file in a helper process if those ever matter.
+  static func makeMPVLogPipe() -> Pipe {
+    let pipe = Pipe()
+    var rest = Data()
+    pipe.fileHandleForReading.readabilityHandler = { _ in  // holds the pipe until mpv closes it
+      let data = pipe.fileHandleForReading.availableData
+      rest += data
+      let end = data.isEmpty ? rest.endIndex : (rest.lastIndex(of: UInt8(ascii: "\n")) ?? rest.startIndex - 1) + 1
+      let lines = redacted(String(decoding: rest[..<end], as: UTF8.self))
+      rest = Data(rest[end...])
+      $mpvLogFile.withLock { try? $0?.write(contentsOf: Data(lines.utf8)) }
+      if data.isEmpty { pipe.fileHandleForReading.readabilityHandler = nil }
+    }
+    return pipe
+  }
+
+  /// Shared by the mpv cores.
+  @Atomic private static var mpvLogFile: FileHandle? = {
+    let url = logDirectory.appendingPathComponent("mpv.log")
+    FileManager.default.createFile(atPath: url.path, contents: nil)
+    return try? FileHandle(forWritingTo: url)
+  }()
+
   /// Whether the logger is emitting messages at the given level.
   /// - Parameter level: The log level to check.
   /// - Returns: `true` if messages at the given level will be emitted; `false` if the logger is suppressing messages at this level.
@@ -284,7 +319,7 @@ class Logger: NSObject {
 
     // Now that we know the message will not be discarded, call the closure to construct the message
     // string to log.
-    let message = message()
+    let message = redacted(message())
 
     let date = Date()
     let string = formatMessage(message, level, subsystem, true, date)
