@@ -273,20 +273,22 @@ func packPlugin(_ args: ArraySlice<String>) -> Bool {
     if !promptYesOrNo("File \(packagePath) already exists. Overwrite?") {
       exit(EXIT_SUCCESS)
     }
-    // zip would update the old archive and keep the files deleted since.
-    do {
-      try FileManager.default.removeItem(atPath: packagePath)
-    } catch {
-      print("Unable to remove the old archive: \(error.localizedDescription)")
-      exit(EXIT_FAILURE)
-    }
   }
   
+  // A new archive, as zip would update the old one and keep the files deleted since. It takes the old one's place once complete.
+  let newPath = packagePath + ".\(UUID().uuidString).tmp"
   let (process, output) = Process.run(
-    ["/usr/bin/zip", "-ryq", packagePath, ".", "-x", "node_modules/*", "-x", ".*"], at: pluginDir)
+    ["/usr/bin/zip", "-ryq", newPath, ".", "-x", "node_modules/*", "-x", ".*", "-x", plgzFileName], at: pluginDir)
   
   guard process.terminationStatus == 0 else {
+    try? FileManager.default.removeItem(atPath: newPath)
     print("Unable to create the archive.\n\(output)")
+    exit(EXIT_FAILURE)
+  }
+  guard rename(newPath, packagePath) == 0 else {
+    let reason = String(cString: strerror(errno))
+    try? FileManager.default.removeItem(atPath: newPath)
+    print("Unable to replace the old archive: \(reason)")
     exit(EXIT_FAILURE)
   }
   

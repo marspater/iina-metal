@@ -1423,7 +1423,12 @@ class MPVController: NSObject {
       guard let path = getString(MPVProperty.path) else { break }
       DispatchQueue.main.async { [self] in
         guard !isSuperseded(entryID) else { return }
-        // A stop asked for while this block waited wins.
+        // A stop asked for while this block waited wins. A file that starts after mpv executed the stop is a new one, such as
+        // from a `loadfile` sent through IPC: mpv went on to it without becoming idle, so nothing else ends the stop.
+        if player.info.state == .stopping, player.isStopExecuted {
+          player.idleActiveChanged()
+          guard player.info.state == .idle else { return }  // it opened the file that waited for the stop
+        }
         guard ![.stopping, .shuttingDown, .shutDown].contains(player.info.state) else { return }
         player.info.state = .starting
         player.fileStarted(path: path)
@@ -1510,7 +1515,10 @@ class MPVController: NSObject {
         }
         DispatchQueue.main.async { self.player.screenshotCallback() }
       } else if reply == MPVController.UserData.stop {
-        DispatchQueue.main.async { self.player.stopFinished() }
+        DispatchQueue.main.async {
+          self.player.isStopExecuted = true
+          self.player.stopFinished()
+        }
       } else if event.pointee.error < 0 {
         log("Asynchronous command failed: \(String(cString: mpv_error_string(event.pointee.error)))", level: .error)
       }

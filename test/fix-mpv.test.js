@@ -68,6 +68,9 @@ final class Player {
   var started = 0
   func fileStarted(path: String) { started += 1 }
   func sendOSD(_ osd: OSD) {}
+  var isStopExecuted = false
+  var waiting = false
+  func idleActiveChanged() { info.state = waiting ? .loading : .idle }
 }
 final class Controller {
   let player = Player()
@@ -93,13 +96,26 @@ withUnsafeMutableBytes(of: &entry) { bytes in
     spin()
     said["\\(state)"] = ["\\(c.player.info.state)", "\\(c.player.started)"]
   }
+  for waiting in [false, true] {
+    let c = Controller()
+    c.handle(&event)
+    c.player.info.state = .stopping
+    c.player.isStopExecuted = true
+    c.player.waiting = waiting
+    spin()
+    said[waiting ? "newFileWithOneWaiting" : "newFile"] = ["\\(c.player.info.state)", "\\(c.player.started)"]
+  }
 }
 ${EMIT}
 `);
   if (said) check("PB-2: a late start of file leaves a stopping player alone", said, {
     idle: ["starting", "1"], loading: ["starting", "1"],
+    // mpv went from the stopped file straight to one loaded through IPC
+    newFile: ["starting", "1"], newFileWithOneWaiting: ["loading", "0"],
     shutDown: ["shutDown", "0"], shuttingDown: ["shuttingDown", "0"], stopping: ["stopping", "0"],
   });
+  ok("each stop waits for its own reply", /info\.state = \.stopping\s*isStopExecuted = false/.test(decl(read("PlayerCore.swift"), "func stop()")) &&
+    /UserData\.stop \{\s*DispatchQueue\.main\.async \{\s*self\.player\.isStopExecuted = true/.test(controller));
 }
 
 // mpv quits on its own while alerts wait to be closed: the main queue keeps running and the application still quits.
@@ -332,7 +348,9 @@ ${read("Atomic.swift")}
 let logDirectory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
 enum Logger {
   ${["static func redacted(", "static func makeMPVLogPipe("].map((s) => decl(logger, s)).join("\n")}
+  ${between(logger, "private static let mpvLogReaders", "\n")}
   ${between(logger, "@Atomic private static var mpvLogFile", "\n\n")}
+  static func drain() -> Bool { ${(logger.match(/_ = (mpvLogReaders\.wait\(.*\))\n/) || [, "missing"])[1]} == .success }
 }
 var said: [String: Any] = [:]
 said["lines"] = [
@@ -352,8 +370,8 @@ pipes.forEach { try! $0.fileHandleForWriting.close() }
 fputs("one http://u:sec", files[0]); fflush(files[0]); usleep(50_000)
 fputs("ret@host/\\n", files[0]); fclose(files[0]); usleep(50_000)
 fputs("two é?t=secret", files[1]); fclose(files[1])
-let log = logDirectory.appendingPathComponent("mpv.log"), end = Date() + 5
-while Date() < end, pipes.contains(where: { $0.fileHandleForReading.readabilityHandler != nil }) { usleep(10_000) }
+let log = logDirectory.appendingPathComponent("mpv.log")
+said["drained"] = Logger.drain()
 said["file"] = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
 ${EMIT}
 `);
@@ -367,7 +385,8 @@ ${EMIT}
       "Executing yt-dlp --no-playlist --password <hidden>",
       "Seek 1 = 2? yes & no: file:///a@b/c.mkv",
     ]);
-    check("PB-6: mpv.log gets every line of every core through it", said.file, "one http://host/\ntwo é?t=<hidden>");
+    check("PB-6: mpv.log gets every line of every core through it, before the log is closed", [said.file, said.drained],
+      ["one http://host/\ntwo é?t=<hidden>", true]);
   }
   ok("PB-6: nothing is logged around the filter", /let message = redacted\(message\(\)\)/.test(logger)
     && /logPipe[^]*?\/dev\/fd\/[^]*?MPVOption\.ProgramBehavior\.logFile, path/.test(controller));

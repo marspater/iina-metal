@@ -421,6 +421,7 @@ final class PlayerCore {
   static let requestOption = "term-playing-msg"
   var playlistCopies: [String: [(after: Int, options: [(String, String)])]] = [:]
   var backgroundTaskInUse = false
+  var isStopExecuted = false
   func stopBackgroundTask() {}
   func savePlaybackPosition() {}
   func refreshSyncUITimer() {}

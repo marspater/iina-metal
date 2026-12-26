@@ -117,7 +117,7 @@ ok("files refused with no append in flight are tried again, but not after a stop
 ok("the mini player's clock is refreshed once the player is in music mode",
   /isInMiniPlayer = true\s*refreshSyncUITimer\(\)/.test(mini));
 ok("a stop that arrives before mpv began to load still ends in idle",
-  /UserData\.stop \{\s*DispatchQueue\.main\.async \{ self\.player\.stopFinished\(\)/.test(src.read("iina/MPVController.swift") || "") &&
+  /UserData\.stop \{\s*DispatchQueue\.main\.async \{[^}]*self\.player\.stopFinished\(\)/.test(src.read("iina/MPVController.swift") || "") &&
   /\.stopping, mpv\.getFlag\(MPVProperty\.idleActive\),\s*mpv\.getString\(MPVProperty\.path\) == nil[^]*?idleActiveChanged\(\)/.test(body(core, "func stopFinished()")));
 ok("the files opened with the first one survive a wait for the previous file to stop",
   (core.match(/pendingUrl = url\s*pendingRest = rest/g) || []).length === 2 && /followedBy: pendingRest/.test(core));

@@ -711,8 +711,8 @@ ok("the arrow of a settings row opens it for VoiceOver", /toggleExpandable\(\)/.
   /disclosureButton\.action = #selector\(disclosureButtonAction\)/.test(read("SettingsItem.swift")));
 
 // Crop mode ends wherever its video goes away (UI5-1), and the shuffle flag is read on two threads (PB-5).
-ok("a new file and music mode leave crop mode", ["func fileStarted(", "func switchToMiniPlayer("].every((f) =>
-  /interactiveMode\.exit\(\)/.test(src.functionBody(read("PlayerCore.swift"), f) || "")));
+ok("a new file and music mode leave crop mode", [["func fileStarted(", "resume: false"], ["func switchToMiniPlayer(", ""]].every(([f, how]) =>
+  (src.functionBody(read("PlayerCore.swift"), f) || "").includes(`interactiveMode.exit(${how})`)));
 ok("the shuffle flag is atomic", /@Atomic var isShuffled/.test(read("PlaybackInfo.swift")));
 
 finish("WINDOW FIX CHECKS");

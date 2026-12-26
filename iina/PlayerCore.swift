@@ -1191,6 +1191,7 @@ class PlayerCore: NSObject {
       // Setting of state must come after saving playback position or that method will not save the
       // watch later configuration.
       info.state = .stopping
+      isStopExecuted = false
 
       // Make sure playback is paused to free up machine resources when quitting.
       if !mpv.getFlag(MPVOption.PlaybackControl.pause) {
@@ -2314,7 +2315,8 @@ class PlayerCore: NSObject {
   func fileStarted(path: String) {
     guard info.state.active else { return }
     log("File started")
-    mainWindow.interactiveMode.exit()  // a crop box drawn on the previous file
+    // A crop box drawn on the previous file. `notifyWindowVideoSizeChanged` resumes once the new one is ready.
+    mainWindow.interactiveMode.exit(resume: false)
 
     Task { @MainActor in
       mainWindow.liveText.clearAnalysis()
@@ -2601,6 +2603,9 @@ class PlayerCore: NSObject {
       mainWindow.toggleWindowFullScreen()
     }
   }
+
+  /// Whether mpv has executed the last `stop` command. It may still be unloading the file.
+  var isStopExecuted = false
 
   /// mpv has executed the `stop` command.
   ///

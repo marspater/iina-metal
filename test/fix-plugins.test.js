@@ -412,6 +412,19 @@ async function checkTool() {
   fs.rmSync(path.join(project, "plug", "old.js"));
   const again = cli(["pack", "plug"], { input: "y\n" });
   const listed = spawnSync("/usr/bin/unzip", ["-Z1", path.join(project, "plug-1.0.iinaplgz")], { encoding: "utf8" }).stdout;
+  // zip cannot read this one
+  fs.writeFileSync(path.join(project, "plug", "locked.js"), "", { mode: 0 });
+  const before = fs.readFileSync(path.join(project, "plug-1.0.iinaplgz"));
+  check("pack: a failure is reported", cli(["pack", "plug"], { input: "y\n" }).status, 1);
+  check("pack: a failure keeps the old package and leaves nothing behind",
+    [fs.readFileSync(path.join(project, "plug-1.0.iinaplgz")).equals(before), fs.readdirSync(project).filter((n) => n.startsWith("plug-1.0"))],
+    [true, ["plug-1.0.iinaplgz"]]);
+  fs.rmSync(path.join(project, "plug", "locked.js"));
+  const inside = { cwd: path.join(project, "plug"), input: "y\n" };
+  cli(["pack", "."], inside);
+  cli(["pack", "."], inside);
+  check("pack: a package made inside the plugin folder does not hold the previous one",
+    spawnSync("/usr/bin/unzip", ["-Z1", path.join(project, "plug", "plug-1.0.iinaplgz")], { encoding: "utf8" }).stdout.trim().split("\n"), ["Info.json"]);
   fs.mkdirSync(path.join(project, "c# plug"));
   fs.writeFileSync(path.join(project, "c# plug", "Info.json"), '{ "version": "1.0" }');
   check("pack: an absolute path with special characters works", cli(["pack", path.join(project, "c# plug")]).status, 0);

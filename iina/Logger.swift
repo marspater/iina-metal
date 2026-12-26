@@ -196,6 +196,8 @@ class Logger: NSObject {
   ///     after the log file is closed it will only be logged to the console.
   static func closeLogFile() {
     guard enabled else { return }
+    // The mpv cores are gone by now, so this only waits for their last lines. Not for long, should one have hung.
+    _ = mpvLogReaders.wait(timeout: .now() + 1)
     // Lock to avoid closing the log file while another thread is writing to it.
     lock.withLock {
       guard let fileHandle = logFileHandle else { return }
@@ -251,6 +253,7 @@ class Logger: NSObject {
   static func makeMPVLogPipe() -> Pipe {
     let pipe = Pipe()
     var rest = Data()
+    mpvLogReaders.enter()
     pipe.fileHandleForReading.readabilityHandler = { _ in  // holds the pipe until mpv closes it
       let data = pipe.fileHandleForReading.availableData
       rest += data
@@ -258,10 +261,16 @@ class Logger: NSObject {
       let lines = redacted(String(decoding: rest[..<end], as: UTF8.self))
       rest = Data(rest[end...])
       $mpvLogFile.withLock { try? $0?.write(contentsOf: Data(lines.utf8)) }
-      if data.isEmpty { pipe.fileHandleForReading.readabilityHandler = nil }
+      if data.isEmpty {
+        pipe.fileHandleForReading.readabilityHandler = nil
+        mpvLogReaders.leave()
+      }
     }
     return pipe
   }
+
+  /// The pipes that mpv has not closed yet, or whose last lines are not written yet.
+  private static let mpvLogReaders = DispatchGroup()
 
   /// Shared by the mpv cores.
   @Atomic private static var mpvLogFile: FileHandle? = {

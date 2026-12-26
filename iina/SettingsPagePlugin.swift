@@ -222,6 +222,7 @@ fileprivate class PluginListView: SettingsAccessory.Base {
   }
 
   static var pluginHasUpdate: [String: Bool] = [:]
+  static var updating: Set<String> = []
   static var updateCheckFailed = false
   static var isCheckingForUpdates: Bool = false
 
@@ -328,7 +329,6 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
         updateBtn.isBordered = false
         updateBtn.image = .sf("arrow.up.circle")
         updateBtn.contentTintColor = .systemOrange
-        updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         updateBtn.target = self
         updateBtn.action = #selector(updateBtnAction)
         updateBtn.setIconLabel(UIHelper.shared.localized("settings.update_plugin"))
@@ -349,7 +349,6 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
 
         self.progressIndicator = NSProgressIndicator()
         progressIndicator.style = .spinning
-        progressIndicator.isHidden = true
         progressIndicator.controlSize = .mini
 
         self.actionsBtn = NSButton()
@@ -393,15 +392,24 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
           .center(.y, with: self)
       } else {
         nameLabel.stringValue = plugin.name
-        versionLabel.stringValue = plugin.version
-        updateBtn.isHidden = !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
         devLabel.isHidden = !plugin.isExternal
         enabledSwitch.state = plugin.enabled ? .on : .off
         descLabel.stringValue = plugin.desc ?? "No description"
-        progressIndicator.isHidden = true
-        progressIndicator.stopAnimation(nil)
       }
       enabledSwitch.setAccessibilityLabel(plugin.name)
+      showUpdateState()
+    }
+
+    private func showUpdateState() {
+      let isUpdating = PluginListView.updating.contains(plugin.identifier)
+      versionLabel.stringValue = isUpdating ? NSLocalizedString("plugin.updating", comment: "") : plugin.version
+      updateBtn.isHidden = isUpdating || !PluginListView.pluginHasUpdate[plugin.identifier, default: false]
+      progressIndicator.isHidden = !isUpdating
+      if isUpdating {
+        progressIndicator.startAnimation(nil)
+      } else {
+        progressIndicator.stopAnimation(nil)
+      }
     }
 
     @objc func enabledSwitchAction(_ sender: NSSwitch) {
@@ -427,12 +435,11 @@ extension PluginListView: NSTableViewDelegate, NSTableViewDataSource {
     @objc func updateBtnAction(_ sender: NSButton) {
       // Reloading the list during the download may point this cell at another plugin.
       guard let plugin = self.plugin else { return }
-      self.versionLabel.stringValue = NSLocalizedString("plugin.updating", comment: "")
-      self.updateBtn.isHidden = true
-      self.progressIndicator.isHidden = false
-      self.progressIndicator.startAnimation(nil)
+      PluginListView.updating.insert(plugin.identifier)
+      showUpdateState()
       Task { @MainActor in
         let (res, newPlugin) = await self.pluginManager.update(plugin)
+        PluginListView.updating.remove(plugin.identifier)
 
         if res == .noUpdate {
           PluginListView.pluginHasUpdate[plugin.identifier] = false
