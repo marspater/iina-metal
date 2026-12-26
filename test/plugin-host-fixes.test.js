@@ -454,6 +454,60 @@ print("a development folder that is not a link cannot be=\\(!folder.enabled && !
 );
 
 // ---------------------------------------------------------------------------
+// One finished update leaves the others alone
+// ---------------------------------------------------------------------------
+
+run(
+  "plugin updates",
+  `
+import Cocoa
+class JavascriptPlugin {
+  let identifier: String, version = "1"
+  init(_ id: String) { identifier = id }
+}
+enum Result { case noUpdate, installed }
+class Manager {
+  var running: [String: CheckedContinuation<Void, Never>] = [:]
+  @MainActor func update(_ plugin: JavascriptPlugin) async -> (Result, JavascriptPlugin?) {
+    await withCheckedContinuation { running[plugin.identifier] = $0 }
+    return (.noUpdate, nil)
+  }
+}
+class Table { var rows: [PluginListView.ItemView] = []; func reloadData() { rows.forEach { $0.showUpdateState() } } }
+class PluginListView {
+  class ItemView: NSObject {
+    var plugin: JavascriptPlugin!
+    let versionLabel = NSTextField(labelWithString: ""), updateBtn = NSButton(), progressIndicator = NSProgressIndicator()
+    let pluginManager = Manager()
+    var listView: PluginListView!
+    ${whole(page, "private func showUpdateState()").replace("private ", "")}
+    ${whole(page, "@objc func updateBtnAction(")}
+  }
+  static var pluginHasUpdate = ["a": true, "b": true]
+  static var updating: Set<String> = []
+  let tableView = Table()
+  func showUpdateCount() {}
+}
+let list = PluginListView()
+let rows = ["a", "b"].map { id in
+  let row = PluginListView.ItemView()
+  row.plugin = JavascriptPlugin(id); row.listView = list
+  return row
+}
+list.tableView.rows = rows
+rows.forEach { $0.updateBtnAction($0.updateBtn) }
+func wait(_ done: () -> Bool) async { for _ in 0..<500 where !done() { try! await Task.sleep(nanoseconds: 10_000_000) } }
+await wait { rows.allSatisfy { !$0.pluginManager.running.isEmpty } }
+rows[0].pluginManager.running["a"]!.resume()
+await wait { !PluginListView.updating.contains("a") }
+print("a finished update is shown as such=\\(rows[0].versionLabel.stringValue == "1" && rows[0].progressIndicator.isHidden && rows[0].updateBtn.isHidden)")
+print("the other one stays busy=\\(rows[1].versionLabel.stringValue != "1" && !rows[1].progressIndicator.isHidden && rows[1].updateBtn.isHidden)")
+`,
+  [],
+  ["a finished update is shown as such", "the other one stays busy"]
+);
+
+// ---------------------------------------------------------------------------
 // B24: key listeners
 // ---------------------------------------------------------------------------
 
