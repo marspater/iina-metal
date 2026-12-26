@@ -300,7 +300,8 @@ class AboutWindowController: NSWindowController {
 
     let crowdinLabel = ui.label("crowdin", canCompress: false)
     view.addSubview(crowdinLabel)
-    crowdinLabel.padding(.leading, .trailing(greaterThan: 0)).spacing(.top(8), to: scrollView)
+    crowdinLabel.alignment = .center
+    crowdinLabel.padding(.leading(greaterThan: 0), .trailing(greaterThan: 0)).spacing(.top(8), to: scrollView).center(.x)
 
     let translatorsBtn = makeLinkButton("Crowdin", action: #selector(translatorsBtnAction(_:)))
     view.addSubview(translatorsBtn)
