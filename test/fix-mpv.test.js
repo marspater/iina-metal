@@ -305,7 +305,10 @@ ${EMIT}
 // PB-4 and PB-6: what mpv refuses, and what goes to the log.
 {
   const said = run("setters and log", `import Foundation
-enum Logger { enum Level { case verbose, debug, error } }
+enum Logger {
+  enum Level { case verbose, debug, error }
+  ${decl(read("Logger.swift"), "static func redacted(")}
+}
 var lines: [String] = [], errors: [String] = []
 var refuse = false
 let MPV_FORMAT_FLAG = 1, MPV_FORMAT_INT64 = 2, MPV_FORMAT_DOUBLE = 3, MPV_FORMAT_NODE = 4, MPV_FORMAT_NODE_ARRAY = 5, MPV_FORMAT_STRING = 6
@@ -334,13 +337,13 @@ final class MPVOptionDefaults { static let shared = MPVOptionDefaults(); func ge
 final class Controller {
   var mpv: Int? = 1
   func log(_ message: @autoclosure () -> String, level: Logger.Level = .debug) {
-    if level == .error { errors.append(message()) } else { lines.append(message()) }
+    if level == .error { errors.append(message()) } else { lines.append(Logger.redacted(message())) }
   }
   ${["private static func loggable(", "private func logSetError(", "func command(rawString", "func setFlag(", "func setInt(",
      "func setDouble(", "func setString(", "func setStringAsync(", "func setNode(", "func removeFilter(",
      "private func setOptionString("].map((s) => decl(controller, s)).join("\n")}
   func option(_ name: String, _ value: String) { _ = setOptionString(name, value) }
-  static func clean(_ text: String) -> String { loggable(text) }
+  static func clean(_ text: String) -> String { Logger.redacted(loggable(text)) }
 }
 extension Logger { static func ensure(_ condition: Bool, _ message: String) {} }
 let c = Controller()
@@ -390,6 +393,7 @@ said["lines"] = [
   "Track 2: external-filename=http://u:secret@host/a.srt?lang=en&sig=secret",
   "Attempting to open URL: https://host/x#access_token=secret",
   "'a.mkv?token=secret' (hevc)",
+  "Open https://host?token=abc@secret and http://u:sec?ret@host/",
   "Parsing iina://open?url=http%3A%2F%2Fu%3Asecret%40host",
   "Set property: http-header-fields=\\"Cookie: secret\\" -> 1",
   "Executing yt-dlp --no-playlist --password secret -- http://host/",
@@ -413,6 +417,7 @@ ${EMIT}
       "Track 2: external-filename=http://host/a.srt?lang=<hidden>&sig=<hidden>",
       "Attempting to open URL: https://host/x#access_token=<hidden>",
       "'a.mkv?token=<hidden>' (hevc)",
+      "Open https://host?token=<hidden> and http://host/",
       "Parsing iina://open?url=<hidden>",
       "Set property: http-header-fields <hidden>",
       "Executing yt-dlp --no-playlist --password <hidden>",

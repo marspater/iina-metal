@@ -2117,12 +2117,12 @@ class MPVController: NSObject {
     }
   }
 
-  /// Text for the log, which users attach to bug reports: without the login of any address in it, and hidden
-  /// entirely when `name` mentions an option whose value holds credentials.
+  /// Text for the log, hidden when `name` mentions an option whose value holds credentials. `Logger.redacted` hides the
+  /// logins and query values of addresses.
   private static func loggable(_ text: String, for name: String = "") -> String {
     let secretOptions = ["http-proxy", "http-header-fields", "ytdl-raw-options"]
     guard !secretOptions.contains(where: name.contains) else { return "<hidden>" }
-    return text.replacingOccurrences(of: #"(?<=://)[^/\s"']*@"#, with: "", options: .regularExpression)
+    return text
   }
 
   private func log(_ message: @autoclosure () -> String, level: Logger.Level = .debug) {

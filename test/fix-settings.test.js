@@ -83,6 +83,7 @@ enum Preference {
   static func set(_ v: String, for: Key) { name = v }
 }
 struct KeyMapping { static func parseInputConf(at p: String) -> [String]? { p == "unreadable" ? nil : [p] } }
+var damaged = false
 class Editor {
   var currentConfName: String!
   var currentConfFilePath: String!
@@ -91,7 +92,7 @@ class Editor {
   let mappingController = NSArrayController()
   let view = NSView()
   var chooser = ""
-  func getFilePath(forConfig c: String, showAlert: Bool) -> String? { ["IINA Default": "default", "X": "unreadable", "Y": "y"][c] }
+  func getFilePath(forConfig c: String, showAlert: Bool) -> String? { ["IINA Default": damaged ? "unreadable" : "default", "X": "unreadable", "Y": "y"][c] }
   func populateChooser(select n: String? = nil) { chooser = n ?? "" }
   func changeButtonEnabledStatus() {}
   func setKeybindingsForPlayerCore() {}
@@ -111,6 +112,10 @@ e.loadConfigFile("Y"); e.state()
 e.loadConfigFile("X"); e.state()
 editor("X").state()
 editor("Gone").state()
+e = editor("Y")
+damaged = true
+e.loadConfigFile("X"); e.state()
+print(editor("IINA Default").currentConfName ?? "nothing loaded")
 `);
   if (said) {
     const fallback = "IINA Default|IINA Default|default|default|IINA Default";
@@ -120,6 +125,8 @@ editor("Gone").state()
     check("ST-1: an unreadable set chosen over another falls back to the default", said[3], fallback);
     check("ST-1: an unreadable stored set falls back at launch", said[4], fallback);
     check("ST-1: a missing stored set falls back at launch", said[5], fallback);
+    check("ST-1: without a readable default, the set in use stays", said[6], "Y|Y|y|y|Y");
+    check("ST-1: and with none in use, the fallback ends", said[7], "nothing loaded");
   }
 }
 

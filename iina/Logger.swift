@@ -240,8 +240,9 @@ class Logger: NSObject {
   /// Text for the logs, which users attach to bug reports: without the login and the query values of any address in it,
   /// and without the rest of a line once it names an option whose value holds credentials.
   static func redacted(_ text: String) -> String {
-    [(#"(?<=://)[^/\s"']*@"#, ""),
-     (#"([?&#][^=?&#\s"']+=)[^&#\s"']+"#, "$1<hidden>"),
+    // Query values go first: with an @ in one, the login would seem to reach up to there, and take the ? with it.
+    [(#"([?&#][^=?&#\s"']+=)[^&#\s"']+"#, "$1<hidden>"),
+     (#"(?<=://)[^/\s"']*@"#, ""),
      (#"(http-proxy|http-header-fields|ytdl-raw-options|--[\w-]*(?:username|password|twofactor|proxy|headers?))\b.*"#, "$1 <hidden>"),
     ].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
   }

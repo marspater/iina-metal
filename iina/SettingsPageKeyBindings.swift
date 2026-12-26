@@ -236,6 +236,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
       }
       // The chooser still shows the set that failed, and the reload does nothing if the default is already shown
       populateChooser(select: currentConfName)
+      guard configName != fallbackDefault else { return }  // the default itself failed: keep what is loaded, if anything
       loadConfigFile(fallbackDefault)
     }
 
@@ -333,6 +334,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func duplicateConfFileAction(_ sender: AnyObject) {
+    guard currentConfFilePath != nil else { return }
     Utility.quickPromptPanel("config.duplicate", validator: configNameValidator, sheetWindow: addConfBtn.window) { newName in
       guard let newFilePath = self.newConfigFilePath(forName: newName) else { return }
 
@@ -371,6 +373,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   @objc func showConfFileAction(_ sender: AnyObject) {
+    guard currentConfFilePath != nil else { return }
     let url = URL(fileURLWithPath: currentConfFilePath)
     NSWorkspace.shared.activateFileViewerSelecting([url])
   }
@@ -485,7 +488,7 @@ fileprivate class ConfigEditor: SettingsAccessory.Base {
   }
 
   func isCurrentConfigEditable() -> Bool {
-    return KC.defaultConfigs[currentConfName] == nil
+    return currentConfName != nil && KC.defaultConfigs[currentConfName] == nil
   }
 
   private func setKeybindingsForPlayerCore() {

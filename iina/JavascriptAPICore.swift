@@ -75,6 +75,7 @@ class JavascriptAPICore: JavascriptAPI, JavascriptAPICoreExportable {
   }
 
   func stop() {
+    player!.cancelWaitingOpen()
     player!.stop()
   }
 

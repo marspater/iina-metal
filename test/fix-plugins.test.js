@@ -435,6 +435,15 @@ async function checkTool() {
   cli(["pack", "."], inside);
   check("pack: a package made inside the plugin folder does not hold the previous one",
     spawnSync("/usr/bin/unzip", ["-Z1", path.join(project, "plug", "plug-1.0.iinaplgz")], { encoding: "utf8" }).stdout.trim().split("\n"), ["Info.json"]);
+  const odd = path.join(project, "p[1] a*b?");
+  fs.mkdirSync(odd);
+  fs.writeFileSync(path.join(odd, "Info.json"), '{ "version": "1.0" }');
+  cli(["pack", "."], { cwd: odd, input: "y\n" });
+  cli(["pack", "."], { cwd: odd, input: "y\n" });
+  const oddCopy = path.join(project, "odd.zip");
+  fs.copyFileSync(path.join(odd, "p[1] a*b?-1.0.iinaplgz"), oddCopy);
+  check("pack: nor with pattern characters in the folder's name",
+    spawnSync("/usr/bin/unzip", ["-Z1", oddCopy], { encoding: "utf8" }).stdout.trim().split("\n"), ["Info.json"]);
   fs.mkdirSync(path.join(project, "c# plug"));
   fs.writeFileSync(path.join(project, "c# plug", "Info.json"), '{ "version": "1.0" }');
   check("pack: an absolute path with special characters works", cli(["pack", path.join(project, "c# plug")]).status, 0);

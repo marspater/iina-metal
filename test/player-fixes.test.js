@@ -164,6 +164,16 @@ for (key, own) in [("ownFailure", true), ("otherFailure", false)] {
   spin()
   said[key] = [window.failed, Utility.alerts.count]
 }
+// a local file opened in the player that the window is about closes it, so that its Cancel cannot stop the file
+said["staleDialog"] = [true, false].map { own -> Int in
+  Utility.slowVolume = false
+  p = PlayerCore()
+  let window = AppDelegate.shared.openURLWindow
+  window.playerCore = own ? p : PlayerCore()
+  let before = window.window!.closed
+  p.openURL(a)
+  return window.window!.closed - before
+}
 
 // a stopped player lets go of its drawables, but not from under a video output or a file that was opened since
 var idle: [PlayerCore] = []
@@ -998,6 +1008,10 @@ function behaviour() {
   check("mpv gets the address with its password", said.password, "http://u:secret@host/x.mkv");
   check("and the log gets it without", said.logged, [true, 0]);
   check("nor do the Now Playing, history and external track lines hold it", said.otherLogs, [7, 0]);
+  check("a local file closes the Open URL window of its own player only", said.staleDialog, [1, 0]);
+  ok("Stop from the menu, the media keys or a plugin cancels a waiting file too",
+    [["MainMenuActions.swift", "player.stop()"], ["AppDelegate.swift", "PlayerCore.lastActive.stop()"], ["JavascriptAPICore.swift", "player!.stop()"]]
+      .every(([file, stop]) => read(file).split(stop).slice(0, -1).every((before) => /cancelWaitingOpen\(\)\s*$/.test(before))));
   check("a failed load is shown in the Open URL window that waits for it", said.ownFailure, [1, 0]);
   check("and as an alert when that window is loading for another player", said.otherFailure, [0, 1]);
 }

@@ -543,7 +543,7 @@ class PlayerCore: NSObject {
     openRequest += 1
   }
 
-  /// The user closes the window. `stop` cannot tell that from the close which follows the end of a file, so it leaves
+  /// The user closes the window or asks to stop. `stop` cannot tell that from the close which follows the end of a file, so it leaves
   /// a waiting file alone once nothing is open.
   func cancelWaitingOpen() {
     openRequest += 1
@@ -666,6 +666,8 @@ class PlayerCore: NSObject {
     info.videoWidth = nil
     if isNetwork {
       AppDelegate.shared.openURLWindow.showLoadingScreen(playerCore: self)
+    } else if AppDelegate.shared.openURLWindow.playerCore === self {
+      AppDelegate.shared.openURLWindow.close()  // it is about an address that this file replaces, and Cancel would stop this file
     }
 
     prepareWindow()

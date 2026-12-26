@@ -277,8 +277,10 @@ func packPlugin(_ args: ArraySlice<String>) -> Bool {
   
   // A new archive, as zip would update the old one and keep the files deleted since. It takes the old one's place once complete.
   let newPath = packagePath + ".\(UUID().uuidString).tmp"
+  // zip takes the name as a pattern.
+  let oldPackage = plgzFileName.replacingOccurrences(of: #"[\[\]*?\\]"#, with: #"\\$0"#, options: .regularExpression)
   let (process, output) = Process.run(
-    ["/usr/bin/zip", "-ryq", newPath, ".", "-x", "node_modules/*", "-x", ".*", "-x", plgzFileName], at: pluginDir)
+    ["/usr/bin/zip", "-ryq", newPath, ".", "-x", "node_modules/*", "-x", ".*", "-x", oldPackage], at: pluginDir)
   
   guard process.terminationStatus == 0 else {
     try? FileManager.default.removeItem(atPath: newPath)

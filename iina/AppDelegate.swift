@@ -1584,6 +1584,7 @@ class RemoteCommandController {
       if let action = PlayerCore.keyBindings["STOP"] {
         PlayerCore.lastActive.mainWindow.handleKeyBinding(action)
       } else {
+        PlayerCore.lastActive.cancelWaitingOpen()
         PlayerCore.lastActive.stop()
       }
       return .success

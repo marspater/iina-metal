@@ -93,6 +93,7 @@ extension MainMenuActionHandler {
   @objc func menuStop(_ sender: NSMenuItem) {
     // FIXME: handle stop
     player.sendOSD(.stop)
+    player.cancelWaitingOpen()
     player.stop()
   }
 
