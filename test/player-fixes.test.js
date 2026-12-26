@@ -989,6 +989,10 @@ function behaviour() {
   check("and after the closed one's background task ends late, which still stops it", said.lateTask, [1, "b.mkv"]);
   check("closing a playing window still cancels a waiting file", said.userClosed, ["a.mkv"]);
   check("even once that one has ended", said.userClosedIdle, ["a.mkv"]);
+  ok("the close button and Close in the menu do that, in both windows",
+    /cancelWaitingOpen\(\)/.test(decl(read("PlayerWindowController.swift"), "func windowShouldClose(")) &&
+    /cancelWaitingOpen\(\)\s*close\(\)/.test(decl(read("MiniPlayerWindowController.swift"), "@objc func closeBtnAction(")) &&
+    read("MiniPlayerWindowController.swift").includes("closeButton.action = #selector(closeBtnAction(_:))"));
   check("a queued close leaves a file that is already loading", said.queuedClose, [true, true]);
   check("a file waiting for the stop is not opened during Quit", said.quitPending, 0);
   check("mpv gets the address with its password", said.password, "http://u:secret@host/x.mkv");
